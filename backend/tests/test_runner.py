@@ -129,3 +129,25 @@ def test_step3_batches_repeat_until_the_worker_says_done(env, monkeypatch):
     assert sent == ["m1", "m2", "Now do Step 2.", "Continue Step 3 with the next batch.", "Continue Step 3 with the next batch.",
                     "Continue Step 3 with the next batch.", "Now do Step 4 ASSEMBLY."]
     assert len(x["replies"]) == 6
+
+
+def test_relay_worker_mode(env, monkeypatch):
+    """PB_WORKER=relay: the message goes to a file and a Claude helper's answer comes back as a file."""
+    import time
+    monkeypatch.setenv("PB_WORKER", "relay")
+    r = env["runner"].start("EP_0002")
+    d = Path(env["runner"].runs_dir()) / r["run_id"] / "relay"
+    for _ in range(100):
+        if (d / "message_01.md").exists():
+            break
+        time.sleep(0.1)
+    msg = (d / "message_01.md").read_text()
+    assert msg.startswith("# Project Instructions") and "# Message 2" in msg and "TSK_" in msg
+    (d / "reply_01.md").write_text('Handoff\n\n```json\n{"task_id": "%s"}\n```\n' % env["runner"].get(r["run_id"])["task_id"])
+    (d / "reply_01.done").write_text("")
+    for _ in range(100):
+        if env["runner"].get(r["run_id"])["status"] == "replied":
+            break
+        time.sleep(0.1)
+    assert env["runner"].get(r["run_id"])["status"] == "replied"
+    assert not env["log"].exists()  # Claude Code itself was never called

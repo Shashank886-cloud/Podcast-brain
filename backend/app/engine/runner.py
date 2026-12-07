@@ -33,7 +33,16 @@ BATCHES_DONE_RE = re.compile(r"(all|no (more|further)) batch(es)? (are |have bee
                              r"no batches remain|step 3 (is )?(now )?complete", re.I)
 
 
+def relay_mode() -> bool:
+    """PB_WORKER=relay: each worker message is written to a file and answered by a fresh Claude helper outside the
+    console (used where Claude Code can't sign in, such as a cloud session). Message 1 and 2 go together, because a
+    helper can't continue a conversation."""
+    return os.environ.get("PB_WORKER") == "relay"
+
+
 def claude_bin() -> str | None:
+    if relay_mode():
+        return "relay"
     b = os.environ.get("PB_CLAUDE_BIN")
     if b:
         return b if Path(b).exists() else None
@@ -335,13 +344,37 @@ def _messages(run_id: str) -> list[tuple[str, str, bool]]:
     starter = (Path(r["out_dir"]) / f"{r['task_id']}_starter.txt").read_text(encoding="utf-8")
     files = "\n".join(f"- package/{p.name}" for p in sorted((runs_dir() / run_id / "agent" / "package").iterdir()))
     m2 = starter + "\n\nThe task package (the attachments named above) is in this folder:\n" + files + "\n"
-    msgs = [("instructions", m1, False), ("starter", m2, True)]
+    if relay_mode():
+        msgs = [("starter", m1.replace("Reply only with a short confirmation that you have read these instructions. Your task arrives in the next message.",
+                                       "Your task is in message 2 below.") + "\n\n---\n\n# Message 2\n\n" + m2, True)]
+    else:
+        msgs = [("instructions", m1, False), ("starter", m2, True)]
     for t in r.get("planned_turns") or []:
         msgs.append(("turn", t, True))
     return msgs
 
 
+def _relay(run_id: str, text: str) -> dict:
+    d = runs_dir() / run_id / "relay"
+    d.mkdir(exist_ok=True)
+    n = len(list(d.glob("message_*.md"))) + 1
+    (d / f"message_{n:02d}.md").write_text(text, encoding="utf-8")
+    _update(run_id, relay_waiting=str(d / f"message_{n:02d}.md"), message=f"Waiting for the Claude helper to answer message {n}…")
+    reply = d / f"reply_{n:02d}.md"
+    deadline = time.time() + 6 * 3600
+    while time.time() < deadline:
+        if reply.exists() and (d / f"reply_{n:02d}.done").exists():
+            _update(run_id, relay_waiting=None)
+            u = d / f"usage_{n:02d}.json"
+            usage = json.loads(u.read_text()) if u.exists() else {}
+            return {"result": reply.read_text(encoding="utf-8"), "session_id": f"relay-{run_id}", "usage": usage or {"input_tokens": 0}}
+        time.sleep(2)
+    return {"is_error": True, "result": "No answer from the Claude helper within 6 hours."}
+
+
 def _call(run_id: str, text: str) -> dict:
+    if relay_mode():
+        return _relay(run_id, text)
     r = get(run_id)
     agent = runs_dir() / run_id / "agent"
     tools = "Read,Grep,Glob" + (",WebSearch,WebFetch" if r.get("web_search") else "")

@@ -53,6 +53,8 @@ export const useInbox = (ep: string) => useQuery({ queryKey: ['inbox', ep], quer
 export const useDecisionLog = (ep: string) => useQuery({ queryKey: ['decisions', ep], queryFn: () => get<string>(`/api/episodes/${ep}/logs/decisions`), ...long })
 export const useDefects = (ep: string) => useQuery({ queryKey: ['defects', ep], queryFn: () => get<R[]>(`/api/episodes/${ep}/logs/defects`), ...long })
 export const useWorkspaceHistory = () => useQuery({ queryKey: ['wshistory'], queryFn: () => get<R>('/api/workspace/history'), ...long })
+export const useSearch = (q: string) =>
+  useQuery({ queryKey: ['search', q], queryFn: () => get<R>(`/api/search?q=${encodeURIComponent(q)}`), enabled: q.trim().length > 0, ...long })
 export const useObjectHistory = (ep: string, id: string) =>
   useQuery({ queryKey: ['objhist', ep, id], queryFn: () => get<R[]>(`/api/episodes/${ep}/objects/${id}/history`), ...long })
 

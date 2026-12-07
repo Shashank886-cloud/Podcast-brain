@@ -36,6 +36,7 @@
   --pb-info-bg: #EEEDFC; --pb-info-fg: #4A43C0;
   color-scheme: light;
 }
+@media screen {
 .dark {
   --pb-canvas: #15161C; --pb-surface: #1E1F27; --pb-surface-2: #23242D;
   --pb-ink: #ECEBF2; --pb-muted: #A3A4AE; --pb-line: #33343F;
@@ -47,13 +48,21 @@
   --pb-info-bg: #2A2840; --pb-info-fg: #C3BFFA;
   color-scheme: dark;
 }
+}
 
 html, body, #root { height: 100%; }
 body { background: var(--pb-canvas); color: var(--pb-ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
 .deva { font-family: var(--font-deva); line-height: 1.75; }
 :focus-visible { outline: 2px solid var(--pb-accent-strong); outline-offset: 2px; border-radius: 6px; }
+[data-noring]:focus-visible { outline: none; } /* the surrounding box shows focus instead */
 
 @media print {
+  @page { size: A4; margin: 14mm 12mm; }
   aside, .no-print { display: none !important; }
-  body { background: white; }
+  html, body, #root { height: auto; }
+  body { background: white; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  main { padding: 0 !important; }
+  .print-page { break-before: page; }
+  .print-avoid { break-inside: avoid; }
+  pre { max-height: none !important; overflow: visible !important; }
 }

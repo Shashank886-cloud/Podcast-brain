@@ -1,6 +1,6 @@
 import { clsx } from 'clsx'
 import { useEffect, useMemo, useState } from 'react'
-import { useLocation, useParams } from 'react-router-dom'
+import { useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { useEid, type R } from '../api'
 import { Card, ErrorBox, IdChip, Loading, PageHeader, Status, Verbatim, fmtMs, speakerName } from '../ui'
@@ -9,7 +9,8 @@ export default function Transcript() {
   const { ep = '' } = useParams()
   const eid = useEid(ep)
   const loc = useLocation()
-  const [q, setQ] = useState('')
+  const [sp] = useSearchParams()
+  const [q, setQ] = useState(() => sp.get('q') || '')
   const [onlyClaims, setOnlyClaims] = useState(false)
 
   const d = eid.data

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { NavLink, Navigate, Outlet, Route, Routes, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   BookOpenText, CheckCheck, CloudDownload, ClipboardList, FileSearch, Home as HomeIcon, Inbox, Layers, Moon, ScrollText, Search, Play,
-  ShieldCheck, Sparkles, Sun, Workflow,
+  ShieldCheck, Sparkles, Sun, Workflow, Clapperboard, Settings as SettingsIcon,
 } from 'lucide-react'
 import { useEpisodes, useInbox } from './api'
 import { EpContext } from './ui'
@@ -21,6 +21,9 @@ import ReviewPack from './pages/ReviewPack'
 import Sources from './pages/Sources'
 import NewEpisode from './pages/NewEpisode'
 import RunPage from './pages/Run'
+import SettingsPage from './pages/Settings'
+import TaskDetail from './pages/TaskDetail'
+import MediaPage from './pages/Media'
 
 function Logo() {
   return (
@@ -55,6 +58,7 @@ function EpisodeNav({ ep }: { ep: string }) {
       <NavItem to={base} end icon={Workflow}>Pipeline</NavItem>
       <NavItem to={`${base}/run`} icon={Play}>Run</NavItem>
       <NavItem to={`${base}/sources`} icon={CloudDownload}>Sources</NavItem>
+      <NavItem to={`${base}/media`} icon={Clapperboard}>Media</NavItem>
       <NavItem to={`${base}/transcript`} icon={BookOpenText}>Transcript</NavItem>
       <NavItem to={`${base}/opportunities`} icon={Sparkles}>Opportunities</NavItem>
       <NavItem to={`${base}/assets`} icon={Layers}>Asset review</NavItem>
@@ -124,6 +128,7 @@ function Shell() {
           ))}
         </nav>
         <div className="space-y-2 border-t border-line pt-3">
+          <NavItem to="/settings" icon={SettingsIcon}>Settings</NavItem>
           <button onClick={() => setDark(!dark)} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] font-medium text-muted hover:bg-surface-2 hover:text-ink">
             {dark ? <Sun size={16} aria-hidden /> : <Moon size={16} aria-hidden />} {dark ? 'Light theme' : 'Dark theme'}
           </button>
@@ -148,6 +153,7 @@ export default function App() {
         <Route index element={<Home />} />
         <Route path="search" element={<SearchPage />} />
         <Route path="new-episode" element={<NewEpisode />} />
+        <Route path="settings" element={<SettingsPage />} />
         <Route path="ep/:ep" element={<Shell2 />}>
           <Route index element={<Overview />} />
           <Route path="transcript" element={<Transcript />} />
@@ -155,6 +161,8 @@ export default function App() {
           <Route path="assets" element={<Assets />} />
           <Route path="assets/:id" element={<AssetDetail />} />
           <Route path="run" element={<RunPage />} />
+          <Route path="tasks/:id" element={<TaskDetail />} />
+          <Route path="media" element={<MediaPage />} />
           <Route path="sources" element={<Sources />} />
           <Route path="review-pack" element={<ReviewPack />} />
           <Route path="claims" element={<Claims />} />

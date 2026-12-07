@@ -118,3 +118,133 @@ export function FlagReviewAction({ ep, flag }: { ep: string; flag: R }) {
     </>
   )
 }
+
+// ---------------------------------------------------------------- transcript acceptance
+
+export function TranscriptAcceptAction({ ep }: { ep: string }) {
+  const [open, setOpen] = useState(false)
+  const [info, setInfo] = useState<R | null>(null)
+  const [reason, setReason] = useState('')
+  const [applyCr, setApplyCr] = useState(true)
+  const [names, setNames] = useState<Record<string, string>>({})
+  const load = async () => {
+    const d = await fetch(`/api/episodes/${ep}/transcript-acceptance`).then((r) => r.json())
+    setInfo(d); setReason(''); setApplyCr(!!d.change_request); setNames({}); setOpen(true)
+  }
+  const trv = info?.drafts?.[0]
+  const cr = info?.change_request
+  return (
+    <>
+      <button className={btn + ' mt-3'} onClick={load}>Accept the transcript…</button>
+      <ActionDialog ep={ep} action="transcript_acceptance" title="Accept the transcript and confirm the speakers" open={open} onClose={() => setOpen(false)}
+        valid={!!trv && !!reason.trim()}
+        params={{ transcript_version_id: trv?.transcript_version_id, reason, apply_change_request: applyCr && !!cr,
+          speakers: Object.entries(names).map(([speaker_id, display_name]) => ({ speaker_id, display_name })) }}>
+        {!trv ? <p className="text-[13.5px]">There is no draft transcript waiting.</p> : (
+          <div className="space-y-4 text-[13.5px]">
+            <p>Transcript <IdChip id={trv.transcript_version_id} link={false} /> has {trv.segments} segments. <a className="text-accent-strong underline" href={`/ep/${ep}/transcript`} target="_blank" rel="noreferrer">Read it on the Transcript page</a> before accepting.
+              {info!.unattributed_speech_segments > 0 && <> {info!.unattributed_speech_segments} speech segments have no speaker; they stay that way.</>}</p>
+            <Lines label="Why you accept it (goes into the decision log)" value={reason} onChange={setReason} placeholder="For example: read through; matches the supplied file" />
+            {cr && (
+              <label className="flex gap-2"><input type="checkbox" checked={applyCr} onChange={() => setApplyCr(!applyCr)} />
+                <span>Apply the transcript agent's episode change request: {Object.entries(cr.proposed as R).map(([k, v]) => `${plain(k) || k} → ${Array.isArray(v) ? v.join(', ') : v}`).join('; ')}</span></label>
+            )}
+            <section>
+              <h3 className="mb-1 font-semibold">Speakers</h3>
+              <p className="mb-2 text-[12.5px] text-muted">Type a name to confirm who the speaker is. Leave it empty to keep the speaker unconfirmed.</p>
+              {(info!.speakers as R[]).map((s) => (
+                <div key={s.speaker_id} className="mb-2 rounded-lg border border-line p-3">
+                  <div className="flex items-center gap-2"><IdChip id={s.speaker_id} link={false} /><span>{s.display_name}</span><Status value={s.identification_status} /><span className="text-[12px] text-muted">{plain(s.speaker_role) || s.speaker_role}</span></div>
+                  {s.notes && <div className="mt-1 text-[12.5px] text-muted"><Verbatim text={String(s.notes).slice(0, 300)} /></div>}
+                  <input aria-label={`Name for ${s.speaker_id}`} className={input + ' mt-2'} value={names[s.speaker_id] ?? ''} placeholder="Name (as it should be written)"
+                    onChange={(e) => setNames((n) => ({ ...n, [s.speaker_id]: e.target.value }))} />
+                </div>
+              ))}
+            </section>
+          </div>
+        )}
+      </ActionDialog>
+    </>
+  )
+}
+
+// ---------------------------------------------------------------- status change made by the console (Orchestration)
+
+export function StatusWriteAction({ ep, title }: { ep: string; title: string }) {
+  const [open, setOpen] = useState(false)
+  const [params, setParams] = useState<R | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [conv, setConv] = useState(false)
+  const load = async () => {
+    setErr(null)
+    const d = await fetch(`/api/episodes/${ep}/engine/status-write`).then((r) => r.json())
+    if (!d.params) { setErr('The console does not know how to make this status change.'); return }
+    setParams(d.params); setConv(false); setOpen(true)
+  }
+  return (
+    <>
+      <button className={btn + ' mt-4'} onClick={load}>Make this status change…</button>
+      {err && <p role="alert" className="mt-2 text-[13px] text-bad-fg">{err}</p>}
+      {params && (
+        <ActionDialog ep={ep} action="status_write" title={title} open={open} onClose={() => setOpen(false)} params={{ ...params, ...(conv ? { convention: 'G24' } : {}) }}>
+          <div className="space-y-3 text-[13.5px]">
+            <p>The console makes this change itself, as the Orchestration Layer. The preview shows every field that changes and the validator's result. Nothing is written until you confirm.</p>
+            <label className="flex gap-2 text-[13px] text-muted"><input type="checkbox" checked={conv} onChange={() => setConv(!conv)} />
+              <span>If this episode has no versioning convention yet, use the same one as EP_0001 (G-24). Your choice goes into its decision log.</span></label>
+          </div>
+        </ActionDialog>
+      )}
+    </>
+  )
+}
+
+// ---------------------------------------------------------------- quote pick (decision log only)
+
+export function QuotePickAction({ ep, onDone }: { ep: string; onDone?: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [items, setItems] = useState<R[]>([])
+  const [pick, setPick] = useState<Record<string, boolean | undefined>>({})
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const load = async () => {
+    const d = await fetch(`/api/episodes/${ep}/quote-pick`).then((r) => r.json())
+    setItems(d.items); setPick({}); setReason(''); setMsg(null); setOpen(true)
+  }
+  const chosen = Object.entries(pick).filter(([, v]) => v !== undefined)
+  const save = async () => {
+    setBusy(true); setMsg(null)
+    const res = await fetch(`/api/episodes/${ep}/quote-pick`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason, items: chosen.map(([quote_version_id, to_qc]) => ({ quote_version_id, to_qc })) }) })
+    const d = await res.json()
+    setBusy(false)
+    setMsg({ ok: res.ok, text: res.ok ? d.message : d.detail })
+    if (res.ok) { setOpen(false); onDone?.() }
+  }
+  return (
+    <div className="mt-3">
+      {!open && <button className={btn} onClick={load}>Pick the quotes…</button>}
+      {msg && <p role={msg.ok ? 'status' : 'alert'} className={`mt-2 text-[13px] ${msg.ok ? 'text-ok-fg' : 'text-bad-fg'}`}>{msg.text}</p>}
+      {open && (
+        <div className="mt-2 space-y-2 rounded-lg border border-line bg-canvas p-3 text-[13.5px]" aria-label="Quote pick">
+          <p className="text-[12.5px] text-muted">Choose, one by one, whether each quote version goes on to QC. The documents have no dossier field for this choice, so it is written to the decision log only.</p>
+          {items.map((q) => (
+            <div key={q.quote_version_id} className="rounded-lg border border-line bg-surface p-3">
+              <div className="flex flex-wrap items-center gap-2"><IdChip id={q.quote_version_id} link={false} /><span className="text-[12px] text-muted">{plain(q.version_type) || q.version_type} · tier {q.selection_tier ?? '—'} · v{q.object_version}</span></div>
+              <Verbatim text={q.quote_text ?? q.text} className="deva mt-1 block" />
+              <div className="mt-2 flex gap-4">
+                <label className="flex items-center gap-1.5"><input type="radio" name={q.quote_version_id} checked={pick[q.quote_version_id] === true} onChange={() => setPick((p) => ({ ...p, [q.quote_version_id]: true }))} />Goes to QC</label>
+                <label className="flex items-center gap-1.5"><input type="radio" name={q.quote_version_id} checked={pick[q.quote_version_id] === false} onChange={() => setPick((p) => ({ ...p, [q.quote_version_id]: false }))} />Does not go on</label>
+              </div>
+            </div>
+          ))}
+          <Lines label="Reason (goes into the decision log)" value={reason} onChange={setReason} />
+          <div className="flex gap-2">
+            <button className={btn} disabled={busy || !chosen.length || !reason.trim()} onClick={save}>{busy ? 'Saving…' : `Record ${chosen.length} pick${chosen.length === 1 ? '' : 's'}`}</button>
+            <button className="rounded-lg border border-line px-3 py-1.5 text-[13px]" onClick={() => setOpen(false)}>Cancel</button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

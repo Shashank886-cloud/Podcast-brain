@@ -1,10 +1,12 @@
 import { useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, CircleAlert, FlaskConical, Hand, Loader2, PauseCircle, Play, RotateCcw, XCircle } from 'lucide-react'
 import { post, type R } from '../api'
 import { Card, Collapse, Empty, ErrorBox, H2, IdChip, Loading, PageHeader } from '../ui'
 import { ActionDialog } from '../ActionDialog'
+import { ApprovalAction, QuotePickAction, StatusWriteAction, TranscriptAcceptAction } from '../actionForms'
+import { AutoPanel, ProductionPanel } from './runParts'
 import { fmtBytes } from './Sources'
 
 const fmtTok = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n))
@@ -66,7 +68,8 @@ function DryRunReport({ r }: { r: R }) {
   )
 }
 
-const OPEN = ['starting', 'running', 'paused_limit', 'interrupted', 'failed_turn', 'needs_you', 'no_json', 'replied']
+const OPEN = ['starting', 'running', 'paused_limit', 'interrupted', 'failed_turn', 'needs_you', 'no_json', 'replied', 'awaiting_execution', 'executing', 'awaiting_viewing']
+const BUSY = ['starting', 'running', 'executing']
 const STATUS: Record<string, { label: string; tone: 'run' | 'ok' | 'warn' | 'bad' }> = {
   starting: { label: 'Getting ready', tone: 'run' },
   running: { label: 'Running', tone: 'run' },
@@ -78,6 +81,9 @@ const STATUS: Record<string, { label: string; tone: 'run' | 'ok' | 'warn' | 'bad
   replied: { label: 'Replies received, ready to merge', tone: 'ok' },
   merged: { label: 'Merged', tone: 'ok' },
   failed: { label: "Didn't start", tone: 'bad' },
+  awaiting_execution: { label: 'Script waits for you', tone: 'warn' },
+  executing: { label: 'Running the script', tone: 'run' },
+  awaiting_viewing: { label: 'Watch the output', tone: 'warn' },
 }
 const TONE = { run: 'bg-accent-soft text-accent-strong', ok: 'bg-ok-bg text-ok-fg', warn: 'bg-warn-bg text-warn-fg', bad: 'bg-bad-bg text-bad-fg' }
 const fmtTime = (t?: string) => (t ? t.replace('T', ' ').slice(0, 16) : '')
@@ -160,7 +166,7 @@ function MergeAction({ ep, run, onOpen, onClose }: { ep: string; run: R; onOpen:
   )
 }
 
-function RunCard({ r, onResume, busy, onMerging }: { r: R; onResume: () => void; busy: boolean; onMerging: (id: string | null) => void }) {
+function RunCard({ r, onResume, onCorrect, onChanged, busy, onMerging }: { r: R; onResume: () => void; onCorrect: () => void; onChanged: () => void; busy: boolean; onMerging: (id: string | null) => void }) {
   const st = STATUS[r.status] ?? { label: r.status, tone: 'warn' as const }
   const canResume = ['paused_limit', 'interrupted', 'failed_turn'].includes(r.status)
   return (
@@ -168,7 +174,7 @@ function RunCard({ r, onResume, busy, onMerging }: { r: R; onResume: () => void;
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="text-[12px] font-semibold uppercase tracking-wider text-accent-strong">{r.component}</div>
-          <div className="mt-1 font-display text-[18px] font-bold">{r.step?.title} {r.task_id && <IdChip id={r.task_id} />}</div>
+          <div className="mt-1 font-display text-[18px] font-bold">{r.step?.title} {r.task_id && <Link to={`/ep/${r.episode_id}/tasks/${r.task_id}`} title="Open the task's details"><IdChip id={r.task_id} link={false} /></Link>}</div>
         </div>
         <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-semibold ${TONE[st.tone]}`}>
           {st.tone === 'run' && <Loader2 size={13} className="animate-spin" aria-hidden />}
@@ -186,6 +192,13 @@ function RunCard({ r, onResume, busy, onMerging }: { r: R; onResume: () => void;
         ))}</ul>
       )}
       {(r.status === 'replied' || r.status === 'merged') && <MergeAction ep={r.episode_id} run={r} onOpen={() => onMerging(r.run_id)} onClose={() => onMerging(null)} />}
+      <ProductionPanel r={r} onChanged={onChanged} />
+      {r.status === 'no_json' && !r.corrections && (
+        <button onClick={onCorrect} disabled={busy} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-white disabled:opacity-40">
+          Send the correction message
+        </button>
+      )}
+      {r.defect_id && <p className="mt-2 text-[13px]">Logged as <b>{r.defect_id}</b> in the <Link className="text-accent-strong underline" to={`/ep/${r.episode_id}/logs`}>defect log</Link>.</p>}
       {canResume && (
         <button onClick={onResume} disabled={busy} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-white disabled:opacity-40">
           <RotateCcw size={16} aria-hidden /> Resume
@@ -211,7 +224,7 @@ export default function Run() {
   const qc = useQueryClient()
   const runs = useQuery({
     queryKey: ['engine-runs', ep], queryFn: () => fetch(`/api/episodes/${ep}/engine/runs`).then((r) => r.json()),
-    refetchInterval: (q) => ((q.state.data as R[] | undefined)?.some((r) => r.status === 'running' || r.status === 'starting') ? 1500 : false),
+    refetchInterval: (q) => ((q.state.data as R[] | undefined)?.some((r) => BUSY.includes(r.status)) ? 1500 : false),
   })
   const cl = useQuery({ queryKey: ['engine-claude'], queryFn: () => fetch('/api/engine/claude').then((r) => r.json()) })
   const [confirming, setConfirming] = useState(false)
@@ -232,16 +245,18 @@ export default function Run() {
         sub="What the engine would do next, and what waits for you. A dry run builds the exact package an agent would get, on a throwaway copy, with no Claude usage. Run with Claude uses your Claude plan." />
       {pl.isLoading && <Loading />}
       {pl.error && <ErrorBox error={pl.error} what="the next step" />}
+      {p && <AutoPanel ep={ep} />}
       {p && (
         <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] gap-6">
           <div>
-            {open && (<><H2>Current task</H2><RunCard r={open} busy={busy} onMerging={setMerging} onResume={() => act(`/api/runs/${open.run_id}/resume`)} /></>)}
+            {open && (<><H2>Current task</H2><RunCard r={open} busy={busy} onMerging={setMerging} onResume={() => act(`/api/runs/${open.run_id}/resume`)} onCorrect={() => act(`/api/runs/${open.run_id}/correct`)} onChanged={refresh} /></>)}
             {!open && <H2>Next step</H2>}
             {open ? null : p.next ? (
               <Card>
                 <div className="text-[12px] font-semibold uppercase tracking-wider text-accent-strong">{p.next.component}</div>
                 <div className="mt-1 font-display text-[18px] font-bold">{p.next.title}</div>
                 <div className="mt-1 text-[13px] text-muted">Why now: {p.next.reason}</div>
+                {!p.next.needs_agent ? <StatusWriteAction ep={ep} title={p.next.title} /> : <>
                 <div className="mt-4 flex flex-wrap gap-2">
                   <button onClick={() => runDry()} disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-white disabled:opacity-40">
                     <FlaskConical size={16} aria-hidden /> {busy ? 'Building the package…' : 'Dry run'}
@@ -268,6 +283,7 @@ export default function Run() {
                     </div>
                   </div>
                 )}
+                </>}
               </Card>
             ) : <Empty title="Nothing for the engine to do right now." next={p.gates.length ? 'See what waits for you on the right.' : undefined} />}
             {err && <div role="alert" className="mt-3 flex gap-2 rounded-lg bg-bad-bg px-3 py-2 text-[13px] text-bad-fg"><CircleAlert size={16} className="mt-0.5 shrink-0" aria-hidden />{err}</div>}
@@ -277,7 +293,7 @@ export default function Run() {
                 <H2>Earlier runs</H2>
                 <div className="space-y-2">{earlier.map((r) => (
                   <Card key={r.run_id} className="p-4 text-[13px]">
-                    <div className="font-semibold">{r.component} {r.task_id && <IdChip id={r.task_id} />} · {STATUS[r.status]?.label ?? r.status}</div>
+                    <div className="font-semibold">{r.component} {r.task_id && <Link to={`/ep/${ep}/tasks/${r.task_id}`}><IdChip id={r.task_id} link={false} /></Link>} · {STATUS[r.status]?.label ?? r.status}</div>
                     <div className="mt-1 text-muted">{r.message}</div>
                   </Card>
                 ))}</div>
@@ -303,6 +319,10 @@ export default function Run() {
                   <div className="flex gap-2 text-[14px] font-semibold"><Hand size={16} className="mt-0.5 shrink-0 text-warn-fg" aria-hidden />{g.title}</div>
                   <div className="mt-1 text-[12.5px] text-muted">{g.reason}</div>
                   <div className="mt-1 text-[12px] text-muted">Holds back: {g.blocks}</div>
+                  {g.kind === 'TRANSCRIPT_ACCEPTANCE' && <TranscriptAcceptAction ep={ep} />}
+                  {g.kind === 'QUOTE_PICK' && i === p.gates.findIndex((x: R) => x.kind === 'QUOTE_PICK') && <QuotePickAction ep={ep} onDone={refresh} />}
+                  {g.kind === 'APPROVAL' && g.targets?.object_id && <div className="mt-3"><ApprovalAction ep={ep} objectId={g.targets.object_id} type={g.targets.approval_type} label={g.targets.approval_type === 'PRODUCTION' ? 'Approve for production…' : 'Accept…'} /></div>}
+                  {g.targets?.media && <Link to={`/ep/${ep}/media`} className="mt-3 inline-block text-[13px] font-semibold text-accent-strong underline">Upload the media</Link>}
                 </Card>
               ))}</div>
             )}

@@ -345,7 +345,7 @@ def _check_transcript(p: Path, name: str):
         raise ImportProblem("This transcript is empty.")
 
 
-def _check_and_store(j: dict, part: Path, name: str) -> dict:
+def _check_and_store(j: dict, part: Path, name: str, via: str = "Google Drive import") -> dict:
     ep, kind = j["episode_id"], j["kind"]
     size = part.stat().st_size
     if size == 0:
@@ -392,7 +392,7 @@ def _check_and_store(j: dict, part: Path, name: str) -> dict:
     record = {
         "file_name": dest.name, "kind": kind, "kind_label": KINDS[kind], "episode_id": ep,
         "source_location": j["link"], "drive_file_id": j["file_id"], "sha256": digest, "size_bytes": size,
-        "technical_metadata": tech, "imported_at": _now(), "imported_by": "Operator Console (Google Drive import)",
+        "technical_metadata": tech, "imported_at": _now(), "imported_by": f"Operator Console ({via})",
         "registration": "Not registered yet. The Input Manager task registers it as a source asset (Doc 09).",
     }
     (folder / f"{dest.name}.import.json").write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -401,7 +401,7 @@ def _check_and_store(j: dict, part: Path, name: str) -> dict:
     from .actions import _lock, _run  # one writer at a time; India time on every toolkit stamp
     with _lock:
         cp = _run([str(workspace_root() / "operator" / "operator_kit.py"), "checkpoint", str(workspace_root()),
-                   "--note", f"{ep}: imported {dest.name} ({KINDS[kind]}) from Google Drive"])
+                   "--note", f"{ep}: imported {dest.name} ({KINDS[kind]}) by {via}"])
     record["checkpoint"] = cp["output"]
     record["message"] = f"Imported {dest.name} and checked it."
     return record

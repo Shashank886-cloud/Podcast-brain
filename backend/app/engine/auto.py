@@ -1,0 +1,276 @@
+"""Auto-run: the engine goes from one step to the next by itself, for the stage types switched on in Settings.
+
+It never decides a human gate. It stops (and says why) at: transcript acceptance, shortlist, flag reviews, quote
+picks, approvals, a production script to read, a 20-point score disagreement, any validator error, any failed
+proposal check, a reply that still has no JSON after one correction, and anything it does not recognise."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import threading
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from .. import actions, store
+from ..actions import now_ist
+from ..config import ROOT
+from . import plan, runner
+from . import settings as cfg
+
+IST = ZoneInfo("Asia/Kolkata")
+TICK = float(os.environ.get("PB_AUTO_TICK", "5"))
+LIMIT_RETRY_MIN = 30
+SCORE_GAP = 20
+_lock = threading.RLock()
+_thread: threading.Thread | None = None
+
+
+def _path() -> Path:
+    return Path(os.environ.get("PB_RUNS_DIR") or ROOT / "data" / "runs").parent / "auto.json"
+
+
+def _load() -> dict:
+    p = _path()
+    if p.exists():
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except ValueError:
+            return {}
+    return {}
+
+
+def _save(d: dict):
+    p = _path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(p)
+
+
+def state(ep: str) -> dict:
+    with _lock:
+        s = _load().get(ep) or {"on": False, "log": []}
+    s["episode_id"] = ep
+    if s.get("on") and s.get("started_at"):
+        s["elapsed_seconds"] = int((datetime.now(IST) - datetime.fromisoformat(s["started_at"])).total_seconds())
+    return s
+
+
+def _set(ep: str, **kw):
+    with _lock:
+        d = _load()
+        s = d.get(ep) or {"on": False, "log": []}
+        s.update(kw)
+        d[ep] = s
+        _save(d)
+        return s
+
+
+def _log(ep: str, text: str, waiting: str | None = None):
+    with _lock:
+        d = _load()
+        s = d.get(ep) or {"on": False, "log": []}
+        if not s["log"] or s["log"][-1]["text"] != text:
+            s["log"] = (s["log"] + [{"at": now_ist(), "text": text}])[-200:]
+        s["status_text"] = text
+        s["waiting_for_you"] = waiting
+        d[ep] = s
+        _save(d)
+
+
+def start(ep: str) -> dict:
+    _set(ep, on=True, started_at=now_ist(), paused_at=None, status_text="Starting…", waiting_for_you=None)
+    _log(ep, "Auto-run started by the editor.")
+    ensure_thread()
+    return state(ep)
+
+
+def pause(ep: str) -> dict:
+    _set(ep, on=False, paused_at=now_ist())
+    _log(ep, "Auto-run paused by the editor. A task already talking to Claude finishes its current message; nothing new starts.")
+    return state(ep)
+
+
+def ensure_thread():
+    global _thread
+    with _lock:
+        if _thread and _thread.is_alive():
+            return
+        _thread = threading.Thread(target=_loop, daemon=True, name="auto-run")
+        _thread.start()
+
+
+def _loop():
+    while True:
+        eps = [ep for ep, s in _load().items() if s.get("on")]
+        if not eps:
+            time.sleep(TICK)
+            continue
+        for ep in eps:
+            try:
+                tick(ep)
+            except Exception as e:  # noqa: BLE001
+                _log(ep, f"Auto-run stopped on an unexpected problem: {e}", waiting="Look at the problem above, then start auto-run again.")
+                _set(ep, on=False, paused_at=now_ist())
+        time.sleep(TICK)
+
+
+# ------------------------------------------------------------------ one step of the loop
+
+def _open_run(ep: str) -> dict | None:
+    return next((r for r in runner.runs_for(ep) if r["status"] in runner.OPEN), None)
+
+
+def _reset_passed(r: dict) -> bool:
+    """Has the plan limit reset? Reads the time Claude Code gave ("resets 3pm", "resets at 15:00"); otherwise retries every 30 minutes."""
+    hint = (r.get("reset_hint") or "").lower()
+    paused = datetime.fromisoformat(r.get("paused_at") or r.get("finished_at") or r.get("started_at"))
+    now = datetime.now(IST)
+    m = re.search(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", hint)
+    if m:
+        h, mi = int(m.group(1)), int(m.group(2) or 0)
+        if m.group(3) == "pm" and h < 12:
+            h += 12
+        if m.group(3) == "am" and h == 12:
+            h = 0
+        if h < 24:
+            at = paused.replace(hour=h, minute=mi, second=0, microsecond=0)
+            if at <= paused:
+                at += timedelta(days=1)
+            return now >= at + timedelta(minutes=2)
+    return now >= paused + timedelta(minutes=LIMIT_RETRY_MIN)
+
+
+def score_gaps(ep: str, run_id: str) -> list[str]:
+    """Doc 03: a 20-point gap between the preliminary and the authoritative score goes to the editor."""
+    from . import merge
+    r = runner.get(run_id)
+    c = merge.combine(merge._merge_run(ep, r, {}))
+    eid = store.load_eid(ep)
+    opps = {o["opportunity_id"]: o for o in eid.get("content_opportunities") or []}
+    out = []
+    for coll, fmt in (("reels", "REEL"), ("carousels", "CAROUSEL"), ("compilations", "COMPILATION")):
+        for a in c["proposal"].get(coll) or []:
+            auth = [s for s in a.get("scoring_references") or [] if s.get("scoring_role") == "AUTHORITATIVE"]
+            o = opps.get(a.get("opportunity_id"))
+            if not auth or not o:
+                continue
+            pre = next((f.get("scoring_reference") for f in o.get("format_recommendations") or [] if f.get("format") == fmt), None)
+            try:
+                gap = abs(float(auth[-1]["total_score"]) - float(pre["total_score"]))
+            except (TypeError, KeyError, ValueError):
+                continue
+            if gap >= SCORE_GAP:
+                out.append(f"{a.get(coll[:-1] + '_id')}: authoritative {auth[-1]['total_score']} vs preliminary {pre['total_score']}")
+    return out
+
+
+def _auto_merge(ep: str, r: dict) -> bool:
+    from . import merge
+    st = cfg.load()
+    if not st["auto_run"].get("MERGE"):
+        _log(ep, f"{r['task_id']} is back. Auto-merge is off, so it waits for you.", waiting=f"Review and merge {r['task_id']}.")
+        return False
+    if not actions.convention_of(ep):
+        _log(ep, f"{r['task_id']} is back, but no versioning convention is chosen for {ep}.",
+             waiting="Choose the versioning convention in Review and merge (asked once per episode).")
+        return False
+    gaps = score_gaps(ep, r["run_id"])
+    if gaps:
+        _log(ep, "Score disagreement of 20 points or more: " + "; ".join(gaps), waiting=f"Review {r['task_id']}: the scores disagree.")
+        return False
+    info = merge.info(ep, r["run_id"])
+    if info["conflicts"] or info["unknown"]:
+        _log(ep, f"{r['task_id']}: the replies disagree or hold parts the console can't merge.", waiting=f"Review {r['task_id']}.")
+        return False
+    params = {"run_id": r["run_id"], "reject": {}, "apply_requests": [q["key"] for q in info["requests"] if q["can_apply"]],
+              "reason": "Auto-merge: proposal check rules 22/28/44 PASS and validation clean (auto-run switched on by the editor)"}
+    try:
+        pv = actions.preview(ep, "merge_task", params)
+    except actions.ActionError as e:
+        _log(ep, f"{r['task_id']} can't be merged automatically: {str(e)[:400]}", waiting=f"Review {r['task_id']}.")
+        return False
+    if not pv["can_confirm"]:
+        _log(ep, f"{r['task_id']}: the merge would add validator errors, so it stopped.", waiting=f"Review {r['task_id']}: validator errors.")
+        return False
+    out = actions.confirm(ep, pv["preview_id"])
+    if not out.get("ok"):
+        _log(ep, f"{r['task_id']}: storing the merge failed: {out.get('message')}", waiting=f"Review {r['task_id']}.")
+        return False
+    _log(ep, f"Merged {r['task_id']} into EID v{out['new_eid_version']:04d}.")
+    return True
+
+
+def tick(ep: str):
+    st = cfg.load()
+    r = _open_run(ep)
+    if r:
+        s = r["status"]
+        if s in ("starting", "running", "executing"):
+            _log(ep, f"{r.get('task_id') or 'A task'}: {r.get('message') or 'running'}")
+            return
+        if s == "replied":
+            _auto_merge(ep, r)
+            return
+        if s == "paused_limit":
+            if st.get("auto_resume_after_limit") and _reset_passed(r):
+                _log(ep, f"Plan limit should have reset: resuming {r['task_id']}.")
+                runner.resume(r["run_id"])
+            else:
+                _log(ep, f"{r['task_id']} is paused at the plan limit ({r.get('reset_hint') or 'reset time not given'}). It resumes by itself after the reset.")
+            return
+        if s == "no_json" and not r.get("corrections"):
+            _log(ep, f"{r['task_id']}: the reply had no JSON block, so the correction message was sent (DEF-003).")
+            runner.correct(r["run_id"])
+            return
+        words = {"awaiting_execution": "read and run the production script", "awaiting_viewing": "watch the output and send the evidence",
+                 "needs_you": "look at the last reply", "failed_turn": "look at Claude's problem", "interrupted": "resume the task",
+                 "no_json": "decide about the reply with no JSON"}
+        _log(ep, f"{r.get('task_id') or 'A task'} is waiting for you: {r.get('message') or s}",
+             waiting=f"{r.get('task_id')}: {words.get(s, s)}.")
+        return
+    if runner._active():
+        return
+    p = plan.plan(ep)
+    step = p["next"]
+    if not step:
+        gates = [g["title"] for g in p["gates"]]
+        _log(ep, "Nothing left the engine may do on its own." + (" Waiting for you: " + "; ".join(gates) if gates else " The episode is done."),
+             waiting="; ".join(gates) or None)
+        return
+    kind = step["kind"]
+    if not st["auto_run"].get(kind):
+        _log(ep, f"Next: {step['title']}. Auto-run is off for this kind of step, so it waits for you.", waiting=f"Start: {step['title']}.")
+        return
+    if kind == "STATUS_WRITE":
+        from . import orchestration
+        params = orchestration.params_for(step)
+        if not params:
+            _log(ep, f"Next: {step['title']}, which the console does not know how to write.", waiting=step["title"])
+            return
+        if not actions.convention_of(ep):
+            _log(ep, f"Next: {step['title']}, but no versioning convention is chosen for {ep}.",
+                 waiting="Make this status change yourself once, to choose the versioning convention.")
+            return
+        try:
+            out = orchestration.run_write(ep, params)
+        except actions.ActionError as e:
+            _log(ep, f"{step['title']} stopped: {str(e)[:400]}", waiting=step["title"])
+            return
+        _log(ep, f"{step['title']}: stored as EID v{out['new_eid_version']:04d}.")
+        return
+    try:
+        nr = runner.start(ep, step)
+    except runner.RunProblem as e:
+        _log(ep, f"Could not start {step['title']}: {e}", waiting=step["title"])
+        return
+    _log(ep, f"Started {nr.get('task_id') or 'a task'}: {step['title']}.")
+
+
+def resume_after_restart():
+    """When the console starts, carry on with any episode that had auto-run on."""
+    if any(s.get("on") for s in _load().values()):
+        ensure_thread()

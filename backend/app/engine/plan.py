@@ -38,6 +38,7 @@ class Gate:
     title: str
     reason: str
     blocks: str = "everything after it"
+    targets: dict = field(default_factory=dict)   # what the gate's action works on, for the Run page
 
     def to_dict(self):
         return asdict(self)
@@ -74,6 +75,28 @@ def _wrapped_up(ep) -> str | None:
     return None
 
 
+def quote_picks(ep: str) -> dict[str, bool]:
+    """QTV id -> True (goes to QC) or False (does not), from the decision log rows "Quote pick: QTV_x goes to QC"."""
+    out: dict[str, bool] = {}
+    p = store.episode_dir(ep) / "Human Decisions and Approvals" / "decision_log.md"
+    if not p.exists():
+        return out
+    for line in reversed(p.read_text(encoding="utf-8").splitlines()):   # newest rows are at the top; read oldest first
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) > 2:
+            m = re.match(r"Quote pick: (QTV_\d+) (goes|does not go) to QC", cells[1])
+            if m:
+                out[m.group(1)] = m.group(2) == "goes"
+    return out
+
+
+MEDIA_TYPES = ("MASTER_VIDEO", "MASTER_AUDIO", "CAMERA_ANGLE")
+
+
+def _media(eid):
+    return [x for x in eid.get("source_assets") or [] if x.get("asset_type") in MEDIA_TYPES and x.get("availability_status") == "AVAILABLE"]
+
+
 def selected_formats(eid: dict) -> dict[str, list[str]]:
     """Opportunity -> formats the editor chose at HUMAN_SHORTLIST (the approval's condition)."""
     out: dict[str, list[str]] = {}
@@ -95,9 +118,10 @@ def assets_for(eid: dict, opp: dict, fmt: str) -> list[dict]:
     return [a for a in eid.get(coll) or [] if a.get("opportunity_id") == opp["opportunity_id"]]
 
 
-def _latest_qc(eid, oid, version):
-    """The EVALUATION_SUMMARY for this object version, latest first."""
-    sums = [q for q in eid.get("qc_records") or [] if q.get("object_id") == oid and q.get("qc_type") == "EVALUATION_SUMMARY"]
+def _latest_qc(eid, oid, version, stages=("INITIAL", "REVISION", None)):
+    """The EVALUATION_SUMMARY for this object version, latest first (editorial stages unless others are asked for)."""
+    sums = [q for q in eid.get("qc_records") or [] if q.get("object_id") == oid and q.get("qc_type") == "EVALUATION_SUMMARY"
+            and q.get("evaluation_stage") in stages]
     cur = [q for q in sums if q.get("object_version") == version]
     return (cur or [None])[-1], (sums or [None])[-1]
 
@@ -213,21 +237,26 @@ def plan(ep: str, eid: dict | None = None) -> dict:
             steps.append(Step("DEVELOP", comp, f"Develop the {f.lower()} for {oid}",
                               f"Selected at HUMAN_SHORTLIST; {comp} develops it", {"opportunity_id": oid, "format": f, "task_type": ttype}))
 
+    picks = {} if historic else quote_picks(ep)
     # 5. Per developed piece: verification of the claims it uses, status write, QC, revision
     for coll, (idf, otype, comp) in ASSET_COLLS.items():
         for a in eid.get(coll) or []:
             aid, v = a[idf], a.get("object_version")
             cur_sum, last_sum = _latest_qc(eid, aid, v)
-            if otype == "QUOTE_VERSION" and not last_sum:
+            if otype == "QUOTE_VERSION" and not last_sum and picks.get(aid) is False:
+                continue
+            if otype == "QUOTE_VERSION" and not last_sum and aid not in picks:
                 # Which quote versions go on to QC is an editorial choice; the documents don't say the engine makes it.
                 gates.append(Gate("QUOTE_PICK", f"Choose whether {aid} goes to QC",
-                                  "Quote development makes several versions; you pick which ones go on", blocks=aid))
+                                  "Quote development makes several versions; you pick which ones go on", blocks=aid,
+                                  targets={"object_id": aid}))
                 continue
             if cur_sum and cur_sum.get("qc_outcome") in ("PASS", "PASS_WITH_NOTES"):
                 ed = [x for x in eid.get("approvals") or [] if x.get("object_id") == aid and x.get("approval_type") == "EDITORIAL"]
                 if not ed:
                     gates.append(Gate("APPROVAL", f"Accept {aid} (editorial approval)",
-                                      "Doc 04: only you accept a piece after QC", blocks=f"{aid}"))
+                                      "Doc 04: only you accept a piece after QC", blocks=f"{aid}",
+                                      targets={"object_id": aid, "approval_type": "EDITORIAL"}))
                 continue
             if cur_sum and cur_sum.get("qc_outcome") in ("REVISION_REQUIRED", "FAIL"):
                 steps.append(Step("REVISION", comp, f"Revise {aid} after QC", "Doc 06 §6.3: QC asked for a revision",
@@ -248,8 +277,84 @@ def plan(ep: str, eid: dict | None = None) -> dict:
                               f"Doc 06 §4A: {stage} evaluation of the current version",
                               {"object_id": aid, "object_type": otype, "object_version": v, "stage": stage}))
 
-    # 6. Production waits for media and approvals
-    if not any(x for x in eid.get("source_assets") or [] if "AUDIO" in str(x.get("asset_type")) or "VIDEO" in str(x.get("asset_type"))):
-        gates.append(Gate("PRODUCTION", "Production needs the episode's video or audio",
-                          "Doc 16: production runs only when media is supplied", blocks="production"))
+    # 6. Production (Doc 02 §28, Doc 16): one production task per developed reel or compilation
+    _production(eid, steps, gates)
     return result()
+
+
+ASSET_BY_TYPE = {"REEL": ("reels", "reel_id"), "COMPILATION": ("compilations", "compilation_id"),
+                 "DISTRIBUTION_ASSET": ("distribution_assets", "distribution_asset_id")}
+
+
+def _production(eid, steps, gates):
+    prds = eid.get("production_tasks") or []
+    if not prds:
+        return
+    media = _media(eid)
+    approvals = eid.get("approvals") or []
+
+    def approved(oid, v, kind):
+        return any(a for a in approvals if a.get("object_id") == oid and a.get("object_version") == v and a.get("approval_type") == kind
+                   and a.get("approval_status") in ("APPROVED", "APPROVED_WITH_MODIFICATIONS"))
+
+    for t in prds:
+        pid, st = t["production_task_id"], t.get("production_status")
+        if st in ("COMPLETED",):
+            outs = t.get("output_asset_ids") or []
+            tid, tv = t.get("target_object_id"), t.get("target_object_version")
+            cur, _ = _latest_qc(eid, tid, tv, stages=("POST_PRODUCTION",))
+            if not cur:
+                steps.append(Step("QC", "Quality Control", f"Quality check the rendered {tid} ({', '.join(outs) or 'output'})",
+                                  "Doc 06 §4A: POST_PRODUCTION evaluation of the rendered output",
+                                  {"object_id": tid, "object_type": t.get("target_object_type"), "object_version": tv,
+                                   "stage": "POST_PRODUCTION", "production_task_id": pid}))
+            continue
+        if st == "FAILED":
+            gates.append(Gate("PRODUCTION", f"{pid} failed in production", "Doc 16 §15: look at its execution log and decide what happens next",
+                              blocks=pid))
+            continue
+        coll, idf = ASSET_BY_TYPE.get(t.get("target_object_type"), (None, None))
+        target = next((a for a in eid.get(coll) or [] if a.get(idf) == t.get("target_object_id")), None) if coll else None
+        if not target:
+            continue
+        tid, cur_v = t["target_object_id"], target.get("object_version")
+        if t.get("target_object_version") != cur_v:
+            # Doc 02 §28.4: a task targets an exact version; when the target changes, it is replaced, never retargeted.
+            newer = [x for x in prds if x.get("target_object_id") == tid and x.get("target_object_version") == cur_v]
+            if not newer and st != "BLOCKED":
+                gates.append(Gate("PRODUCTION", f"{pid} targets {tid} v{t.get('target_object_version')}, but {tid} is now v{cur_v}",
+                                  "Doc 02 §28.4: the old task is blocked and a replacement task is needed", blocks=pid))
+            continue
+        ed_sum, _ = _latest_qc(eid, tid, cur_v)
+        if not (ed_sum and ed_sum.get("qc_outcome") in ("PASS", "PASS_WITH_NOTES")) or not approved(tid, cur_v, "EDITORIAL"):
+            continue                                   # still in editorial review: section 5 handles it
+        if not media:
+            gates.append(Gate("PRODUCTION", f"{pid} needs the episode's video or audio",
+                              "Doc 16: production runs only on supplied media. Upload it on the Media page; the Input Manager registers it",
+                              blocks=pid, targets={"media": True}))
+            continue
+        if not approved(tid, cur_v, "PRODUCTION"):
+            gates.append(Gate("APPROVAL", f"Approve {tid} v{cur_v} for production ({pid})",
+                              "Doc 04: only you release a piece to production", blocks=pid,
+                              targets={"object_id": tid, "approval_type": "PRODUCTION"}))
+            continue
+        pre, _ = _latest_qc(eid, tid, cur_v, stages=("PRE_PRODUCTION",))
+        if not pre:
+            steps.append(Step("QC", "Quality Control", f"Pre-production check of {tid} v{cur_v}",
+                              "Doc 06 §4A: PRE_PRODUCTION evaluation before rendering",
+                              {"object_id": tid, "object_type": t.get("target_object_type"), "object_version": cur_v,
+                               "stage": "PRE_PRODUCTION", "production_task_id": pid}))
+            continue
+        if pre.get("qc_outcome") not in ("PASS", "PASS_WITH_NOTES"):
+            gates.append(Gate("PRODUCTION", f"Pre-production QC of {tid} returned {pre.get('qc_outcome')}",
+                              "Doc 06: decide whether the piece is revised before production", blocks=pid))
+            continue
+        if st in ("NOT_READY", "AWAITING_APPROVAL", "BLOCKED", None):
+            steps.append(Step("STATUS_WRITE", "Orchestration", f"Mark {pid} ready for production (status READY)",
+                              "Doc 02 §28.3: Orchestration sets READY once approvals, QC and media are in place",
+                              {"production_task_id": pid}, needs_agent=False))
+            continue
+        if st in ("READY", "IN_PROGRESS"):
+            steps.append(Step("PRODUCTION", "Production Engine", f"Render {tid} v{cur_v} ({pid})",
+                              "Doc 16: two passes, validate and prepare, then evidence and records",
+                              {"production_task_id": pid, "object_id": tid, "object_version": cur_v}))

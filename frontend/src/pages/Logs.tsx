@@ -92,7 +92,7 @@ function Activity({ ep }: { ep: string }) {
           <tbody>
             {shown.map((r) => (
               <tr key={r.activity_id} className="border-b border-line align-top last:border-0">
-                <td className="px-3 py-2"><IdChip id={r.activity_id} link={false} />{r.task_id && <div className="mt-1"><IdChip id={r.task_id} link={false} /></div>}</td>
+                <td className="px-3 py-2"><IdChip id={r.activity_id} link={false} />{r.task_id && <div className="mt-1"><IdChip id={r.task_id} /></div>}</td>
                 <td className="whitespace-nowrap px-3 py-2 font-mono text-[11.5px]">{r.timestamp}</td>
                 <td className="px-3 py-2 font-semibold"><span title={`Stored as ${r.action}`}>{plain(r.action)}</span>{r.failure_category && <div><Status value="FAIL" label={r.failure_category} /></div>}</td>
                 <td className="px-3 py-2"><IdChip id={r.object_id} />{r.object_version != null && <span className="ml-1 text-muted">v{r.object_version}</span>}{r.new_value_reference && <div className="mt-1 text-muted">→ <Verbatim text={String(r.new_value_reference)} /></div>}</td>

@@ -52,7 +52,9 @@ def now_ist() -> str:
 
 
 def _run(args: list[str], cwd: Path | None = None) -> dict:
-    p = subprocess.run([sys.executable, *args], capture_output=True, text=True, timeout=300, cwd=cwd)
+    # the toolkit stamps times with the local clock; pin it to India time whatever the computer's setting
+    env = {**os.environ, "TZ": "Asia/Kolkata"}
+    p = subprocess.run([sys.executable, *args], capture_output=True, text=True, timeout=300, cwd=cwd, env=env)
     return {"command": " ".join(Path(a).name if i == 0 else a for i, a in enumerate(args)),
             "exit_code": p.returncode, "output": (p.stdout + p.stderr).strip()[-6000:]}
 
@@ -61,13 +63,31 @@ def _tk(name: str) -> str:
     return str(workspace_root() / "toolkit" / name)
 
 
-def _versioning(ep: str) -> str:
-    # G-24: only content changes increment object_version. Decided by the editor for EP_0001 only.
+CONVENTION_G24 = ("Versioning convention for {ep} (gap G-24), chosen by the editor before the first status write: "
+                  "only content changes increment object_version; workflow-status changes, link fields and derived fields do not. "
+                  "Same temporary convention as EP_0001; Document 02 decides at its next revision")
+
+
+def convention_of(ep: str) -> str | None:
+    """The versioning convention recorded for this episode, if any (master prompt: ask before the first status write)."""
     if ep == "EP_0001":
         return "G24"
-    raise ActionError(f"No versioning convention has been chosen for {ep} yet. The master prompt says you choose it "
-                      "before the first status write, and the choice is recorded in that episode's decision log. "
-                      "This arrives with the engine in Milestone 4.")
+    p = store.episode_dir(ep) / "Human Decisions and Approvals" / "decision_log.md"
+    if p.exists() and "Versioning convention for " + ep in p.read_text(encoding="utf-8"):
+        return "G24"
+    return None
+
+
+def _versioning(ep: str, params: dict | None = None) -> str:
+    # G-24: only content changes increment object_version. EP_0001's was decided by the editor; a new episode
+    # gets one only when the editor chooses it, and that choice is written to its decision log.
+    c = convention_of(ep)
+    if c:
+        return c
+    if (params or {}).get("convention") == "G24":
+        return "G24_NEW"
+    raise ActionError(f"No versioning convention has been chosen for {ep} yet. Choose one before the first status write; "
+                      "your choice is recorded in this episode's decision log.")
 
 
 def _next_free() -> dict[str, int]:
@@ -93,6 +113,7 @@ class Builder:
         self.used = {"APR": [], "ACT": []}
         self.changes: list[dict] = []
         self.decisions: list[dict] = []
+        self.extra: dict = {}
         self.t = now_ist()
 
     def _id(self, prefix: str) -> str:
@@ -241,6 +262,24 @@ def build_flag_review(b: Builder, p: dict) -> str:
 
 
 BUILDERS = {"shortlist": build_shortlist, "approval": build_approval, "flag_review": build_flag_review}
+AFTER_CONFIRM: dict = {}
+
+
+def _merge_extra(b) -> dict | None:
+    """For a task merge: the proposal check, the toolkit merge output and the requests, for the preview."""
+    x = getattr(b, "extra", None) or {}
+    if "proposal_check" not in x:
+        return None
+    chk = x["proposal_check"]
+    return {"task_id": x.get("task_id"), "rules": {n: v["status"] for n, v in chk["rules"].items()},
+            "merge_output": x.get("merge_output"), "applied": x.get("applied"), "left": x.get("left"),
+            "records": len(x["combined"]["records"])}
+
+
+def register(name: str, builder, after=None):
+    BUILDERS[name] = builder
+    if after:
+        AFTER_CONFIRM[name] = after
 
 
 # ---------------------------------------------------------------- validation helpers
@@ -280,6 +319,9 @@ def _build(ep: str, action: str, params: dict, tmp: Path) -> dict:
     cur_path = store.current_eid_path(ep)
     eid = store.load_json(cur_path)
     b = Builder(ep, eid)
+    if _versioning(ep, params) == "G24_NEW":
+        b.decision(CONVENTION_G24.format(ep=ep), "all EID records", "Master prompt: choose a convention for a new episode before its first status write",
+                   "gap G-24; EP_0001 decision log 2026-12-07T12:06:15+05:30")
     summary = BUILDERS[action](b, params)
     b.eid["eid_version"] = eid["eid_version"] + 1
     cand = tmp / f"{ep}_eid_v{eid['eid_version'] + 1:04d}.json"
@@ -305,7 +347,7 @@ def _build(ep: str, action: str, params: dict, tmp: Path) -> dict:
 def preview(ep: str, action: str, params: dict) -> dict:
     if action not in BUILDERS:
         raise ActionError(f"Unknown action {action}.")
-    _versioning(ep)
+    _versioning(ep, params)
     with _lock:
         state = _state_key(ep)
         with tempfile.TemporaryDirectory(prefix="pb_preview_") as tmp:
@@ -322,6 +364,7 @@ def preview(ep: str, action: str, params: dict) -> dict:
         "derived_proposals": proposals,
         "validation": {"counts": _counts(rep), "before": _counts(base_val), "new_problems": problems,
                        "errors": rep.get("errors", []), "warnings": rep.get("warnings", []), "unresolved": rep.get("unresolved", [])},
+        "merge": _merge_extra(b),
         "can_confirm": not problems,
         "blocked_reason": None if not problems else "The change would add validation errors, so it cannot be stored. Nothing has been written.",
     }
@@ -419,6 +462,8 @@ def confirm(ep: str, preview_id: str) -> dict:
             _append_decision_log(ep, b, ver)
             steps.append({"step": "validation report and decision log", "ok": True,
                           "output": f"validation reports/eid_v{ver:04d}.md; decision_log.md (+{len(b.decisions)} row)"})
+            if pv["action"] in AFTER_CONFIRM:
+                steps.extend(AFTER_CONFIRM[pv["action"]](ep, pv["params"], b, ver))
 
         cp = _run([str(workspace_root() / "operator" / "operator_kit.py"), "checkpoint", str(workspace_root()), "--note", note[:300]])
         steps.append({"step": "5. operator_kit.py checkpoint", "ok": cp["exit_code"] == 0, **cp})

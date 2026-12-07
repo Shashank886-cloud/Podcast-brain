@@ -109,11 +109,21 @@ function PreviewView({ p }: { p: R }) {
     <div className="space-y-5 text-[13.5px]">
       <div className="rounded-xl bg-accent-soft px-4 py-3"><div className="font-semibold">{p.summary}</div>
         <div className="mt-1 text-[12.5px] text-muted">Stored as EID v{String(p.new_eid_version).padStart(4, '0')} at {p.timestamp_preview} (Asia/Kolkata clock; the final time is read again when you confirm).</div></div>
+      {p.merge && (
+        <section aria-label="Proposal check">
+          <h3 className="mb-2 font-semibold">Proposal check (validate_eid.py --proposal)</h3>
+          <ul className="space-y-1">{Object.entries(p.merge.rules as Record<string, string>).map(([n, st]) => (
+            <li key={n} className="flex items-center gap-2"><span className="w-16 text-muted">Rule {n}</span><Status value={st} />
+              <span className="text-[12.5px] text-muted">{{ '22': 'no derived fields written by the agent', '28': 'no stale versions or ID collisions', '44': 'verification fields changed only by the Verification Function' }[n]}</span></li>
+          ))}</ul>
+          {p.merge.merge_output && <pre className="mt-2 overflow-auto whitespace-pre-wrap rounded-lg bg-surface-2 p-2 text-[12px]">{p.merge.merge_output}</pre>}
+        </section>
+      )}
       <section>
         <h3 className="mb-2 font-semibold">Records that change</h3>
         <div className="space-y-2">{(p.changes as R[]).map((c, i) => (
           <div key={i} className="rounded-xl border border-line p-3">
-            <div className="flex items-center gap-2"><IdChip id={c.object_id} link={false} /><span className="font-mono text-[12px]">{c.field}</span>{c.object_version != null && <span className="text-[12px] text-muted">v{c.object_version} (unchanged, G-24)</span>}</div>
+            <div className="flex items-center gap-2"><IdChip id={c.object_id} link={false} /><span className="font-mono text-[12px]">{c.field}</span>{c.object_version != null && !String(c.field).startsWith('(') && <span className="text-[12px] text-muted">v{c.object_version} (unchanged, G-24)</span>}</div>
             <div className="mt-2 grid grid-cols-2 gap-2">
               <pre className="deva overflow-auto whitespace-pre-wrap rounded-lg bg-bad-bg/60 p-2 text-[12px]">{show(c.before)}</pre>
               <pre className="deva overflow-auto whitespace-pre-wrap rounded-lg bg-ok-bg/60 p-2 text-[12px]">{show(c.after)}</pre>

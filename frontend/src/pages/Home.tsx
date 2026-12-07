@@ -123,10 +123,11 @@ export default function Home() {
           <h1 className="mt-1 font-display text-[34px] font-extrabold leading-tight tracking-tight">What are we creating today?</h1>
           <p className="mt-1.5 text-[14.5px] text-muted">Every number on these screens comes straight from the workspace and the toolkit.</p>
           <div className="mt-6 grid gap-3">
-            <div className="flex items-center gap-3 rounded-2xl border border-line bg-surface-2 px-4 py-3 opacity-80" aria-disabled>
-              <span className="grid h-8 w-8 place-items-center rounded-full bg-none-bg text-none-fg"><Plus size={16} aria-hidden /></span>
-              <div><div className="text-[14px] font-semibold">Start a new episode</div><div className="text-[12.5px] text-muted">Arrives with the engine in Milestone 4 (Google Drive import and agents).</div></div>
-            </div>
+            <Link to="/new-episode" className="flex items-center gap-3 rounded-2xl border border-line bg-surface-2 px-4 py-3 hover:border-accent">
+              <span className="grid h-8 w-8 place-items-center rounded-full bg-accent-soft text-accent-strong"><Plus size={16} aria-hidden /></span>
+              <div className="flex-1"><div className="text-[14px] font-semibold">Start a new episode</div><div className="text-[12.5px] text-muted">Give it a title, then add its files from Google Drive.</div></div>
+              <ArrowRight size={16} aria-hidden />
+            </Link>
             {first && (
               <Link to={`/ep/${first.episode_id}/assets`} className="flex items-center gap-3 rounded-2xl bg-accent-strong px-4 py-3 text-white hover:opacity-95">
                 <span className="grid h-8 w-8 place-items-center rounded-full bg-white/20"><Layers size={16} aria-hidden /></span>

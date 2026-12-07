@@ -1,0 +1,255 @@
+"""Decide the next task from the dossier, in the pipeline order of Doc 04 and Doc 07 §12.5.
+
+The planner only reads. It returns the next runnable steps and the human gates that hold
+anything back. It never decides a human gate (Doc 04 §2.7, Doc 06 §8.4)."""
+from __future__ import annotations
+
+import re
+from dataclasses import asdict, dataclass, field
+
+from .. import store
+
+FORMAT_COMPONENT = {"REEL": ("Reel Intelligence", "REEL_DEVELOPMENT", "reels", "reel_id"),
+                    "CAROUSEL": ("Carousel Intelligence", "CAROUSEL_DEVELOPMENT", "carousels", "carousel_id"),
+                    "COMPILATION": ("Compilation Intelligence", "COMPILATION_DEVELOPMENT", "compilations", "compilation_id"),
+                    "QUOTE": ("Content Intelligence", "QUOTE_DEVELOPMENT", "quote_versions", "quote_version_id")}
+ASSET_COLLS = {"reels": ("reel_id", "REEL", "Reel Intelligence"), "carousels": ("carousel_id", "CAROUSEL", "Carousel Intelligence"),
+               "compilations": ("compilation_id", "COMPILATION", "Compilation Intelligence"),
+               "quote_versions": ("quote_version_id", "QUOTE_VERSION", "Content Intelligence")}
+DONE_VERIFICATION = {"VERIFIED", "PARTIALLY_VERIFIED", "DISPUTED", "FALSE", "UNVERIFIABLE", "OUTDATED", "NOT_CHECKABLE"}
+
+
+@dataclass
+class Step:
+    kind: str                  # IM, TI, DISCOVERY, CLAIM_SWEEP, VERIFY, DEVELOP, STATUS_WRITE, QC, REVISION
+    component: str
+    title: str                 # plain English, for the Run panel
+    reason: str                # the rule that makes this the next step
+    targets: dict = field(default_factory=dict)
+    needs_agent: bool = True   # False for operator-owned steps (status writes)
+
+    def to_dict(self):
+        return asdict(self)
+
+
+@dataclass
+class Gate:
+    kind: str
+    title: str
+    reason: str
+    blocks: str = "everything after it"
+
+    def to_dict(self):
+        return asdict(self)
+
+
+def _source_files(ep):
+    d = store.episode_dir(ep)
+    out = []
+    for sub in ("Source Media", "Original Transcript"):
+        if (d / sub).is_dir():
+            out += [(sub, f.name) for f in sorted((d / sub).iterdir())
+                    if f.is_file() and not f.name.endswith((".import.json", ".ffprobe.json"))]
+    return out
+
+
+def _starters(ep) -> dict[str, str]:
+    """task_id -> starter text, for every task already transferred in this episode."""
+    out = {}
+    root = store.episode_dir(ep) / "Component Outputs"
+    for p in root.glob("*/TSK_*/OUT/TSK_*_starter.txt"):
+        out[p.parent.parent.name] = p.read_text(encoding="utf-8", errors="replace")
+    for p in root.glob("*/TSK_*_starter.txt"):
+        out.setdefault(p.name.split("_starter")[0], p.read_text(encoding="utf-8", errors="replace"))
+    return out
+
+
+def _wrapped_up(ep) -> str | None:
+    p = store.episode_dir(ep) / "Human Decisions and Approvals" / "decision_log.md"
+    if p.exists():
+        for line in p.read_text(encoding="utf-8").splitlines():
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if len(cells) > 2 and cells[1].lower().startswith("wrap up"):
+                return f"{cells[0][:16].replace('T', ' ')}: “{cells[1]}”"
+    return None
+
+
+def selected_formats(eid: dict) -> dict[str, list[str]]:
+    """Opportunity -> formats the editor chose at HUMAN_SHORTLIST (the approval's condition)."""
+    out: dict[str, list[str]] = {}
+    for a in eid.get("approvals") or []:
+        if a.get("approval_type") == "EDITORIAL" and a.get("approval_status") == "APPROVED" and str(a.get("object_id", "")).startswith("OPP_"):
+            for c in a.get("conditions") or []:
+                m = re.search(r"Develop only these format recommendations:\s*(.+)", c or "")
+                if m:
+                    out.setdefault(a["object_id"], [])
+                    out[a["object_id"]] += [f.strip().rstrip(".") for f in m.group(1).split(",") if f.strip()]
+    return out
+
+
+def assets_for(eid: dict, opp: dict, fmt: str) -> list[dict]:
+    comp, ttype, coll, idf = FORMAT_COMPONENT[fmt]
+    if fmt == "QUOTE":
+        qids = set(opp.get("source_quote_ids") or [])
+        return [q for q in eid.get("quote_versions") or [] if q.get("quote_id") in qids]
+    return [a for a in eid.get(coll) or [] if a.get("opportunity_id") == opp["opportunity_id"]]
+
+
+def _latest_qc(eid, oid, version):
+    """The EVALUATION_SUMMARY for this object version, latest first."""
+    sums = [q for q in eid.get("qc_records") or [] if q.get("object_id") == oid and q.get("qc_type") == "EVALUATION_SUMMARY"]
+    cur = [q for q in sums if q.get("object_version") == version]
+    return (cur or [None])[-1], (sums or [None])[-1]
+
+
+def plan(ep: str, eid: dict | None = None) -> dict:
+    """eid: plan from a given dossier state (a history snapshot) instead of the current one; for tests."""
+    historic = eid is not None
+    eid = eid or store.load_eid(ep)
+    files = _source_files(ep)
+    starters = _starters(ep)
+    steps: list[Step] = []
+    gates: list[Gate] = []
+
+    def result():
+        return {"episode_id": ep, "eid_version": eid.get("eid_version"),
+                "next": steps[0].to_dict() if steps else None,
+                "steps": [s.to_dict() for s in steps], "gates": [g.to_dict() for g in gates]}
+
+    wrap = None if historic else _wrapped_up(ep)
+    if wrap:
+        gates.append(Gate("WRAPPED_UP", "You wrapped up this episode, so the engine won't run on it",
+                          f"Decision log, {wrap}"))
+        return result()
+
+    has_transcript_file = any(f[0] == "Original Transcript" for f in files)
+    sa = eid.get("source_assets") or []
+    registered = {a.get("original_filename") or a.get("file_name") for a in sa}
+    unregistered = [f for f in files if f[1] not in registered]
+
+    # 1. Registration (Doc 09)
+    if not sa or unregistered:
+        if not files:
+            gates.append(Gate("SOURCE", "Waiting for the episode's files",
+                              "Add the video or audio and the transcript on the Sources page."))
+            return result()
+        if not has_transcript_file and not eid.get("transcript_versions"):
+            gates.append(Gate("TRANSCRIPT", "Waiting for a transcript",
+                              "Video or audio alone can't start the pipeline: there is no transcription engine."))
+        steps.append(Step("IM", "Input Manager", "Register the episode's files",
+                          "Doc 09: every supplied file is registered as a source asset before any analysis",
+                          {"files": [f"{a}/{b}" for a, b in unregistered]}))
+        return result()
+
+    # 2. Transcript (Doc 10)
+    trvs = eid.get("transcript_versions") or []
+    if not trvs:
+        if not has_transcript_file:
+            gates.append(Gate("TRANSCRIPT", "Waiting for a transcript", "Add the transcript on the Sources page."))
+            return result()
+        steps.append(Step("TI", "Transcript Intelligence", "Build the working transcript and speakers",
+                          "Doc 10: the transcript stages come after registration"))
+        return result()
+    if not any(t.get("version_status") == "APPROVED" for t in trvs):
+        gates.append(Gate("TRANSCRIPT_ACCEPTANCE", "Accept the working transcript and confirm the speakers",
+                          "Doc 04 human gate: nothing is analysed until you accept the transcript"))
+        return result()
+
+    # 3. Discovery (Doc 11)
+    opps = eid.get("content_opportunities") or []
+    if not opps:
+        steps.append(Step("DISCOVERY", "Content Intelligence", "Find the episode's ideas, claims, quotes and flags",
+                          "Doc 11 DISCOVERY runs once the transcript is accepted"))
+        return result()
+
+    drafts = [o["opportunity_id"] for o in opps if o.get("recommendation_status") == "DRAFT"]
+    if drafts and not any(o.get("recommendation_status") == "UNDER_REVIEW" for o in opps) and not selected_formats(eid):
+        steps.append(Step("STATUS_WRITE", "Orchestration", f"Put the {len(drafts)} ideas up for your shortlist (status UNDER_REVIEW)",
+                          "Doc 04: Orchestration presents discovery's ideas for HUMAN_SHORTLIST", {"object_ids": drafts}, needs_agent=False))
+        return result()
+
+    chosen = selected_formats(eid)
+    under = [o["opportunity_id"] for o in opps if o.get("recommendation_status") == "UNDER_REVIEW"]
+    if under:
+        gates.append(Gate("SHORTLIST", f"Choose from {len(under)} ideas (shortlist)",
+                          "Doc 04 §2.7 HUMAN_SHORTLIST: only you select what gets developed",
+                          blocks="development of the ideas still waiting" if chosen else "everything after it"))
+    if not chosen:
+        return result()
+
+    flags = {f["flag_id"]: f for f in eid.get("sensitivity_flags") or []}
+    claims = {c["claim_id"]: c for c in eid.get("factual_claims") or []}
+    by_opp = {o["opportunity_id"]: o for o in opps}
+
+    # 4. Per selected idea: claim sweep, verification of high-impact claims, development
+    for oid, fmts in chosen.items():
+        o = by_opp.get(oid)
+        if not o:
+            continue
+        open_flags = [fid for fid in o.get("sensitivity_flag_ids") or []
+                      if flags.get(fid, {}).get("requires_human_review") and flags[fid].get("review_status") not in ("APPROVED", "APPROVED_WITH_MODIFICATIONS", "REJECTED")]
+        if open_flags:
+            gates.append(Gate("FLAG_REVIEW", f"Review the sensitivity flags on {oid}: {', '.join(open_flags)}",
+                              "Doc 06 §8.4: flags needing review are decided by a person", blocks=f"development of {oid}"))
+            continue
+        todo = [f for f in fmts if f in FORMAT_COMPONENT and not assets_for(eid, o, f)]
+        if not todo:
+            continue
+        swept = any("CLAIM_SWEEP" in s and oid in s for s in starters.values())
+        if not swept:
+            steps.append(Step("CLAIM_SWEEP", "Content Intelligence", f"Check {oid}'s segments for claims not registered yet",
+                              "DEF-007: sweep the segments each selected idea uses before development",
+                              {"opportunity_id": oid}))
+            continue
+        hi = [cid for cid in o.get("claim_ids") or [] if claims.get(cid, {}).get("is_high_impact")
+              and claims[cid].get("verification_status") not in DONE_VERIFICATION]
+        if hi:
+            steps.append(Step("VERIFY", "Verification Function", f"Fact-check {len(hi)} high-impact claim(s) for {oid}",
+                              "Doc 05 §4.0: high-impact claims are verified at development acceptance",
+                              {"claim_ids": hi, "dispatch_reason": "High-impact claim at development acceptance", "opportunity_id": oid}))
+            continue
+        for f in todo:
+            comp, ttype, _, _ = FORMAT_COMPONENT[f]
+            steps.append(Step("DEVELOP", comp, f"Develop the {f.lower()} for {oid}",
+                              f"Selected at HUMAN_SHORTLIST; {comp} develops it", {"opportunity_id": oid, "format": f, "task_type": ttype}))
+
+    # 5. Per developed piece: verification of the claims it uses, status write, QC, revision
+    for coll, (idf, otype, comp) in ASSET_COLLS.items():
+        for a in eid.get(coll) or []:
+            aid, v = a[idf], a.get("object_version")
+            cur_sum, last_sum = _latest_qc(eid, aid, v)
+            if otype == "QUOTE_VERSION" and not last_sum:
+                # Which quote versions go on to QC is an editorial choice; the documents don't say the engine makes it.
+                gates.append(Gate("QUOTE_PICK", f"Choose whether {aid} goes to QC",
+                                  "Quote development makes several versions; you pick which ones go on", blocks=aid))
+                continue
+            if cur_sum and cur_sum.get("qc_outcome") in ("PASS", "PASS_WITH_NOTES"):
+                ed = [x for x in eid.get("approvals") or [] if x.get("object_id") == aid and x.get("approval_type") == "EDITORIAL"]
+                if not ed:
+                    gates.append(Gate("APPROVAL", f"Accept {aid} (editorial approval)",
+                                      "Doc 04: only you accept a piece after QC", blocks=f"{aid}"))
+                continue
+            if cur_sum and cur_sum.get("qc_outcome") in ("REVISION_REQUIRED", "FAIL"):
+                steps.append(Step("REVISION", comp, f"Revise {aid} after QC", "Doc 06 §6.3: QC asked for a revision",
+                                  {"object_id": aid, "object_type": otype, "qc_evaluation_id": cur_sum.get("qc_evaluation_id")}))
+                continue
+            used = [cid for cid in a.get("claim_ids") or [] if claims.get(cid, {}).get("verification_status") not in DONE_VERIFICATION]
+            if used:
+                steps.append(Step("VERIFY", "Verification Function", f"Fact-check {len(used)} claim(s) used by {aid}",
+                                  "Doc 05 §4.0: claims used by an asset are verified before QC",
+                                  {"claim_ids": used, "dispatch_reason": "Claims used by an asset submitted to QC", "object_id": aid}))
+                continue
+            stage = "REVISION" if last_sum and last_sum.get("object_version") != v else "INITIAL"
+            if a.get("recommendation_status") not in ("UNDER_REVIEW", None) and otype != "QUOTE_VERSION":
+                steps.append(Step("STATUS_WRITE", "Orchestration", f"Send {aid} to QC (status UNDER_REVIEW)",
+                                  "Doc 04: Orchestration sets UNDER_REVIEW before QC", {"object_id": aid}, needs_agent=False))
+                continue
+            steps.append(Step("QC", "Quality Control", f"Quality check {aid} ({stage.lower()})",
+                              f"Doc 06 §4A: {stage} evaluation of the current version",
+                              {"object_id": aid, "object_type": otype, "object_version": v, "stage": stage}))
+
+    # 6. Production waits for media and approvals
+    if not any(x for x in eid.get("source_assets") or [] if "AUDIO" in str(x.get("asset_type")) or "VIDEO" in str(x.get("asset_type"))):
+        gates.append(Gate("PRODUCTION", "Production needs the episode's video or audio",
+                          "Doc 16: production runs only when media is supplied", blocks="production"))
+    return result()

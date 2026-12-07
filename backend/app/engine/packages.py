@@ -1,0 +1,572 @@
+"""Build a task package the way EP_0001's packages were built by hand.
+
+A package is: the filled task starter (Kit 03), a task-scoped records extract, the EID snapshot
+(added by operator_kit.py transfer), and any working files. The engine only states facts it can
+compute from the files and the dossier; it never writes editorial judgement into a starter.
+Anything the editor wants to tell the agent goes in through "notes for the agent"."""
+from __future__ import annotations
+
+import copy
+import json
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .. import store
+from . import kit
+from .plan import FORMAT_COMPONENT, Step
+
+OPERATING_MODE = "Prototype Mode — worker session run by the Operator Console (the console acts as the Orchestration Layer; Kit F)"
+CONTEXT_SEGMENTS = 2       # segments of context on each side of every source segment
+TI_LINES_PER_PART = 60     # EP_0001 used 60-line parts
+
+# The final JSON block each component must end with (gap K-01: give every component a fixed shape).
+OUTPUT_SHAPES = {
+    "IM": {"task_id": "TSK_xxxx", "episode": {}, "source_assets": [], "record_actions": [], "ids_used": []},
+    "TI": {"task_id": "TSK_xxxx", "part": "n of N, or ASSEMBLY", "speakers": [], "transcript_versions": [], "transcript_segments": [],
+           "conversation_map": None, "episode_change_request": None, "record_actions": [], "ids_used": []},
+    "DISCOVERY": {"task_id": "TSK_xxxx", "topics": [], "stories": [], "insights": [], "claims": [], "sensitivity_flags": [], "quotes": [],
+                  "quote_versions": [], "opportunities": [], "transcript_link_request": [], "record_actions": [], "ids_used": []},
+    "CLAIM_SWEEP": {"task_id": "TSK_xxxx", "claims": [], "sensitivity_flags": [], "transcript_link_request": [], "record_actions": [], "ids_used": []},
+    "VERIFY": {"task_id": "TSK_xxxx", "claims": [], "record_actions": [], "ids_used": []},
+    "REEL": {"task_id": "TSK_xxxx", "reels": [], "cuts": [], "claims": [], "production_tasks": [], "opportunities": [],
+             "opportunity_link_request": [], "record_actions": [], "ids_used": []},
+    "CAROUSEL": {"task_id": "TSK_xxxx", "carousels": [], "slides": [], "claims": [], "opportunities": [],
+                 "opportunity_link_request": [], "record_actions": [], "ids_used": []},
+    "COMPILATION": {"task_id": "TSK_xxxx", "compilations": [], "cuts": [], "claims": [], "production_tasks": [], "opportunities": [],
+                    "opportunity_link_request": [], "record_actions": [], "ids_used": []},
+    "QUOTE": {"task_id": "TSK_xxxx", "quotes": [], "quote_versions": [], "claims": [], "opportunities": [], "transcript_link_request": [],
+              "record_actions": [], "ids_used": []},
+    "QC": {"task_id": "TSK_xxxx", "qc_records": [], "gate_results": [], "proposed_sensitivity_flags": [], "record_actions": [], "ids_used": []},
+}
+
+QC_BASE = ["STRUCTURAL_VALIDITY", "SOURCE_INTEGRITY", "QUOTE_INTEGRITY", "LANGUAGE_INTEGRITY", "CONTEXT_INTEGRITY",
+           "CLAIM_REGISTRATION", "FACTUAL_ACCURACY", "SENSITIVITY_HANDLING", "OUTPUT_FORMAT_COMPLIANCE", "DUPLICATE_CONTENT"]
+QC_EXTRA = {"REEL": ["NARRATIVE_COMPLETENESS", "SCORING_VALIDITY"], "CAROUSEL": ["NARRATIVE_COMPLETENESS", "SCORING_VALIDITY"],
+            "COMPILATION": ["NARRATIVE_COMPLETENESS", "SCORING_VALIDITY"], "QUOTE_VERSION": ["SCORING_VALIDITY"]}
+MECHANICAL_GATES = ["TIMESTAMP_UNREADY", "APPROVAL_MISSING", "INTEGRITY_FLOOR"]
+
+
+@dataclass
+class Package:
+    component: str
+    kind: str
+    task_type: str
+    values: dict                     # starter label -> text (task ID and ID blocks filled after reservation)
+    reserve: dict                    # prefix -> count
+    attachments: dict = field(default_factory=dict)   # file name -> str | bytes | dict/list (JSON)
+    turns: list = field(default_factory=list)          # later user turns in the same agent conversation
+    shape: str = ""                  # OUTPUT_SHAPES key
+    web_search: bool = False
+    redact_preliminary: str | None = None   # format whose preliminary scores are hidden (blind scoring)
+    expected: str = ""
+    facts: list = field(default_factory=list)          # what the engine checked, for the dry-run report
+
+
+# ---------------------------------------------------------------- helpers
+
+def _segments_in_order(eid):
+    trv_id = (eid.get("episode") or {}).get("current_transcript_version_id")
+    trv = next((t for t in eid.get("transcript_versions") or [] if t["transcript_version_id"] == trv_id), None)
+    by_id = {s["segment_id"]: s for s in eid.get("transcript_segments") or []}
+    if not trv:
+        return list(by_id.values())
+    order = sorted(trv.get("segment_membership") or [], key=lambda m: m["order_index"])
+    return [by_id[m["segment_id"]] for m in order if m["segment_id"] in by_id]
+
+
+def _ms(ms):
+    if ms is None:
+        return "--"
+    s, ms = divmod(int(ms), 1000)
+    h, s = divmod(s, 3600)
+    m, s = divmod(s, 60)
+    return f"{h:02d}:{m:02d}:{s:02d}.{ms:03d}"
+
+
+def compact_segments(eid) -> str:
+    """Doc 11 §5.2 compact form, one line per segment, in transcript order."""
+    out = []
+    for s in _segments_in_order(eid):
+        text = s.get("normalized_text") or s.get("original_text") or ""
+        out.append(" | ".join([s["segment_id"], s.get("speaker_id") or "--", f"{_ms(s.get('start_ms'))}–{_ms(s.get('end_ms')) if s.get('end_ms') is not None else '--'}",
+                               str(s.get("timestamp_status")), str(s.get("source_match_status")), text.replace("\n", " ")]))
+    return "\n".join(out) + "\n"
+
+
+def with_context(eid, seg_ids, n=CONTEXT_SEGMENTS):
+    order = [s["segment_id"] for s in _segments_in_order(eid)]
+    pos = {sid: i for i, sid in enumerate(order)}
+    keep = set()
+    for sid in seg_ids or []:
+        if sid in pos:
+            i = pos[sid]
+            keep.update(order[max(0, i - n): i + n + 1])
+    by_id = {s["segment_id"]: s for s in eid.get("transcript_segments") or []}
+    return [by_id[s] for s in order if s in keep]
+
+
+def _pick(eid, coll, idf, ids):
+    ids = set(ids or [])
+    return [r for r in eid.get(coll) or [] if r.get(idf) in ids]
+
+
+def _one(eid, coll, idf, oid):
+    return next((r for r in eid.get(coll) or [] if r.get(idf) == oid), None)
+
+
+def _speakers_summary(eid):
+    out = []
+    for s in eid.get("speakers") or []:
+        out.append(f"- {s['speaker_id']} {s.get('display_name') or '(no name)'}, {s.get('speaker_role')}, {s.get('identification_status')}")
+    return "\n".join(out) or "NONE"
+
+
+def _unattributed(eid):
+    return [s["segment_id"] for s in _segments_in_order(eid) if s.get("segment_type") == "SPEECH" and not s.get("speaker_id")]
+
+
+def _eid_ref(eid):
+    return str(eid.get("eid_version"))
+
+
+def _approval_ref(eid, oid, kind="EDITORIAL"):
+    a = [x for x in eid.get("approvals") or [] if x.get("object_id") == oid and x.get("approval_type") == kind and x.get("approval_status") == "APPROVED"]
+    return f"{a[-1]['approval_id']} ({kind}, APPROVED, {a[-1].get('actor') or 'editor'})" if a else "NONE"
+
+
+def _prelim(opp, fmt):
+    for f in opp.get("format_recommendations") or []:
+        if f.get("format") == fmt and f.get("scoring_reference"):
+            r = f["scoring_reference"]
+            return f"{r.get('total_score')} (tier {r.get('selection_tier')}, {r.get('scoring_role')}, scored by Content Intelligence {r.get('scored_at') or ''})".strip()
+    return "NONE"
+
+
+def redact_scores(obj, fmt):
+    """Blind scoring (DEF-002): remove every preliminary score for this format, wherever it appears."""
+    obj = copy.deepcopy(obj)
+    removed = []
+
+    def walk(x, path):
+        if isinstance(x, dict):
+            if x.get("format") == fmt and "scoring_reference" in x:
+                if x["scoring_reference"] is not None:
+                    removed.append(path + ".scoring_reference")
+                x["scoring_reference"] = "[withheld until your pass 2 score is recorded: blind scoring]"
+            if x.get("scoring_model_id") == fmt and x.get("scoring_role") == "PRELIMINARY":
+                for k in ("total_score", "selection_tier", "individual_criterion_scores"):
+                    if k in x:
+                        x[k] = "[withheld: blind scoring]"
+                removed.append(path)
+            for k, v in x.items():
+                walk(v, f"{path}.{k}")
+        elif isinstance(x, list):
+            for i, v in enumerate(x):
+                walk(v, f"{path}[{i}]")
+    walk(obj, "$")
+    return obj, removed
+
+
+def records_extract(eid, opp=None, asset_ids=(), claim_ids=(), seg_ids=(), extra=None):
+    """The task-scoped records file: everything the agent needs, with source segments in context."""
+    seg_ids = set(seg_ids)
+    claim_ids = set(claim_ids)
+    flag_ids = set()
+    rec = {"episode": eid.get("episode"), "speakers": eid.get("speakers") or []}
+    if opp:
+        rec["opportunity"] = opp
+        seg_ids |= set(opp.get("source_segment_ids") or [])
+        claim_ids |= set(opp.get("claim_ids") or [])
+        flag_ids |= set(opp.get("sensitivity_flag_ids") or [])
+        rec["topics"] = [t for t in eid.get("topics") or [] if set(t.get("related_segment_ids") or []) & seg_ids]
+        rec["stories"] = _pick(eid, "stories", "story_id", opp.get("source_story_ids"))
+        rec["insights"] = _pick(eid, "insights", "insight_id", opp.get("source_insight_ids"))
+        rec["quotes"] = _pick(eid, "quotes", "quote_id", opp.get("source_quote_ids"))
+        rec["quote_versions"] = [q for q in eid.get("quote_versions") or [] if q.get("quote_id") in set(opp.get("source_quote_ids") or [])]
+    for coll, (idf, _, _) in {"reels": ("reel_id", 0, 0), "carousels": ("carousel_id", 0, 0), "compilations": ("compilation_id", 0, 0),
+                              "quote_versions": ("quote_version_id", 0, 0)}.items():
+        got = _pick(eid, coll, idf, asset_ids)
+        if got:
+            rec.setdefault(coll, [])
+            rec[coll] += [g for g in got if g not in rec[coll]]
+            for a in got:
+                seg_ids |= set(a.get("source_segment_ids") or [])
+                claim_ids |= set(a.get("claim_ids") or [])
+                flag_ids |= set(a.get("sensitivity_flag_ids") or [])
+                kids = set(a.get("cut_ids") or []) | set(a.get("slide_ids") or [])
+                if kids:
+                    rec.setdefault("cuts", []).extend(_pick(eid, "cuts", "cut_id", kids))
+                    rec.setdefault("slides", []).extend(_pick(eid, "slides", "slide_id", kids))
+                    for c in _pick(eid, "cuts", "cut_id", kids):
+                        seg_ids |= set(c.get("source_segment_ids") or [])
+    if asset_ids:
+        ids = set(asset_ids)
+        rec["approvals"] = [a for a in eid.get("approvals") or [] if a.get("object_id") in ids]
+        rec["previous_qc_records"] = [q for q in eid.get("qc_records") or [] if q.get("object_id") in ids]
+        rec["production_tasks"] = [p for p in eid.get("production_tasks") or [] if p.get("target_asset_id") in ids]
+    claims = _pick(eid, "factual_claims", "claim_id", claim_ids)
+    for c in claims:
+        seg_ids |= set(c.get("source_segment_ids") or [])
+    rec["claims"] = claims
+    rec["sensitivity_flags"] = _pick(eid, "sensitivity_flags", "flag_id", flag_ids)
+    rec["source_segments_with_context"] = with_context(eid, seg_ids)
+    if extra:
+        rec.update(extra)
+    return rec
+
+
+# ---------------------------------------------------------------- builders
+
+def build(ep: str, step: Step | dict, eid: dict | None = None) -> Package:
+    step = step if isinstance(step, Step) else Step(**step)
+    eid = eid or store.load_eid(ep)
+    fn = {"IM": _im, "TI": _ti, "DISCOVERY": _discovery, "CLAIM_SWEEP": _sweep, "VERIFY": _verify,
+          "DEVELOP": _develop, "REVISION": _develop, "QC": _qc}.get(step.kind)
+    if not fn:
+        raise ValueError(f"No package for {step.kind}: it is not an agent task.")
+    return fn(ep, step, eid)
+
+
+def _common(eid, ep):
+    return {"COMPONENT": None, "OPERATING MODE": OPERATING_MODE, "EPISODE ID": ep, "CURRENT EID VERSION": _eid_ref(eid)}
+
+
+def _im(ep, step, eid):
+    d = store.episode_dir(ep)
+    files, locs, status, tech = [], [], [], []
+    atts = {}
+    for i, f in enumerate(step.targets.get("files") or [], 1):
+        sub, name = f.split("/", 1)
+        p = d / sub / name
+        imp = d / sub / f"{name}.import.json"
+        meta = json.loads(imp.read_text(encoding="utf-8")) if imp.exists() else None
+        kind = (meta or {}).get("kind_label") or ("transcript" if sub == "Original Transcript" else "media")
+        files.append(f"{i}. {name} — {kind}" + (f" (imported from {meta['source_location']})" if meta else " (added to the folder directly)"))
+        locs.append(f"{i}. Podcast Brain/Episode Workspaces/{ep}/{sub}/{name}")
+        status.append(f"{i}. Present; {p.stat().st_size:,} bytes; sha256 {store.sha256(p)[:12]}…" if p.exists() else f"{i}. Not found")
+        t = []
+        if meta and meta.get("technical_metadata"):
+            t.append(f"{name}: " + ", ".join(f"{k} {v}" for k, v in meta["technical_metadata"].items() if v is not None) + " (ffprobe)")
+            atts[f"{name}.ffprobe.json"] = (d / sub / f"{name}.ffprobe.json").read_text(encoding="utf-8") if (d / sub / f"{name}.ffprobe.json").exists() else ""
+        if sub == "Original Transcript" and p.exists():
+            raw = p.read_bytes()
+            try:
+                text = raw.decode("utf-8-sig")
+                t.append(f"{name}: text, UTF-8, {text.count(chr(10)) + (0 if text.endswith(chr(10)) else 1)} lines, {len(raw):,} bytes"
+                         + ("; contains Devanagari" if re.search(r"[ऀ-ॿ]", text) else ""))
+            except UnicodeDecodeError:
+                t.append(f"{name}: {len(raw):,} bytes, not UTF-8 text")
+            atts[name] = raw
+        tech += t
+    e = eid.get("episode") or {}
+    v = {**_common(eid, ep), "COMPONENT": "Input Manager",
+         "EPISODE": f"{ep} — the episode ID is already allocated and an episode record exists at object_version {e.get('object_version')}. Propose the episode record as an UPDATE based on that version.",
+         "TASK": "Register the episode and its supplied source material: determine source_type, register each file below as a source asset, identify its format, and state input readiness for Transcript Intelligence.",
+         "CURRENT EID VERSION": f"{ep}_eid_v{eid.get('eid_version'):04d}.json (eid_version {eid.get('eid_version')}), attached",
+         "SOURCE FILES": "\n".join(files), "FILE LOCATIONS": "\n".join(locs), "FILE STATUS": "\n".join(status),
+         "SUPPORTING METADATA": f"Episode title: {e.get('episode_title') or 'not supplied'}. Podcast: {e.get('podcast_name') or 'not supplied'}. Anything else not supplied.",
+         "TECHNICAL METADATA": "\n".join(tech) or "None available.",
+         "PROJECT CONFIGURATION": _project_config(ep)}
+    n = len(step.targets.get("files") or [])
+    return Package("Input Manager", "IM", "REGISTRATION", v, {"AST": max(5, 2 * n + 3)}, atts, [], "IM",
+                   expected="Proposed episode record, proposed source asset records, input validation result, unresolved issues and handoff.",
+                   facts=[f"{n} file(s) to register"] + tech)
+
+
+def _project_config(ep):
+    p = store.episode_dir(ep) / "Episode Intelligence Dossier" / "validator_config.json"
+    cfg = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    lines = ["- Development selection mode: HUMAN_SHORTLIST."]
+    if cfg.get("senior_reviewers"):
+        lines.append(f"- Senior reviewers: {', '.join(cfg['senior_reviewers'])}.")
+    lines.append(f"- Production approval required: {'yes' if cfg.get('production_approval_required') else 'no'}; publication approval required: {'yes' if cfg.get('publication_approval_required') else 'no'}.")
+    return "\n".join(lines)
+
+
+def _ti(ep, step, eid):
+    sa = eid.get("source_assets") or []
+    tr = [a for a in sa if "TRANSCRIPT" in str(a.get("asset_type"))]
+    media = [a for a in sa if a not in tr]
+    manifest, atts, lines_total = [], {}, 0
+    for i, a in enumerate(sa, 1):
+        loc = a.get("file_location") or ""
+        p = store.library().parent / loc if loc else None
+        present = bool(p and p.exists())
+        manifest.append(f"{i}. SOURCE ASSET ID:\n   {a['asset_id']}\n\n   FILE NAME:\n   {a.get('file_name')}\n\n   FILE LOCATION:\n   {loc} (attached copy in this package)\n\n"
+                        f"   FILE PRESENT:\n   {'YES' if present else 'NO'}\n\n   INPUT TYPE:\n   {'Transcript' if a in tr else 'Media'}\n")
+        if present and a in tr:
+            raw = p.read_bytes()
+            atts[p.name] = raw
+            lines_total = max(lines_total, raw.decode("utf-8", "replace").count("\n") + 1)
+    parts = max(1, -(-lines_total // TI_LINES_PER_PART))
+    seg_per_part = TI_LINES_PER_PART * 2 - 10
+    part_text = "SINGLE" if parts == 1 else ("All parts in this conversation, then ASSEMBLY. Split by line ranges; apply Section 15A rule 6 at every boundary.\n"
+                                             + "; ".join(f"Part {k + 1} of {parts}: lines {k * TI_LINES_PER_PART + 1}–{min(lines_total, (k + 1) * TI_LINES_PER_PART)}" for k in range(parts)))
+    e = eid.get("episode") or {}
+    v = {**_common(eid, ep), "COMPONENT": "Transcript Intelligence",
+         "CURRENT EID VERSION": f"{ep}_eid_v{eid.get('eid_version'):04d}.json (eid_version {eid.get('eid_version')}), attached",
+         "CURRENT EPISODE OBJECT VERSION": str(e.get("object_version")), "INPUT MANIFEST": "\n".join(manifest),
+         "EXISTING TRANSCRIPT VERSIONS": "NONE", "EXISTING SPEAKER RECORDS": _speakers_summary(eid),
+         "EXISTING CONVERSATION MAP": "NONE", "TRANSCRIPTION METHOD": "Supplied transcript",
+         "SOURCE MEDIA AVAILABLE": "YES" if media else "NO", "OPERATOR MEDIA CHECKS": "NONE",
+         "PART": part_text, "EXTERNAL PROCESSING OUTPUT": "NONE",
+         "OPERATOR-SUPPLIED TECHNICAL METADATA": "See the source asset records in the attached EID (their notes hold the technical metadata).",
+         "KNOWN SPEAKER INFORMATION": "None supplied. Any identification must come from the transcript itself, with its uncertainty recorded.",
+         "KNOWN LANGUAGE INFORMATION": e.get("original_language") or "None supplied (detect; do not assume).",
+         "EXISTING EID RECORDS": f"{ep}_eid_v{eid.get('eid_version'):04d}.json attached"}
+    turns = [f"Continue with Part {k + 1} of {parts}." for k in range(1, parts)] + (["Now do the ASSEMBLY."] if parts > 1 else [])
+    return Package("Transcript Intelligence", "TI", "TRANSCRIPT", v,
+                   {"SPK": 10, "TRV": 2, "SEG": seg_per_part * parts, "MAP": 1, "MSC": 40}, atts, turns, "TI",
+                   expected="Speaker records, transcript version, segments, conversation map, reliability assessment, episode change request, JSON.",
+                   facts=[f"Transcript: {lines_total} lines, {parts} part(s) of {TI_LINES_PER_PART} lines"])
+
+
+def _discovery(ep, step, eid):
+    segs = _segments_in_order(eid)
+    trv = _one(eid, "transcript_versions", "transcript_version_id", (eid.get("episode") or {}).get("current_transcript_version_id")) or {}
+    cmap = eid.get("conversation_map") or {}
+    un = _unattributed(eid)
+    v = {**_common(eid, ep), "COMPONENT": "Content Intelligence", "TASK TYPE": "DISCOVERY",
+         "STEP": "1, 2, 3 (batches until none remain), 4 ASSEMBLY (Section 24A). Do each step in turn; each step is its own message in this conversation."
+                 if len(segs) > 150 else "SINGLE",
+         "CURRENT EPISODE OBJECT VERSION": str((eid.get("episode") or {}).get("object_version")),
+         "CURRENT TRANSCRIPT VERSION ID": trv.get("transcript_version_id", "NONE"),
+         "TRANSCRIPT VERSION STATUS": str(trv.get("version_status")), "TRANSCRIPT PROCESSING STATUS": str(trv.get("transcript_processing_status")),
+         "TRANSCRIPT ALIGNMENT STATUS": str(trv.get("alignment_status")),
+         "CONVERSATION MAP ID": f"{cmap.get('conversation_map_id')} (object_version {cmap.get('object_version')})" if cmap else "NONE",
+         "SOURCE ASSET IDS": ", ".join(a["asset_id"] for a in eid.get("source_assets") or []),
+         "SPEAKER RECORDS": f"Attached: {ep}_speakers.json\n{_speakers_summary(eid)}",
+         "TRANSCRIPT SEGMENTS": f"Attached: {ep}_segments_compact.txt (Section 5.2 compact form, {len(segs)} lines, in transcript order). Full records are in the EID snapshot.",
+         "CONVERSATION MAP": f"Attached: {ep}_conversation_map.json" if cmap else "NONE",
+         "TOPICS": "NONE", "STORIES": "NONE", "INSIGHTS": "NONE", "SPEAKER CLAIMS": "NONE", "SENSITIVITY FLAGS": "NONE",
+         "OPPORTUNITIES": "NONE", "QUOTES": "NONE", "DEVELOPMENT SELECTION MODE": "HUMAN_SHORTLIST",
+         "AUTO_THRESHOLD CONFIGURATION": "Not applicable",
+         "EDITORIAL CONFIGURATION": "No brand, audience or platform configuration has been approved. Apply the Document 03 defaults and do not invent brand settings.",
+         "QTV": "NONE (discovery creates no quote versions, Section 17.8)",
+         "ADDITIONAL RESERVED IDS": "NONE. Activity entries are written by the operator at synchronisation.",
+         "ACCEPTED QUOTE RECOMMENDATIONS (QUOTE_DEVELOPMENT only)": "Not applicable",
+         "OPERATOR INSTRUCTIONS": _facts_block(eid, un)}
+    atts = {f"{ep}_segments_compact.txt": compact_segments(eid), f"{ep}_speakers.json": eid.get("speakers") or []}
+    if cmap:
+        atts[f"{ep}_conversation_map.json"] = cmap
+    k = max(1.0, len(segs) / 340)
+    res = {p: int(n * k) for p, n in {"TOP": 30, "STO": 30, "INS": 40, "CLM": 80, "SFL": 30, "OPP": 40, "QTE": 60}.items()}
+    turns = ["Now do Step 2.", "Now do Step 3, batch 1.", "<continue Step 3 with the next batch until none remain>", "Now do Step 4 ASSEMBLY."] if len(segs) > 150 else []
+    return Package("Content Intelligence", "DISCOVERY", "DISCOVERY", v, res, atts, turns, "DISCOVERY",
+                   facts=[f"{len(segs)} segments", f"{len(un)} speech segments without a speaker"])
+
+
+def _facts_block(eid, un):
+    segs = _segments_in_order(eid)
+    other = sum(1 for s in segs if s.get("segment_type") == "OTHER")
+    ns = sum(1 for s in segs if s.get("segment_type") == "NON_SPEECH")
+    untimed = sum(1 for s in segs if s.get("start_ms") is None)
+    lines = ["Facts computed from the dossier (not instructions to reach any conclusion):"]
+    if un:
+        lines.append(f"- {len(un)} speech segments have speaker_id null: {', '.join(un)}. Do not attribute them, register claims from them or quote them (Section 5.2).")
+    if other or ns:
+        lines.append(f"- {other} segments are type OTHER and {ns} are NON_SPEECH; they are not speech.")
+    if untimed:
+        lines.append(f"- {untimed} segments (of all types) have no start time.")
+    media = [a for a in eid.get("source_assets") or [] if "TRANSCRIPT" not in str(a.get("asset_type"))]
+    if not media:
+        lines.append("- No audio or video is registered. Production readiness is out of scope; note TIMESTAMP_UNREADY consequences under weaknesses where relevant.")
+    return "\n".join(lines)
+
+
+def _sweep(ep, step, eid):
+    oid = step.targets["opportunity_id"]
+    o = _one(eid, "content_opportunities", "opportunity_id", oid)
+    segs = with_context(eid, o.get("source_segment_ids"), 0)
+    v = {**_common(eid, ep), "COMPONENT": "Content Intelligence",
+         "TASK TYPE": f"DISCOVERY — CLAIM_SWEEP for {oid}: register every checkable speaker claim in the segments listed below that is not registered yet. "
+                      "No new topics, stories, insights, quotes or opportunities (gap K-02: the kit has no registration-only task type).",
+         "STEP": "SINGLE",
+         "CURRENT EPISODE OBJECT VERSION": str((eid.get("episode") or {}).get("object_version")),
+         "CURRENT TRANSCRIPT VERSION ID": str((eid.get("episode") or {}).get("current_transcript_version_id")),
+         "TRANSCRIPT SEGMENTS": f"In scope ({len(segs)}): {', '.join(s['segment_id'] for s in segs)}. Records with context: {ep}_{oid}_sweep_records.json",
+         "SPEAKER CLAIMS": f"Existing claims on these segments are in the records file ({len(o.get('claim_ids') or [])} linked to {oid}).",
+         "DEVELOPMENT SELECTION MODE": "HUMAN_SHORTLIST", "AUTO_THRESHOLD CONFIGURATION": "Not applicable",
+         "ADDITIONAL RESERVED IDS": "NONE", "ACCEPTED QUOTE RECOMMENDATIONS (QUOTE_DEVELOPMENT only)": "Not applicable",
+         "TOP": "NONE", "STO": "NONE", "INS": "NONE", "OPP": "NONE", "QTE": "NONE", "QTV": "NONE",
+         "OPERATOR INSTRUCTIONS": "Why: DEF-007 — discovery once missed 13 checkable claims in segments a reel later used. Register only claims; leave everything else unchanged."}
+    for lab in ("TRANSCRIPT VERSION STATUS", "TRANSCRIPT PROCESSING STATUS", "TRANSCRIPT ALIGNMENT STATUS", "CONVERSATION MAP ID", "SOURCE ASSET IDS",
+                "SPEAKER RECORDS", "CONVERSATION MAP", "TOPICS", "STORIES", "INSIGHTS", "SENSITIVITY FLAGS", "OPPORTUNITIES", "QUOTES",
+                "EDITORIAL CONFIGURATION"):
+        v.setdefault(lab, "See the records file and the EID snapshot.")
+    rec = records_extract(eid, opp=o)
+    return Package("Content Intelligence", "CLAIM_SWEEP", "CLAIM_SWEEP", v, {"CLM": 40, "SFL": 10},
+                   {f"{ep}_{oid}_sweep_records.json": rec}, [], "CLAIM_SWEEP", facts=[f"{len(segs)} segments in scope"])
+
+
+def _verify(ep, step, eid):
+    ids = step.targets["claim_ids"]
+    claims = _pick(eid, "factual_claims", "claim_id", ids)
+    lines = [f"{c['claim_id']} at object_version {c.get('object_version')} — {c.get('claim_text')} [{c.get('claim_type')}, {c.get('claim_origin')}, "
+             f"{c.get('speaker_id') or c.get('introduced_in_object_id')}]" for c in claims]
+    uses = []
+    for coll in ("reels", "carousels", "compilations", "quote_versions"):
+        for a in eid.get(coll) or []:
+            for p in a.get("claim_presentations") or []:
+                if p.get("claim_id") in ids:
+                    aid = a.get("reel_id") or a.get("carousel_id") or a.get("compilation_id") or a.get("quote_version_id")
+                    uses.append(f"{aid} v{a.get('object_version')}: {p['claim_id']} {p.get('presentation_mode')}, {p.get('location')}, context_added {p.get('context_added')}")
+    v = {**_common(eid, ep), "COMPONENT": "Claim Verification Function", "CLAIMS TO VERIFY": "\n".join(lines),
+         "DISPATCH REASON (Document 05 §4.0)": step.targets.get("dispatch_reason", ""),
+         "ASSET USE OF EACH CLAIM": "\n".join(uses) or "Not used by an asset yet",
+         "SOURCE CONTEXT": f"Attached: {ep}_verification_records.json (claims and their source segments with context)",
+         "RESERVED IDS": None, "RESEARCH TOOLS AVAILABLE IN THIS CONVERSATION": "Web search ON",
+         "OPERATOR INSTRUCTIONS": "NONE"}
+    rec = records_extract(eid, claim_ids=ids)
+    return Package("Verification Function", "VERIFY", "VERIFICATION", v, {"CLM": max(4, 2 * len(ids))},
+                   {f"{ep}_verification_records.json": rec}, [], "VERIFY", web_search=True, facts=[f"{len(ids)} claim(s)"])
+
+
+def _develop(ep, step, eid):
+    t = step.targets
+    revision = step.kind == "REVISION"
+    if revision:
+        aid = t["object_id"]
+        coll = {"REEL": "reels", "CAROUSEL": "carousels", "COMPILATION": "compilations", "QUOTE_VERSION": "quote_versions"}[t["object_type"]]
+        idf = {"reels": "reel_id", "carousels": "carousel_id", "compilations": "compilation_id", "quote_versions": "quote_version_id"}[coll]
+        asset = _one(eid, coll, idf, aid)
+        fmt = {"QUOTE_VERSION": "QUOTE"}.get(t["object_type"], t["object_type"])
+        o = _one(eid, "content_opportunities", "opportunity_id", asset.get("opportunity_id")) if asset.get("opportunity_id") else None
+        if o is None and fmt == "QUOTE":
+            o = next((x for x in eid.get("content_opportunities") or [] if asset.get("quote_id") in (x.get("source_quote_ids") or [])), None)
+    else:
+        fmt, asset, aid = t["format"], None, None
+        o = _one(eid, "content_opportunities", "opportunity_id", t["opportunity_id"])
+    comp, ttype, _, _ = FORMAT_COMPONENT[fmt]
+    oid = o["opportunity_id"] if o else None
+    label = {"REEL": "REEL", "CAROUSEL": "CAROUSEL", "COMPILATION": "COMPILATION"}.get(fmt)
+    rec = records_extract(eid, opp=o, asset_ids=[aid] if aid else [])
+    qc_note = ""
+    if revision:
+        qc = [q for q in eid.get("qc_records") or [] if q.get("object_id") == aid and q.get("qc_evaluation_id") == t.get("qc_evaluation_id")]
+        rec["qc_records_to_address"] = qc
+        qc_note = f"Revise {aid} (now v{asset.get('object_version')}) to address QC evaluation {t.get('qc_evaluation_id')} ({len(qc)} records in the records file). "
+    redact = None
+    if fmt == "COMPILATION":
+        rec, removed = redact_scores(rec, "COMPILATION")
+        redact = "COMPILATION"
+    att_name = f"{ep}_{('REV_' + aid) if revision else oid}_records.json"
+    v = {**_common(eid, ep), "COMPONENT": comp, "TASK TYPE": "REVISION" if revision else ttype}
+    if fmt == "QUOTE":
+        v.update({"TASK TYPE": "QUOTE_DEVELOPMENT" + (" — revision of an existing quote version after QC" if revision else ""), "STEP": "SINGLE",
+                  "CURRENT EPISODE OBJECT VERSION": str((eid.get("episode") or {}).get("object_version")),
+                  "CURRENT TRANSCRIPT VERSION ID": str((eid.get("episode") or {}).get("current_transcript_version_id")),
+                  "ACCEPTED QUOTE RECOMMENDATIONS (QUOTE_DEVELOPMENT only)": f"{oid}: {_approval_ref(eid, oid)}",
+                  "DEVELOPMENT SELECTION MODE": "HUMAN_SHORTLIST", "AUTO_THRESHOLD CONFIGURATION": "Not applicable",
+                  "TOP": "NONE", "STO": "NONE", "INS": "NONE", "OPP": "NONE", "SFL": "NONE", "ADDITIONAL RESERVED IDS": "NONE",
+                  "OPERATOR INSTRUCTIONS": qc_note + f"Records: {att_name}."})
+        for lab in ("TRANSCRIPT VERSION STATUS", "TRANSCRIPT PROCESSING STATUS", "TRANSCRIPT ALIGNMENT STATUS", "CONVERSATION MAP ID", "SOURCE ASSET IDS",
+                    "SPEAKER RECORDS", "TRANSCRIPT SEGMENTS", "CONVERSATION MAP", "TOPICS", "STORIES", "INSIGHTS", "SPEAKER CLAIMS",
+                    "SENSITIVITY FLAGS", "OPPORTUNITIES", "QUOTES", "EDITORIAL CONFIGURATION"):
+            v.setdefault(lab, f"In {att_name} and the EID snapshot.")
+        return Package(comp, "QUOTE", "QUOTE_DEVELOPMENT", v, {"QTV": 10, "CLM": 10} if not revision else {"CLM": 10},
+                       {att_name: rec}, [], "QUOTE", facts=[f"Idea {oid}"])
+    prelim = _prelim(o, fmt) if o else "NONE"
+    v.update({"PASS": "1 DEVELOPMENT, then 2 SCORING AND RECORDS, as two messages in this conversation",
+              "OPPORTUNITY ID": str(oid), "OPPORTUNITY OBJECT VERSION": str(o.get("object_version")) if o else "NONE",
+              "SELECTION REFERENCE": _approval_ref(eid, oid) if oid else "NONE",
+              f"PRELIMINARY {label} SCORE": ("Withheld until your pass 2 score is recorded (blind scoring, DEF-002); it is sent in a later message."
+                                             if fmt == "COMPILATION" else prelim),
+              f"{label} ID": aid or "the first ID in the reserved block",
+              f"CURRENT {label} OBJECT VERSION": str(asset.get("object_version")) if asset else "NONE",
+              "CURRENT TRANSCRIPT VERSION ID": str((eid.get("episode") or {}).get("current_transcript_version_id")),
+              "SOURCE ASSET IDS": ", ".join(a["asset_id"] for a in eid.get("source_assets") or []),
+              "OPERATOR CONFIGURATION": "Target duration: NONE\nTarget platform: NONE\nTarget audience: NONE\nLanguage preference: episode default\n"
+                                        "Brand or speaker voice: NONE\nCreative direction: NONE\nAspect ratio: NONE\nExport settings: NONE",
+              "ADDITIONAL IDS": "NONE",
+              "OPERATOR INSTRUCTIONS": qc_note + "Run pass 1, then pass 2, in this one conversation. " + _facts_block(eid, _unattributed(eid))})
+    for lab in kit.labels(kit.starter_path(comp).read_text(encoding="utf-8")):
+        if lab in ("SOURCE SEGMENTS", "SPEAKER RECORDS", "OPPORTUNITY RECORD", "RELATED TOPICS", "RELATED STORIES", "RELATED INSIGHTS",
+                   "QUOTE VERSIONS", "CLAIM RECORDS", "SENSITIVITY FLAGS", "RELATED TOPICS, STORIES AND INSIGHTS", "CONVERSATION MAP"):
+            v[lab] = f"In {att_name} (segments include surrounding context). Full EID snapshot attached for anything else."
+        if lab.startswith("EXISTING ") and lab.endswith("(REVISION)"):
+            v[lab] = f"In {att_name}" if revision else "NONE"
+    res = {"REEL": {"REL": 1, "CUT": 15, "CLM": 10, "PRD": 3, "OPP": 3}, "CAROUSEL": {"CAR": 1, "SLD": 15, "CLM": 10, "OPP": 3},
+           "COMPILATION": {"CMP": 1, "CUT": 30, "CLM": 10, "PRD": 3, "OPP": 3}}[fmt]
+    if revision:
+        res = {k: n for k, n in res.items() if k not in ("REL", "CAR", "CMP")}
+    turns = ["Now do pass 2: SCORING AND RECORDS."]
+    if fmt == "COMPILATION":
+        turns.append(f"Your pass 2 score is recorded. The preliminary score was {prelim}. Report the gap as Document 14 requires; do not change your score.")
+    return Package(comp, fmt, "REVISION" if revision else ttype, v, res, {att_name: rec}, turns, fmt,
+                   redact_preliminary=redact, facts=[f"Idea {oid}", f"Format {fmt}"] + ([f"Revision of {aid}"] if revision else []))
+
+
+def _qc(ep, step, eid):
+    t = step.targets
+    aid, otype, ver, stage = t["object_id"], t["object_type"], t["object_version"], t["stage"]
+    coll = {"REEL": "reels", "CAROUSEL": "carousels", "COMPILATION": "compilations", "QUOTE_VERSION": "quote_versions"}[otype]
+    idf = {"reels": "reel_id", "carousels": "carousel_id", "compilations": "compilation_id", "quote_versions": "quote_version_id"}[coll]
+    asset = _one(eid, coll, idf, aid)
+    checks = QC_BASE + QC_EXTRA.get(otype, [])
+    gates = {g.get("gate_code"): g for g in asset.get("gate_results") or []}
+    mech = "\n".join(f"{g}: {gates[g].get('result')} — {gates[g].get('evidence')}" if g in gates else f"{g}: not computed for this version"
+                     for g in MECHANICAL_GATES)
+    o = _one(eid, "content_opportunities", "opportunity_id", asset.get("opportunity_id")) if asset.get("opportunity_id") else None
+    rec = records_extract(eid, opp=o, asset_ids=[aid])
+    name = f"{ep}_QC_{aid}_v{ver}_records.json"
+    v = {**_common(eid, ep), "COMPONENT": "Quality Control", "CURRENT EID VERSION": f"{eid.get('eid_version')} (sha256 in TRANSFER_MANIFEST.json)",
+         "EVALUATION TARGET": f"{aid} at object_version {ver}, type {otype}", "EVALUATION STAGE": stage,
+         "QC EVALUATION ID": f"QCE-{aid}-v{ver}-{stage}",
+         "REQUIRED CHECKS (Document 06 §4A.2)": ", ".join(checks) + " — one QC record per check, plus one EVALUATION_SUMMARY record",
+         "MECHANICAL GATES (computed by the operator with the validator, for review only — Document 06 §5.5)": mech,
+         "RECORDS SUPPLIED": f"{name}: the asset, its children, the accepted opportunity, source segments with context, speakers, claims with "
+                             "verification fields, sensitivity flags, approvals and previous QC records. Full EID snapshot attached.",
+         "POST_PRODUCTION EVIDENCE (POST_PRODUCTION only)": "Not applicable",
+         "OPERATOR INSTRUCTIONS": "You see only the records, never the developing agent's conversation (QC independence). "
+                                  "Do not change editorial records, verification statuses, dispositions or approvals. Propose QC records only."}
+    return Package("Quality Control", "QC", f"QC_{stage}", v, {"QC": len(checks) + 2}, {name: rec}, [], "QC",
+                   facts=[f"{len(checks)} required checks", f"Stage {stage}"])
+
+
+# ---------------------------------------------------------------- starter text
+
+def starter_text(pkg: Package, ep: str, task_id: str, now: str, blocks: dict[str, tuple[str, str]], eid_version: int) -> tuple[str, list[str]]:
+    """Fill the Kit template for this component. Returns the text and any labels still unfilled."""
+    tpl = kit.starter_path(pkg.component).read_text(encoding="utf-8")
+    v = {k: x for k, x in pkg.values.items() if x is not None}
+    v["COMPONENT"] = {"Verification Function": "Claim Verification Function"}.get(pkg.component, pkg.component)
+    v["TASK ID"] = task_id
+    for lab in ("TASK DATE AND TIME", "TASK DATE-TIME"):
+        v[lab] = now
+    rng = {p: (f"{a}–{b}" if a != b else a) for p, (a, b) in blocks.items()}
+    if pkg.kind == "IM":
+        v["RESERVED ID BLOCKS"] = f"EP: {ep} (already allocated; do not allocate another)\n" + "\n".join(f"{p}: {r}" for p, r in rng.items())
+    elif pkg.kind == "QC":
+        v["RESERVED IDS"] = f"QC: {rng.get('QC', 'NONE')}\n(No SFL IDs: propose new flags without an ID.)"
+    elif pkg.kind == "VERIFY":
+        v["RESERVED IDS"] = f"CLM: {rng.get('CLM', 'NONE')}"
+    else:
+        labs = kit.labels(tpl)
+        for p, r in rng.items():
+            if p in labs:
+                v[p] = r
+        if "RESERVED IDS" in labs and not any(p in labs for p in rng):
+            v["RESERVED IDS"] = "\n".join(f"{p}: {r}" for p, r in rng.items())
+        for p in ("TOP", "STO", "INS", "CLM", "SFL", "OPP", "QTE", "QTV", "REL", "CUT", "PRD", "CAR", "SLD", "CMP", "SPK", "TRV", "SEG", "MAP", "MSC"):
+            if p in labs and p not in v:
+                v[p] = "NONE"
+    v["CURRENT EID VERSION"] = v.get("CURRENT EID VERSION") or str(eid_version)
+    text, unfilled = kit.fill(tpl, v)
+    shape = OUTPUT_SHAPES[pkg.shape]
+    text += ("\nWORKER SESSION (Kit F):\n"
+             "- You are one fresh worker for this task only. You have read-only access to the files in this package and the Project Knowledge; "
+             "do not open, list or change anything else.\n"
+             f"- The time now is {now} (read from the clock). Every timestamp you write must be a real time no later than when you reply; never estimate a later time (DEF-004, DEF-005).\n"
+             "- End your final reply with exactly one JSON block in this shape (every array holds complete records; use [] for none):\n"
+             "```json\n" + json.dumps({**shape, "task_id": task_id}, indent=1) + "\n```\n")
+    return text, unfilled
+
+
+def as_bytes(x) -> bytes:
+    if isinstance(x, bytes):
+        return x
+    if isinstance(x, str):
+        return x.encode("utf-8")
+    return json.dumps(x, indent=1, ensure_ascii=False).encode("utf-8")

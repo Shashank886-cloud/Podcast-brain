@@ -62,6 +62,17 @@ def task_stage(t: dict) -> str:
 OUTCOME = {"PASS": "passed", "PASS_WITH_NOTES": "passed with notes", "REVISION_REQUIRED": "needs revision", "FAIL": "failed"}
 
 
+def _source_files(ep):
+    """(folder, name) for each source file the editor has added: media and supplied transcripts."""
+    d = store.episode_dir(ep)
+    out = []
+    for sub in ("Source Media", "Original Transcript"):
+        if (d / sub).is_dir():
+            out += [(sub, f.name) for f in sorted((d / sub).iterdir())
+                    if f.is_file() and not f.name.endswith((".import.json", ".ffprobe.json"))]
+    return out
+
+
 def _human(code):
     if not code:
         return "—"
@@ -92,8 +103,12 @@ def pipeline(ep: str) -> dict:
     sa = eid.get("source_assets") or []
     media = [a for a in sa if (a.get("asset_type") or "").upper() in ("AUDIO_FILE", "VIDEO_FILE", "AUDIO", "VIDEO")
              or "AUDIO" in (a.get("asset_type") or "") or "VIDEO" in (a.get("asset_type") or "")]
+    files = _source_files(ep)
+    unregistered = files and not sa
     out.append(_stage("REGISTRATION", "DONE" if sa else "NOT_RUN",
-                      f"{_plural(len(sa), 'source file')} registered" if sa else "No source file yet",
+                      f"{_plural(len(sa), 'source file')} registered" if sa
+                      else f"{_plural(len(files), 'file')} added, waiting for the Input Manager task to register them" if unregistered
+                      else "No source file yet",
                       evidence=[a["asset_id"] for a in sa]))
 
     trvs = eid.get("transcript_versions") or []
@@ -105,8 +120,10 @@ def pipeline(ep: str) -> dict:
     elif trvs:
         out.append(_stage("TRANSCRIPT", "BLOCKED", f"{trvs[-1]['transcript_version_id']} is {trvs[-1].get('version_status')}",
                           reason="Waiting for you to accept the transcript"))
+    elif any(f[0] == "Original Transcript" for f in files):
+        out.append(_stage("TRANSCRIPT", "NOT_RUN", "Transcript file added, not processed yet"))
     else:
-        out.append(_stage("TRANSCRIPT", "NOT_RUN", "No transcript version"))
+        out.append(_stage("TRANSCRIPT", "BLOCKED", "No transcript yet", reason="Waiting for a transcript"))
 
     opps = eid.get("content_opportunities") or []
     out.append(_stage("DISCOVERY", "DONE" if opps else ("IN_PROGRESS" if running("DISCOVERY") else "NOT_RUN"),
@@ -230,8 +247,9 @@ def inbox(ep: str) -> list[dict]:
             add("TRANSCRIPT", f"Accept transcript {t['transcript_version_id']}",
                 f"Working transcript is {t.get('version_status')}; the transcript stages wait for acceptance.",
                 "Doc 04 human gate: accepting the working transcript", [t["transcript_version_id"]])
-    if not (eid.get("transcript_versions") or []):
-        add("TRANSCRIPT", "Transcript missing", "No transcript has been supplied, so the pipeline cannot start.",
+    if not (eid.get("transcript_versions") or []) and not any(f[0] == "Original Transcript" for f in _source_files(ep)):
+        add("TRANSCRIPT", "Transcript missing",
+            "The episode can't start without a transcript, because the console doesn't transcribe. Add it on the Sources page, for example from a Google Drive link.",
             "No transcription engine is included", [])
 
     opps = eid.get("content_opportunities") or []

@@ -10,7 +10,11 @@ from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import actions, derive, search, store
+from . import actions, derive, drive, search, store
+from . import episodes as new_episode
+from .engine import dryrun as engine_dryrun, merge as engine_merge, plan as engine_plan, runner as engine_runner
+
+actions.register("merge_task", engine_merge.build_merge, engine_merge.after_confirm)
 from .config import ROOT, workspace_root
 
 app = FastAPI(title="Podcast Brain Operator Console", docs_url="/api/docs", openapi_url="/api/openapi.json")
@@ -101,6 +105,103 @@ def action_confirm(ep: str, body: dict = Body(...)):
     try:
         return actions.confirm(_ep(ep), body.get("preview_id", ""))
     except actions.ActionError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/new-episode/preview")
+def new_episode_preview(body: dict = Body(...)):
+    try:
+        return new_episode.preview(body.get("title", ""), body.get("podcast", ""))
+    except actions.ActionError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/new-episode/confirm")
+def new_episode_confirm(body: dict = Body(...)):
+    try:
+        return new_episode.confirm(body.get("preview_id", ""))
+    except actions.ActionError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/episodes/{ep}/imports")
+def import_start(ep: str, body: dict = Body(...)):
+    """Start a Google Drive import. Returns at once; poll the job for progress."""
+    try:
+        return drive.start(_ep(ep), body.get("url", ""), body.get("kind", ""))
+    except drive.ImportProblem as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/episodes/{ep}/imports")
+def import_list(ep: str):
+    files = drive.folder_files(_ep(ep))
+    return {"jobs": drive.jobs_for(ep), "files": files,
+            "has_transcript": any(f["folder"] == "Original Transcript" for f in files)}
+
+
+@app.get("/api/imports/{job_id}")
+def import_job(job_id: str):
+    j = drive.job(job_id)
+    if not j:
+        raise HTTPException(404, "No such import.")
+    return j
+
+
+@app.get("/api/episodes/{ep}/engine/plan")
+def engine_next(ep: str):
+    """What the engine would do next, and which of your decisions hold it back. Read-only."""
+    return engine_plan.plan(_ep(ep))
+
+
+@app.post("/api/episodes/{ep}/engine/dry-run")
+def engine_dry_run(ep: str, body: dict = Body(default={})):
+    """Build and check the next task's package on a throwaway copy. No Claude usage; the workspace is unchanged."""
+    return engine_dryrun.dry_run(_ep(ep), body.get("step"))
+
+
+@app.get("/api/engine/claude")
+def engine_claude():
+    """Is Claude Code installed on this computer? Runs use the editor's Claude plan through it."""
+    return engine_runner.claude_status()
+
+
+@app.post("/api/episodes/{ep}/engine/run")
+def engine_run(ep: str, body: dict = Body(default={})):
+    """Run one task with Claude: reserve, transfer, talk to the worker, store each reply. Merging is separate."""
+    try:
+        return engine_runner.start(_ep(ep), body.get("step"), model=body.get("model") or None)
+    except engine_runner.RunProblem as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/episodes/{ep}/engine/runs")
+def engine_runs(ep: str):
+    return engine_runner.runs_for(_ep(ep))
+
+
+@app.get("/api/runs/{run_id}")
+def engine_run_get(run_id: str):
+    r = engine_runner.get(run_id)
+    if not r:
+        raise HTTPException(404, "No such run.")
+    return r
+
+
+@app.get("/api/episodes/{ep}/engine/runs/{run_id}/merge-info")
+def engine_merge_info(ep: str, run_id: str):
+    """Records, requests and the versioning question for a finished task, before the merge preview."""
+    try:
+        return engine_merge.info(_ep(ep), run_id)
+    except actions.ActionError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/runs/{run_id}/resume")
+def engine_run_resume(run_id: str):
+    try:
+        return engine_runner.resume(run_id)
+    except engine_runner.RunProblem as e:
         raise HTTPException(400, str(e))
 
 

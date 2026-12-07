@@ -11,3 +11,5 @@ scratch/
 zip_baseline.sha256
 # the workspace is the editor's data: unzip Podcast_Brain_Workspace_W00NN.zip into workspace/
 workspace/
+# console run records (local only)
+data/

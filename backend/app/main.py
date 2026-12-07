@@ -6,16 +6,18 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import Body, FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import actions, derive, drive, search, store
 from . import episodes as new_episode
-from . import transcript_accept
+from . import media, quote_pick, task_detail, transcript_accept
+from .engine import auto as engine_auto, orchestration as engine_orch, production as engine_prod, settings as engine_settings
 from .engine import dryrun as engine_dryrun, merge as engine_merge, plan as engine_plan, runner as engine_runner
 
 actions.register("merge_task", engine_merge.build_merge, engine_merge.after_confirm)
+engine_auto.resume_after_restart()
 from .config import ROOT, workspace_root
 
 app = FastAPI(title="Podcast Brain Operator Console", docs_url="/api/docs", openapi_url="/api/openapi.json")
@@ -210,6 +212,113 @@ def engine_run_resume(run_id: str):
         return engine_runner.resume(run_id)
     except engine_runner.RunProblem as e:
         raise HTTPException(400, str(e))
+
+
+@app.get("/api/settings")
+def settings_get():
+    return {"settings": engine_settings.load(), "kinds": engine_settings.AUTO_KINDS, "components": engine_settings.COMPONENTS,
+            "models": engine_settings.MODELS}
+
+
+@app.put("/api/settings")
+def settings_put(body: dict = Body(...)):
+    try:
+        return {"settings": engine_settings.save(body)}
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/episodes/{ep}/engine/auto")
+def auto_get(ep: str):
+    s = engine_auto.state(_ep(ep))
+    s["tokens_used"] = engine_runner.episode_tokens(ep)
+    s["token_cap"] = engine_settings.load().get("token_cap_per_episode") or 0
+    return s
+
+
+@app.post("/api/episodes/{ep}/engine/auto/start")
+def auto_start(ep: str):
+    return engine_auto.start(_ep(ep))
+
+
+@app.post("/api/episodes/{ep}/engine/auto/pause")
+def auto_pause(ep: str):
+    return engine_auto.pause(_ep(ep))
+
+
+@app.get("/api/episodes/{ep}/engine/status-write")
+def status_write_params(ep: str):
+    """The params of the next status change the console makes itself (preview it with the status_write action)."""
+    step = engine_plan.plan(_ep(ep))["next"]
+    p = engine_orch.params_for(step) if step else None
+    return {"step": step, "params": p}
+
+
+@app.post("/api/runs/{run_id}/correct")
+def run_correct(run_id: str, body: dict = Body(default={})):
+    try:
+        return engine_runner.correct(run_id, body.get("text") or None)
+    except engine_runner.RunProblem as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/runs/{run_id}/production/execute")
+def run_production_execute(run_id: str):
+    try:
+        return engine_prod.execute(run_id)
+    except engine_runner.RunProblem as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/runs/{run_id}/production/evidence")
+def run_production_evidence(run_id: str, body: dict = Body(...)):
+    try:
+        return engine_prod.send_evidence(run_id, body.get("viewing_checklist", ""))
+    except engine_runner.RunProblem as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/episodes/{ep}/tasks/{task_id}")
+def task_get(ep: str, task_id: str):
+    try:
+        return task_detail.detail(_ep(ep), task_id)
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+
+
+@app.get("/api/episodes/{ep}/quote-pick")
+def quote_pick_get(ep: str):
+    return {"items": quote_pick.pending(_ep(ep))}
+
+
+@app.post("/api/episodes/{ep}/quote-pick")
+def quote_pick_post(ep: str, body: dict = Body(...)):
+    try:
+        return quote_pick.record(_ep(ep), body.get("items") or [], body.get("reason", ""))
+    except actions.ActionError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/episodes/{ep}/media")
+def media_list(ep: str):
+    return media.listing(_ep(ep))
+
+
+@app.post("/api/episodes/{ep}/media")
+async def media_upload(ep: str, request: Request, name: str = "", kind: str = ""):
+    """The file is the request body (no form encoding), so large videos stream straight to disk."""
+    try:
+        return await media.upload(_ep(ep), name, kind, request.stream())
+    except media.MediaProblem as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/episodes/{ep}/media-file")
+def media_file(ep: str, path: str):
+    try:
+        return FileResponse(media.safe_path(_ep(ep), path))
+    except media.MediaProblem as e:
+        raise HTTPException(404, str(e))
 
 
 @app.get("/api/search")

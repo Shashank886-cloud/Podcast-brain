@@ -16,6 +16,8 @@ export PB_DRIVE_BASE="http://127.0.0.1:$MOCK_PORT"
 export PB_CLAUDE_BIN="$ROOT/backend/tests/fake_claude.py"
 export FAKE_CLAUDE_LOG="$(dirname "$SCRATCH")/fake_claude_calls.jsonl"
 export PB_RUNS_DIR="$(dirname "$SCRATCH")/runs"
+export PB_SETTINGS="$(dirname "$SCRATCH")/settings.json"
+export PB_AUTO_TICK=1
 unset ANTHROPIC_API_KEY
 cd "$ROOT/backend"
 "$ROOT/.venv/bin/uvicorn" app.main:app --host 127.0.0.1 --port "$PORT"

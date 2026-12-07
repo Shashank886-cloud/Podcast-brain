@@ -77,9 +77,19 @@ Open an episode and go to **Run**. It shows the next task and anything waiting f
 
 Claude Code must be installed on this computer and signed in with your Claude account. If it isn't, the Run page says so. Ask Claude to set it up for you.
 
-## What is not built yet
+## Version 1: everything else
 
-Running a whole stage automatically, accepting a transcript from the console, and production (cutting the video) are still being built in Milestone 4.
+- **Auto-run.** On an episode's Run page, press *Start auto-run*. It runs only the kinds of step you switched on in **Settings**, merges a finished task by itself only if you switched merging on, and always stops at your decisions: transcript acceptance, shortlist, flag reviews, quote picks, approvals, reading a production script, a 20-point score disagreement, validator errors and failed proposal checks. *Pause* stops it starting anything new. If your Claude plan's limit is reached it pauses the task and resumes it after the reset.
+- **Settings** (left sidebar): which steps auto-run, the Claude model for each component, and a token cap per episode. Kept on this computer only.
+- **Correction message.** If a reply has no JSON block, *Send the correction message* asks the agent once, in the same conversation. A second failure is written to the episode's defect log for you.
+- **Timestamp check (DEF-004).** A merge is refused if a reply carries a time later than when it was received.
+- **Quote pick.** On the Run page, choose for each quote version whether it goes to QC. Recorded in the decision log only (the dossier has no field for it).
+- **Status changes** the console makes itself (ideas up for shortlist, pieces sent to QC, claims pending verification, production READY) go through the same preview and confirm.
+- **Task detail.** Click any task ID to see the package that went out, every reply, receipts, the proposal report, SYNC.md and the activity log entries.
+- **Media.** Upload the episode video or audio on the Media page (checked with ffprobe); watch media and rendered outputs in the built-in player, frame by frame.
+- **Production (Doc 16).** After a piece is accepted and approved for production, the engine runs pre-production QC, marks the task READY, and asks the Production Engine for pass 1. You read its script; the console runs it only after you tick and press *Run the script* (commands that reach the network, need admin rights or delete outside the work folder are refused). You watch the output, write the viewing checklist, and the evidence goes back as pass 2. Post-production QC follows. FFmpeg must be installed on this computer.
+
+Known limits: the console needs Claude Code installed and signed in; production needs FFmpeg; the "fresh helper" test mode used in the cloud can't continue a multi-message conversation.
 
 ---
 Developer notes: [docs/DEVELOPERS.md](docs/DEVELOPERS.md)

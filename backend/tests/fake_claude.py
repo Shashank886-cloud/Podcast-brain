@@ -42,9 +42,17 @@ if scenario == "error":
     out("Something broke on the server.", is_error=True, code=1)
 if msg.startswith("# Project Instructions"):
     out("I have read the instructions and am ready for the task.")
+starter_copy = log.with_suffix(".starter")
+if "TASK ID:" in msg:
+    starter_copy.write_text(msg, encoding="utf-8")
+correction = "did not end with a JSON block" in msg
+if correction and scenario == "no_json_then_ok":
+    msg = starter_copy.read_text(encoding="utf-8")
 task = re.search(r"TSK_\d{4}", msg)
-if scenario == "no_json":
+if scenario == "no_json" or (scenario == "no_json_then_ok" and not correction):
     out("Here is my handoff, without the JSON block.")
+if scenario == "future_stamp":
+    os.environ["FAKE_FUTURE"] = "1"
 
 
 def im_output():
@@ -55,6 +63,8 @@ def im_output():
     ast = re.search(r"AST: (AST_\d{4})", msg).group(1)
     tr = next(p for p in pkg.iterdir() if p.suffix == ".txt" and "starter" not in p.name)
     stamp = re.search(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+05:30", msg).group(0)
+    if os.environ.get("FAKE_FUTURE"):
+        stamp = "2099-01-01T10:00:00+05:30"
     prov = {"provenance_type": "USER_SUPPLIED", "created_by": "Input Manager", "created_at": stamp,
             "source_reference": f"{task.group(0)} task starter", "verification_reference": None, "notes": "Test reply."}
     ep.update(source_type="TRANSCRIPT", asset_ids=[ast])

@@ -60,7 +60,8 @@ def now_ist() -> str:
 
 
 # statuses where the task is reserved and not yet merged
-OPEN = ("starting", "running", "paused_limit", "interrupted", "failed_turn", "needs_you", "no_json", "replied")
+OPEN = ("starting", "running", "paused_limit", "interrupted", "failed_turn", "needs_you", "no_json", "replied",
+        "awaiting_execution", "executing", "awaiting_viewing")
 
 
 def claude_status() -> dict:
@@ -78,7 +79,9 @@ def claude_status() -> dict:
 STATUS_WORDS = {"starting": "it is getting ready", "running": "it is still running", "paused_limit": "it is paused at the plan limit",
                 "interrupted": "it stopped when the console closed", "failed_turn": "Claude reported a problem",
                 "needs_you": "it needs you to look at the last reply", "no_json": "its last reply has no JSON block",
-                "replied": "ready to merge", "merged": "it is already merged", "failed": "it did not start"}
+                "replied": "ready to merge", "merged": "it is already merged", "failed": "it did not start",
+                "awaiting_execution": "its script waits for you to read and run it", "executing": "its script is running",
+                "awaiting_viewing": "its output waits for you to watch it"}
 
 
 def mark_merged(run_id: str, eid_version: int):
@@ -118,6 +121,10 @@ def _load_all():
                 r["status"] = "interrupted"
                 r["message"] = "The console was closed while this task was running. Resume continues from the last saved reply."
                 _save(r)
+            if r["status"] == "executing":  # the console stopped while the production script ran
+                r["status"] = "awaiting_execution"
+                r["message"] = "The console was closed while the script ran. Look at the work folder, then run it again."
+                _save(r)
             _runs[r["run_id"]] = r
 
 
@@ -148,7 +155,7 @@ def _log(run_id: str, text: str):
 
 
 def _active() -> dict | None:
-    return next((r for r in _runs.values() if r["status"] in ("starting", "running")), None)
+    return next((r for r in _runs.values() if r["status"] in ("starting", "running", "executing")), None)
 
 
 # ------------------------------------------------------------------ starting a run
@@ -161,6 +168,12 @@ def start(ep: str, step: dict | None = None, *, model: str | None = None, backgr
     if not claude_bin():
         raise RunProblem("Claude Code isn't installed on this computer, so the console can't run agents yet. "
                          "Install it and sign in with your Claude account (see the README), then try again.")
+    from . import settings as cfg
+    st = cfg.load()
+    cap = st.get("token_cap_per_episode") or 0
+    if cap and episode_tokens(ep) >= cap:
+        raise RunProblem(f"This episode has used {episode_tokens(ep):,} tokens, which reaches the cap of {cap:,} set in Settings. "
+                         "Raise the cap to go on.")
     pl = plan.plan(ep)
     wanted = step or pl["next"]
     if not wanted:
@@ -169,6 +182,7 @@ def start(ep: str, step: dict | None = None, *, model: str | None = None, backgr
     if not current:
         raise RunProblem("This step is no longer next: the episode changed since the page loaded. Reload and look again.")
     step = current[0]
+    model = model or st["models"].get(step["component"], "") or None
     if not step.get("needs_agent", True):
         raise RunProblem("This step is a status change made by the console itself, not by an agent.")
     with _lock:
@@ -212,6 +226,60 @@ def resume(run_id: str, *, background: bool = True) -> dict:
     else:
         _safe(_talk, run_id)
     return get(run_id)
+
+
+CORRECTION = ("Your last reply did not end with a JSON block that can be read. Reply again with the same handoff, ending with one "
+              "```json block in the exact output shape given in the task starter. Do not change your findings.")
+
+
+def correct(run_id: str, text: str | None = None, *, background: bool = True) -> dict:
+    """DEF-003: send the agent one correction message in the same conversation. A second failure becomes a defect for the editor."""
+    with _lock:
+        _load_all()
+        r = _runs.get(run_id)
+        if not r:
+            raise RunProblem("There is no such run.")
+        if r["status"] not in ("no_json",):
+            raise RunProblem("A correction message is only for a reply that is missing its JSON block.")
+        if r.get("corrections", 0) >= 1:
+            raise RunProblem("A correction was already sent once. The second failure is logged as a defect for you to decide.")
+        if _active():
+            raise RunProblem("Another task is already running. One task runs at a time.")
+        r["corrections"] = r.get("corrections", 0) + 1
+        r["status"] = "running"
+        r["message"] = "Sending the correction message in the same conversation…"
+        r["extra_turns"] = (r.get("extra_turns") or []) + [text or CORRECTION]
+        _save(r)
+    if background:
+        threading.Thread(target=_safe, args=(_talk, run_id), daemon=True).start()
+    else:
+        _safe(_talk, run_id)
+    return get(run_id)
+
+
+def log_defect(run_id: str, summary: str):
+    """Write one row to the episode's defect log (Test Log/defect_log.csv), as EP_0001 did."""
+    import csv
+    r = get(run_id)
+    d = store.episode_dir(r["episode_id"]) / "Test Log"
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / "defect_log.csv"
+    cols = ["defect_id", "date", "episode", "stage", "task", "severity", "owner", "rule_or_section", "summary", "evidence",
+            "expected", "actual", "disposition", "decided_by", "notes"]
+    rows = list(csv.DictReader(p.open(encoding="utf-8"))) if p.exists() else []
+    n = 1 + max([int(x["defect_id"].split("-")[1]) for x in rows if x.get("defect_id", "").startswith("DEF-")] or [0])
+    row = {c: "" for c in cols}
+    row.update(defect_id=f"DEF-{n:03d}", date=now_ist()[:10], episode=r["episode_id"], stage=r["step"]["kind"], task=r.get("task_id") or "",
+               severity="MEDIUM", owner=r["component"], rule_or_section="K-01 fixed output shape; DEF-003 correction procedure",
+               summary=summary, evidence=f"{r.get('task_id')}/IN reply files", expected="A reply ending with one parseable JSON block",
+               actual="No parseable JSON block after one correction message", disposition="OPEN — for the editor", decided_by="", notes="Logged by the Operator Console")
+    new = not p.exists()
+    with p.open("a", encoding="utf-8", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=cols)
+        if new:
+            w.writeheader()
+        w.writerow(row)
+    return row["defect_id"]
 
 
 def _safe(fn, run_id):
@@ -351,6 +419,8 @@ def _messages(run_id: str) -> list[tuple[str, str, bool]]:
         msgs = [("instructions", m1, False), ("starter", m2, True)]
     for t in r.get("planned_turns") or []:
         msgs.append(("turn", t, True))
+    for t in r.get("extra_turns") or []:
+        msgs.append(("turn", t, True))
     return msgs
 
 
@@ -417,8 +487,29 @@ def _reset_hint(text: str) -> str | None:
     return m.group(1).strip() if m else None
 
 
+def episode_tokens(ep: str) -> int:
+    with _lock:
+        _load_all()
+        return sum(r["usage"]["input_tokens"] + r["usage"]["cache_creation_input_tokens"] + r["usage"]["cache_read_input_tokens"]
+                   + r["usage"]["output_tokens"] for r in _runs.values() if r["episode_id"] == ep)
+
+
+def _dispatch_writes(run_id: str):
+    """Orchestration status writes that go with dispatching this task (ANALYZING, PENDING_VERIFICATION)."""
+    from . import orchestration
+    r = get(run_id)
+    p = orchestration.dispatch_params(store.load_eid(r["episode_id"]), r["step"])
+    if p:
+        try:
+            out = orchestration.run_write(r["episode_id"], p)
+        except actions.ActionError as e:
+            raise RunProblem(f"The dispatch status change failed, so nothing was sent to Claude: {e}")
+        _log(run_id, f"Dispatch status change stored as EID v{out['new_eid_version']:04d}: {p['kind']}")
+
+
 def _prepare_and_talk(run_id: str):
     _update(run_id, status="running")
+    _dispatch_writes(run_id)
     task_id = _prepare(run_id)
     _log(run_id, f"{task_id} reserved, checkpointed and transferred.")
     _talk(run_id)
@@ -432,6 +523,17 @@ def _talk(run_id: str):
     batch_turns = r.get("batch_turns", 0)
     while i < len(msgs):
         kind, text, receive = msgs[i]
+        if text == packages.EVIDENCE_TURN:
+            ev = get(run_id).get("evidence_text")
+            if not ev:
+                from . import production
+                if production.stage(run_id) is None:
+                    # Pass 1 came back without an execution script: a BLOCKED handoff (Doc 16 §15.2). Its JSON is the final word.
+                    last = (get(run_id)["replies"] or [None])[-1]
+                    _update(run_id, status="replied" if last and last["json_found"] else "no_json", finished_at=now_ist(),
+                            message="Pass 1 returned no script (a blocked handoff). Review and merge what it returned.")
+                return
+            text = ev
         repeating = text.startswith("<continue")
         if repeating:
             if batch_turns >= MAX_BATCH_TURNS:
@@ -448,7 +550,7 @@ def _talk(run_id: str):
         reply = out.get("result") or ""
         if out.get("is_error"):
             if LIMIT_RE.search(reply) or LIMIT_RE.search(out.get("_stderr", "")):
-                _update(run_id, status="paused_limit", reset_hint=_reset_hint(reply + " " + out.get("_stderr", "")),
+                _update(run_id, status="paused_limit", paused_at=now_ist(), reset_hint=_reset_hint(reply + " " + out.get("_stderr", "")),
                         message="Paused: your Claude plan's usage limit was reached. Nothing was lost; "
                                 "resume after the limit resets and the conversation continues from here.")
             else:
@@ -476,8 +578,13 @@ def _talk(run_id: str):
     r = get(run_id)
     last = r["replies"][-1] if r["replies"] else None
     if last and not last["json_found"]:
+        if r.get("corrections", 0) >= 1:
+            did = log_defect(run_id, "Reply still had no parseable JSON block after the correction message")
+            _update(run_id, status="needs_you", finished_at=now_ist(), defect_id=did,
+                    message=f"Still no JSON block after the correction message. Logged as {did} in the defect log for you to decide.")
+            return
         _update(run_id, status="no_json", finished_at=now_ist(),
-                message="The last reply has no JSON block at the end. Don't rebuild it by hand: ask the component for its JSON output.")
+                message="The last reply has no JSON block at the end. Don't rebuild it by hand: send the correction message, which asks the agent in the same conversation.")
         return
     _update(run_id, status="replied", finished_at=now_ist(),
             message=f"All replies received and stored in {r['task_id']}/IN. Next: check the proposal and merge it.")

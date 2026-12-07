@@ -37,6 +37,7 @@ OUTPUT_SHAPES = {
                     "opportunity_link_request": [], "record_actions": [], "ids_used": []},
     "QUOTE": {"task_id": "TSK_xxxx", "quotes": [], "quote_versions": [], "claims": [], "opportunities": [], "transcript_link_request": [],
               "record_actions": [], "ids_used": []},
+    "PRODUCTION": {"task_id": "TSK_xxxx", "production_tasks": [], "source_assets": [], "record_actions": [], "ids_used": []},
     "QC": {"task_id": "TSK_xxxx", "qc_records": [], "gate_results": [], "proposed_sensitivity_flags": [], "record_actions": [], "ids_used": []},
 }
 
@@ -204,7 +205,7 @@ def records_extract(eid, opp=None, asset_ids=(), claim_ids=(), seg_ids=(), extra
         ids = set(asset_ids)
         rec["approvals"] = [a for a in eid.get("approvals") or [] if a.get("object_id") in ids]
         rec["previous_qc_records"] = [q for q in eid.get("qc_records") or [] if q.get("object_id") in ids]
-        rec["production_tasks"] = [p for p in eid.get("production_tasks") or [] if p.get("target_asset_id") in ids]
+        rec["production_tasks"] = [p for p in eid.get("production_tasks") or [] if p.get("target_object_id") in ids]
     claims = _pick(eid, "factual_claims", "claim_id", claim_ids)
     for c in claims:
         seg_ids |= set(c.get("source_segment_ids") or [])
@@ -222,7 +223,8 @@ def build(ep: str, step: Step | dict, eid: dict | None = None) -> Package:
     step = step if isinstance(step, Step) else Step(**step)
     eid = eid or store.load_eid(ep)
     fn = {"IM": _im, "TI": _ti, "DISCOVERY": _discovery, "CLAIM_SWEEP": _sweep, "VERIFY": _verify,
-          "DEVELOP": _develop, "REVISION": _develop, "QC": _qc}.get(step.kind)
+          "DEVELOP": _develop, "REVISION": _develop, "QC": _qc,
+          "PRODUCTION": _production}.get(step.kind)
     if not fn:
         raise ValueError(f"No package for {step.kind}: it is not an agent task.")
     return fn(ep, step, eid)
@@ -518,11 +520,96 @@ def _qc(ep, step, eid):
          "MECHANICAL GATES (computed by the operator with the validator, for review only — Document 06 §5.5)": mech,
          "RECORDS SUPPLIED": f"{name}: the asset, its children, the accepted opportunity, source segments with context, speakers, claims with "
                              "verification fields, sensitivity flags, approvals and previous QC records. Full EID snapshot attached.",
-         "POST_PRODUCTION EVIDENCE (POST_PRODUCTION only)": "Not applicable",
+         "POST_PRODUCTION EVIDENCE (POST_PRODUCTION only)": _post_evidence(ep, eid, t) if stage == "POST_PRODUCTION" else "Not applicable",
          "OPERATOR INSTRUCTIONS": "You see only the records, never the developing agent's conversation (QC independence). "
                                   "Do not change editorial records, verification statuses, dispositions or approvals. Propose QC records only."}
     return Package("Quality Control", "QC", f"QC_{stage}", v, {"QC": len(checks) + 2}, {name: rec}, [], "QC",
                    facts=[f"{len(checks)} required checks", f"Stage {stage}"])
+
+
+EVIDENCE_TURN = "<production-evidence>"
+
+
+def production_paths(ep: str, pid: str) -> dict:
+    d = store.episode_dir(ep)
+    return {"source": d / "Source Media", "work": d / "Final Deliverables" / pid / "work", "output": d / "Final Deliverables" / pid}
+
+
+def _post_evidence(ep, eid, t):
+    pid = t.get("production_task_id")
+    prd = next((x for x in eid.get("production_tasks") or [] if x.get("production_task_id") == pid), None)
+    if not prd:
+        return "No production task found for this evaluation."
+    outs = _pick(eid, "source_assets", "asset_id", prd.get("output_asset_ids"))
+    ev = production_paths(ep, pid)["work"] / "evidence.md"
+    return (f"Production task {pid} (status {prd.get('production_status')}); outputs: "
+            + "; ".join(f"{a['asset_id']} {a.get('file_location')}" for a in outs)
+            + f". Execution log and evidence: {ev.relative_to(store.episode_dir(ep)) if ev.exists() else 'not found'} (attached).")
+
+
+def _production(ep, step, eid):
+    import platform
+    import shutil
+    import subprocess
+    t = step.targets
+    pid = t["production_task_id"]
+    prd = _one(eid, "production_tasks", "production_task_id", pid)
+    coll = {"REEL": "reels", "COMPILATION": "compilations", "DISTRIBUTION_ASSET": "distribution_assets"}[prd["target_object_type"]]
+    idf = {"reels": "reel_id", "compilations": "compilation_id", "distribution_assets": "distribution_asset_id"}[coll]
+    target = _one(eid, coll, idf, prd["target_object_id"])
+    rec = records_extract(eid, asset_ids=[prd["target_object_id"]])
+    rec["production_task"] = prd
+    rec["cuts"] = _pick(eid, "cuts", "cut_id", prd.get("cut_ids"))
+    rec["source_assets"] = _pick(eid, "source_assets", "asset_id", prd.get("source_asset_ids")) or [
+        a for a in eid.get("source_assets") or [] if a.get("asset_type") in ("MASTER_VIDEO", "MASTER_AUDIO", "CAMERA_ANGLE")]
+    seg = set(prd.get("source_segment_ids") or [])
+    for c in rec["cuts"]:
+        seg |= set(c.get("source_segment_ids") or [])
+    rec["source_segments_with_context"] = with_context(eid, seg)
+    probes = {}
+    d = store.episode_dir(ep)
+    for a in rec["source_assets"]:
+        f = d / (a.get("file_location") or "").split(f"{ep}/", 1)[-1]
+        pr = f.parent / (f.name + ".ffprobe.json")
+        if pr.exists():
+            probes[a["asset_id"]] = json.loads(pr.read_text(encoding="utf-8") or "null")
+    rec["ffprobe"] = probes
+    pre = [q for q in eid.get("qc_records") or [] if q.get("object_id") == prd["target_object_id"] and q.get("evaluation_stage") == "PRE_PRODUCTION"
+           and q.get("qc_type") == "EVALUATION_SUMMARY" and q.get("object_version") == target.get("object_version")]
+    paths = production_paths(ep, pid)
+
+    def ver(cmd):
+        exe = shutil.which(cmd)
+        if not exe:
+            return f"{cmd}: not installed"
+        try:
+            return subprocess.run([exe, "-version"], capture_output=True, text=True, timeout=10).stdout.splitlines()[0]
+        except Exception:
+            return f"{cmd}: installed, version unknown"
+    name = f"{ep}_{pid}_records.json"
+    v = {**_common(eid, ep), "COMPONENT": "Production Engine", "PASS": "1 VALIDATE AND PREPARE (pass 2 follows in this conversation once the script has run)",
+         "PRODUCTION TASK": f"In {name} (production_task).",
+         "PRODUCTION TASK STATUS AND VERSION": f"{prd.get('production_status')}, object_version {prd.get('object_version')}",
+         "TARGET ASSET": f"{prd['target_object_id']} ({prd['target_object_type']}), target_object_version {prd.get('target_object_version')}, "
+                         f"current version {target.get('object_version')}",
+         "TARGET ASSET RECORD": f"In {name} ({coll}).",
+         "CUT RECORDS AND SEGMENTS": f"In {name} (cuts, source_segments_with_context).",
+         "SOURCE ASSETS": f"In {name} (source_assets, and ffprobe output under ffprobe)." + ("" if probes else " No ffprobe output was found for the media."),
+         "APPROVALS": f"In {name} (approvals).",
+         "PRE_PRODUCTION QC": "; ".join(f"{q.get('qc_evaluation_id')}: {q.get('qc_outcome')}" for q in pre) or "NONE",
+         "BRAND ASSETS AND CONFIGURATION": "NONE",
+         "EXECUTION ENVIRONMENT": f"Operating system: {platform.system()} {platform.release()}\nTools and versions (ffmpeg, ffprobe, other): "
+                                  f"{ver('ffmpeg')}; {ver('ffprobe')}; bash\nWorkspace paths (source, working, output): {paths['source']}, "
+                                  f"{paths['work']}, {paths['output']}\nAutomated tracking available: NO",
+         "CROP COORDINATES (if reframing and not in instructions)": "NONE",
+         "PASS 2 EVIDENCE (pass 2 only)": "Not yet: sent after the script runs.",
+         "OPERATOR INSTRUCTIONS": "Put the execution script in one ```bash block whose first line is '# EXECUTION SCRIPT', the validation script in "
+                                  "one ```bash block whose first line is '# VALIDATION SCRIPT', and the subtitle file (if any) in one ```srt block. "
+                                  "Use the absolute paths above. The script runs from the working folder with bash after the editor reads it. "
+                                  "Write outputs only in the output folder."}
+    return Package("Production Engine", "PRODUCTION", prd.get("task_type") or "PRODUCTION", v, {"AST": 3}, {name: rec}, [EVIDENCE_TURN],
+                   "PRODUCTION", facts=[f"Production task {pid}", f"Target {prd['target_object_id']} v{target.get('object_version')}",
+                                        f"{len(rec['cuts'])} cuts", "ffprobe: " + ("found" if probes else "missing")])
 
 
 # ---------------------------------------------------------------- starter text
@@ -542,6 +629,9 @@ def starter_text(pkg: Package, ep: str, task_id: str, now: str, blocks: dict[str
         v["RESERVED IDS"] = f"QC: {rng.get('QC', 'NONE')}\n(No SFL IDs: propose new flags without an ID.)"
     elif pkg.kind == "VERIFY":
         v["RESERVED IDS"] = f"CLM: {rng.get('CLM', 'NONE')}"
+    elif pkg.kind == "PRODUCTION":
+        v["RESERVED IDS"] = f"AST: {rng.get('AST', 'NONE')}"
+        v["AST"] = rng.get("AST", "NONE")
     else:
         labs = kit.labels(tpl)
         for p, r in rng.items():

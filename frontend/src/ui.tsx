@@ -54,6 +54,7 @@ const ID_ROUTES: [RegExp, (ep: string, id: string) => string][] = [
   [/^OPP_/, (ep, id) => `/ep/${ep}/opportunities#${id}`],
   [/^SEG_/, (ep, id) => `/ep/${ep}/transcript#${id}`],
   [/^DEF-|^GAP-/, (ep, id) => `/ep/${ep}/logs?tab=defects#${id}`],
+  [/^TSK_/, (ep, id) => `/ep/${ep}/tasks/${id}`],
 ]
 
 export const EpContext = createContext<string>('')

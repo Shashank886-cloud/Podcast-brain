@@ -75,6 +75,9 @@ def reply_outputs(r: dict) -> list[Path]:
     return sorted((task_dir(r) / "IN").glob("reply_*_output.json"))
 
 
+LATER_WINS = {"production_tasks"}
+
+
 def combine(r: dict) -> dict:
     """One proposal from every reply of the task, in reply order. Nothing is edited: records are copied as returned."""
     keys = set(_toolkit().PROPOSAL_KEYS)
@@ -114,6 +117,12 @@ def combine(r: dict) -> dict:
                 oid = _id_of(rec, k)
                 if oid is None:
                     conflicts.append(f"{k}: a record in {f.name} has no ID")
+                    continue
+                if oid in seen and seen[oid][1] != rec and k in LATER_WINS:
+                    # Doc 16: pass 2 restates the production task with its final status; the later record replaces the earlier
+                    lst = out.get(k) or []
+                    lst[lst.index(seen[oid][1])] = rec
+                    seen[oid] = (f.name, rec)
                     continue
                 if oid in seen and seen[oid][1] != rec:
                     conflicts.append(f"{oid}: {f.name} differs from {seen[oid][0]}")
@@ -215,6 +224,37 @@ def _stamp(b, task_id: str, actor: str):
     e["actor"] = actor
 
 
+TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?([+-]\d{2}:\d{2}|Z)$")
+
+
+def future_timestamps(proposal: dict, r: dict) -> list[str]:
+    """DEF-004: a record may not carry a time later than when its reply was received."""
+    from datetime import datetime
+    got = [x.get("at") for x in r.get("replies") or [] if x.get("at")]
+    if not got:
+        return []
+    limit = max(datetime.fromisoformat(t) for t in got)
+    out = []
+
+    def walk(o, where):
+        if isinstance(o, dict):
+            for k, v in o.items():
+                walk(v, f"{where}.{k}" if where else k)
+        elif isinstance(o, list):
+            for i, v in enumerate(o):
+                rid = next((v.get(k) for k in v if k.endswith("_id") and isinstance(v.get(k), str)), None) if isinstance(v, dict) else None
+                walk(v, f"{where}[{rid or i}]")
+        elif isinstance(o, str) and TS_RE.match(o):
+            try:
+                t = datetime.fromisoformat(o.replace("Z", "+00:00"))
+            except ValueError:
+                return
+            if t.tzinfo and t > limit:
+                out.append(f"{where} = {o} (reply received {limit.isoformat()})")
+    walk({k: v for k, v in proposal.items() if k not in BOOKKEEPING}, "")
+    return out
+
+
 def build_merge(b, p: dict) -> str:
     r = _merge_run(b.ep, runner.get(p.get("run_id") or ""), p)
     task_id, comp = r["task_id"], r["component"]
@@ -224,6 +264,10 @@ def build_merge(b, p: dict) -> str:
     if c["unknown"]:
         raise actions.ActionError("The replies hold parts the console can't merge yet: " +
                                   ", ".join(f"{k} ({n})" for k, n in c["unknown"].items()) + ". Nothing was written. Ask Claude to add them.")
+    late = future_timestamps(c["proposal"], r)
+    if late:
+        raise actions.ActionError("Some timestamps in the replies are later than the time the reply was received (DEF-004), so nothing "
+                                  "was merged. Ask the component to correct them:\n- " + "\n- ".join(late[:20]))
     ids = [x["object_id"] for x in c["records"]]
     rejected = {k: (v or "").strip() for k, v in (p.get("reject") or {}).items()}
     if set(rejected) - set(ids):

@@ -1,0 +1,56 @@
+"""Console settings, kept on this computer (data/settings.json), never in the workspace or in git."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+from ..config import ROOT
+
+AUTO_KINDS = ["IM", "TI", "DISCOVERY", "STATUS_WRITE", "CLAIM_SWEEP", "VERIFY", "DEVELOP", "QC", "REVISION", "MERGE", "PRODUCTION"]
+COMPONENTS = ["Input Manager", "Transcript Intelligence", "Content Intelligence", "Reel Intelligence", "Carousel Intelligence",
+              "Compilation Intelligence", "Verification Function", "Quality Control", "Production Engine"]
+MODELS = ["", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "opus", "sonnet", "haiku"]
+DEFAULTS = {"auto_run": {k: False for k in AUTO_KINDS}, "models": {c: "" for c in COMPONENTS},
+            "token_cap_per_episode": 0, "auto_resume_after_limit": True}
+
+
+def path() -> Path:
+    return Path(os.environ.get("PB_SETTINGS") or ROOT / "data" / "settings.json")
+
+
+def load() -> dict:
+    s = json.loads(json.dumps(DEFAULTS))
+    p = path()
+    if p.exists():
+        try:
+            saved = json.loads(p.read_text(encoding="utf-8"))
+        except ValueError:
+            saved = {}
+        for k, v in saved.items():
+            if isinstance(v, dict) and isinstance(s.get(k), dict):
+                s[k].update({kk: vv for kk, vv in v.items() if kk in s[k]})
+            elif k in s:
+                s[k] = v
+    return s
+
+
+def save(new: dict) -> dict:
+    s = load()
+    for k, v in (new or {}).items():
+        if k == "auto_run" and isinstance(v, dict):
+            s["auto_run"].update({kk: bool(vv) for kk, vv in v.items() if kk in AUTO_KINDS})
+        elif k == "models" and isinstance(v, dict):
+            for c, m in v.items():
+                if c in COMPONENTS:
+                    if m not in MODELS and not str(m).startswith("claude-"):
+                        raise ValueError(f"{m} is not a Claude model name.")
+                    s["models"][c] = m
+        elif k == "token_cap_per_episode":
+            s[k] = max(0, int(v or 0))
+        elif k == "auto_resume_after_limit":
+            s[k] = bool(v)
+    p = path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(s, indent=1), encoding="utf-8")
+    return s

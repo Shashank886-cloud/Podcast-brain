@@ -1,0 +1,83 @@
+import { useEffect, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { type R } from '../api'
+import { Card, ErrorBox, H2, Loading, PageHeader } from '../ui'
+
+const KIND_LABEL: Record<string, string> = {
+  IM: 'Register the files (Input Manager)', TI: 'Build the transcript (Transcript Intelligence)', DISCOVERY: 'Find ideas, claims and quotes (discovery)',
+  STATUS_WRITE: 'Status changes the console makes itself', CLAIM_SWEEP: 'Check segments for unregistered claims', VERIFY: 'Fact-check claims',
+  DEVELOP: 'Develop reels, carousels, compilations and quotes', QC: 'Quality checks', REVISION: 'Revise after QC',
+  MERGE: 'Merge a finished task when every check passes', PRODUCTION: 'Production pass 1 (the script still waits for you)',
+}
+const MODEL_LABEL: Record<string, string> = { '': 'Claude Code default', 'claude-opus-5-5': 'Opus 5.5', 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-haiku-5-5': 'Haiku 5.5', opus: 'Opus (latest)', sonnet: 'Sonnet (latest)', haiku: 'Haiku (latest)' }
+
+export default function Settings() {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['settings'], queryFn: () => fetch('/api/settings').then((r) => r.json()) })
+  const [s, setS] = useState<R | null>(null)
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const d = q.data as R | undefined
+  useEffect(() => { if (d && !s) setS(JSON.parse(JSON.stringify(d.settings))) }, [d, s])
+  const save = async () => {
+    setMsg(null)
+    const res = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s) })
+    const out = await res.json()
+    setMsg(res.ok ? { ok: true, text: 'Saved. Auto-run uses these from its next step.' } : { ok: false, text: out.detail })
+    if (res.ok) { setS(out.settings); qc.invalidateQueries({ queryKey: ['settings'] }) }
+  }
+  return (
+    <div>
+      <PageHeader title="Settings" sub="How the engine runs. Kept on this computer only (not in the workspace, not in git)." />
+      {q.isLoading && <Loading />}
+      {q.error && <ErrorBox error={q.error} what="the settings" />}
+      {d && s && (
+        <div className="max-w-[820px] space-y-6">
+          <section aria-label="Auto-run">
+            <H2>Auto-run: which steps run by themselves</H2>
+            <Card>
+              <p className="mb-3 text-[13px] text-muted">When auto-run is started on an episode's Run page, it runs the next step only if its kind is switched on here. It never decides anything that is yours: transcript acceptance, the shortlist, flag reviews, quote picks, approvals, reading a production script, a 20-point score disagreement, validator errors or a failed proposal check.</p>
+              <div className="divide-y divide-line">{(d.kinds as string[]).map((k) => (
+                <label key={k} className="flex items-center justify-between gap-3 py-2 text-[13.5px]">
+                  <span>{KIND_LABEL[k] ?? k}</span>
+                  <input type="checkbox" role="switch" aria-label={KIND_LABEL[k] ?? k} checked={!!s.auto_run[k]} onChange={() => setS({ ...s, auto_run: { ...s.auto_run, [k]: !s.auto_run[k] } })} className="h-4 w-4" />
+                </label>
+              ))}</div>
+              <label className="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3 text-[13.5px]">
+                <span>Resume by itself after your Claude plan's usage limit resets</span>
+                <input type="checkbox" role="switch" aria-label="Resume after the plan limit resets" checked={!!s.auto_resume_after_limit} onChange={() => setS({ ...s, auto_resume_after_limit: !s.auto_resume_after_limit })} className="h-4 w-4" />
+              </label>
+            </Card>
+          </section>
+          <section aria-label="Models">
+            <H2>Model for each component</H2>
+            <Card>
+              <p className="mb-3 text-[13px] text-muted">All of them use your Claude plan through Claude Code. Larger models use more of the plan's limit.</p>
+              <div className="divide-y divide-line">{(d.components as string[]).map((c) => (
+                <label key={c} className="flex items-center justify-between gap-3 py-2 text-[13.5px]">
+                  <span>{c}</span>
+                  <select aria-label={`Model for ${c}`} value={s.models[c] ?? ''} onChange={(e) => setS({ ...s, models: { ...s.models, [c]: e.target.value } })} className="rounded-lg border border-line bg-surface px-2 py-1.5 text-[13px]">
+                    {(d.models as string[]).map((m) => <option key={m} value={m}>{MODEL_LABEL[m] ?? m}</option>)}
+                  </select>
+                </label>
+              ))}</div>
+            </Card>
+          </section>
+          <section aria-label="Cap">
+            <H2>Usage cap</H2>
+            <Card>
+              <label className="flex items-center justify-between gap-3 text-[13.5px]">
+                <span>Stop starting new tasks on an episode after this many tokens (0 means no cap)</span>
+                <input type="number" min={0} step={100000} aria-label="Token cap per episode" value={s.token_cap_per_episode} onChange={(e) => setS({ ...s, token_cap_per_episode: Number(e.target.value) || 0 })} className="w-40 rounded-lg border border-line bg-surface px-2 py-1.5 text-right font-mono text-[13px]" />
+              </label>
+              <p className="mt-2 text-[12.5px] text-muted">Counts tokens read and written in every task of the episode. A full episode was about 13 million tokens read in the estimate; one real Input Manager task used about 107 thousand.</p>
+            </Card>
+          </section>
+          <div className="flex items-center gap-3">
+            <button onClick={save} className="rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-white">Save settings</button>
+            {msg && <span role={msg.ok ? 'status' : 'alert'} className={`text-[13px] ${msg.ok ? 'text-ok-fg' : 'text-bad-fg'}`}>{msg.text}</span>}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

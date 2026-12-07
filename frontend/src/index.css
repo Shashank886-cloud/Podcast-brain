@@ -1,0 +1,59 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Manrope", "Noto Sans Devanagari", "Noto Sans", sans-serif;
+  --font-sans: "Inter", "Noto Sans Devanagari", "Noto Sans", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+  --font-deva: "Noto Sans Devanagari", "Noto Sans", "Inter", sans-serif;
+
+  --color-canvas: var(--pb-canvas);
+  --color-surface: var(--pb-surface);
+  --color-surface-2: var(--pb-surface-2);
+  --color-ink: var(--pb-ink);
+  --color-muted: var(--pb-muted);
+  --color-line: var(--pb-line);
+  --color-accent: var(--pb-accent);
+  --color-accent-strong: var(--pb-accent-strong);
+  --color-accent-soft: var(--pb-accent-soft);
+  --color-fresh: var(--pb-fresh);
+
+  --color-ok-bg: var(--pb-ok-bg);   --color-ok-fg: var(--pb-ok-fg);
+  --color-warn-bg: var(--pb-warn-bg); --color-warn-fg: var(--pb-warn-fg);
+  --color-bad-bg: var(--pb-bad-bg);  --color-bad-fg: var(--pb-bad-fg);
+  --color-none-bg: var(--pb-none-bg); --color-none-fg: var(--pb-none-fg);
+  --color-info-bg: var(--pb-info-bg); --color-info-fg: var(--pb-info-fg);
+}
+
+:root {
+  --pb-canvas: #F7F5F0; --pb-surface: #FFFFFF; --pb-surface-2: #FBFAF7;
+  --pb-ink: #20212A; --pb-muted: #5F6068; --pb-line: #E7E4DC;
+  --pb-accent: #7770E8; --pb-accent-strong: #5B53D6; --pb-accent-soft: #EEEDFC; --pb-fresh: #C8E8B2;
+  --pb-ok-bg: #E3F3D8; --pb-ok-fg: #2F6B1F;
+  --pb-warn-bg: #FCEFD3; --pb-warn-fg: #8A5A00;
+  --pb-bad-bg: #FBE1E1; --pb-bad-fg: #A12626;
+  --pb-none-bg: #ECEBE7; --pb-none-fg: #55565F;
+  --pb-info-bg: #EEEDFC; --pb-info-fg: #4A43C0;
+  color-scheme: light;
+}
+.dark {
+  --pb-canvas: #15161C; --pb-surface: #1E1F27; --pb-surface-2: #23242D;
+  --pb-ink: #ECEBF2; --pb-muted: #A3A4AE; --pb-line: #33343F;
+  --pb-accent: #8C86F0; --pb-accent-strong: #A9A4F6; --pb-accent-soft: #2A2840; --pb-fresh: #3F5A33;
+  --pb-ok-bg: #1F3320; --pb-ok-fg: #9FD88A;
+  --pb-warn-bg: #3A2D12; --pb-warn-fg: #F2C66B;
+  --pb-bad-bg: #3D1E20; --pb-bad-fg: #F4A3A3;
+  --pb-none-bg: #2C2D35; --pb-none-fg: #C2C3CC;
+  --pb-info-bg: #2A2840; --pb-info-fg: #C3BFFA;
+  color-scheme: dark;
+}
+
+html, body, #root { height: 100%; }
+body { background: var(--pb-canvas); color: var(--pb-ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+.deva { font-family: var(--font-deva); line-height: 1.75; }
+:focus-visible { outline: 2px solid var(--pb-accent-strong); outline-offset: 2px; border-radius: 6px; }
+
+@media print {
+  aside, .no-print { display: none !important; }
+  body { background: white; }
+}

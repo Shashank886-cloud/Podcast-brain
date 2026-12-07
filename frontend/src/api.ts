@@ -1,0 +1,76 @@
+import { useQuery } from '@tanstack/react-query'
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type R = Record<string, any>
+
+async function get<T>(url: string): Promise<T> {
+  const res = await fetch(url)
+  if (!res.ok) {
+    let detail = ''
+    try { detail = (await res.json()).detail } catch { /* not JSON */ }
+    throw new Error(detail || `${res.status} ${res.statusText} for ${url}`)
+  }
+  const ct = res.headers.get('content-type') || ''
+  return (ct.includes('application/json') ? res.json() : res.text()) as Promise<T>
+}
+
+export async function post<T>(url: string): Promise<T> {
+  const res = await fetch(url, { method: 'POST' })
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
+  return res.json()
+}
+
+export interface EpisodeSummary {
+  episode_id: string
+  title: string | null
+  podcast_name: string | null
+  speakers: { speaker_id: string; display_name: string | null; role: string | null }[]
+  original_language: string | null
+  languages_present: string[] | null
+  source_type: string | null
+  eid_version: number
+  processing_status: string | null
+  validation: Record<string, number> | null
+  known_errors: string[]
+  validation_error: string | null
+  open_tasks: string[]
+  task_count: number
+  inbox_count: number
+  workspace_revision: number | null
+  manifest_ok: boolean
+  asset_counts: Record<string, number>
+  accepted_assets: string[]
+}
+
+const long = { staleTime: 60_000 }
+
+export const useEpisodes = () => useQuery({ queryKey: ['episodes'], queryFn: () => get<EpisodeSummary[]>('/api/episodes'), ...long })
+export const useEpisode = (ep: string) => useQuery({ queryKey: ['episode', ep], queryFn: () => get<EpisodeSummary>(`/api/episodes/${ep}`), ...long })
+export const useEid = (ep: string) => useQuery({ queryKey: ['eid', ep], queryFn: () => get<R>(`/api/episodes/${ep}/eid`), ...long })
+export const usePipeline = (ep: string) => useQuery({ queryKey: ['pipeline', ep], queryFn: () => get<R>(`/api/episodes/${ep}/pipeline`), ...long })
+export const useValidation = (ep: string) => useQuery({ queryKey: ['validation', ep], queryFn: () => get<R>(`/api/episodes/${ep}/validation`), ...long })
+export const useInbox = (ep: string) => useQuery({ queryKey: ['inbox', ep], queryFn: () => get<R[]>(`/api/episodes/${ep}/inbox`), ...long })
+export const useDecisionLog = (ep: string) => useQuery({ queryKey: ['decisions', ep], queryFn: () => get<string>(`/api/episodes/${ep}/logs/decisions`), ...long })
+export const useDefects = (ep: string) => useQuery({ queryKey: ['defects', ep], queryFn: () => get<R[]>(`/api/episodes/${ep}/logs/defects`), ...long })
+export const useWorkspaceHistory = () => useQuery({ queryKey: ['wshistory'], queryFn: () => get<R>('/api/workspace/history'), ...long })
+export const useObjectHistory = (ep: string, id: string) =>
+  useQuery({ queryKey: ['objhist', ep, id], queryFn: () => get<R[]>(`/api/episodes/${ep}/objects/${id}/history`), ...long })
+
+/** Index every record in the EID by its ID, so any ID chip can be resolved. */
+export function indexEid(eid: R) {
+  const idx = new Map<string, { coll: string; rec: R }>()
+  const idFields: Record<string, string> = {
+    source_assets: 'asset_id', speakers: 'speaker_id', transcript_versions: 'transcript_version_id',
+    transcript_segments: 'segment_id', topics: 'topic_id', stories: 'story_id', insights: 'insight_id',
+    quotes: 'quote_id', quote_versions: 'quote_version_id', factual_claims: 'claim_id', sensitivity_flags: 'flag_id',
+    content_opportunities: 'opportunity_id', cuts: 'cut_id', reels: 'reel_id', carousels: 'carousel_id',
+    slides: 'slide_id', compilations: 'compilation_id', distribution_assets: 'distribution_asset_id',
+    qc_records: 'qc_id', approvals: 'approval_id', production_tasks: 'production_task_id',
+    dependencies: 'dependency_id', activity_log: 'activity_id',
+  }
+  for (const [coll, f] of Object.entries(idFields)) {
+    for (const rec of (eid[coll] as R[] | undefined) || []) idx.set(rec[f], { coll, rec })
+  }
+  for (const s of eid.conversation_map?.sections || []) idx.set(s.map_section_id, { coll: 'map_sections', rec: s })
+  return idx
+}

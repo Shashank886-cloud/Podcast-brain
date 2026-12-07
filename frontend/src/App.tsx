@@ -1,0 +1,134 @@
+import { clsx } from 'clsx'
+import { useEffect, useState } from 'react'
+import { NavLink, Navigate, Outlet, Route, Routes, useMatch } from 'react-router-dom'
+import {
+  BookOpenText, CheckCheck, ClipboardList, FileSearch, Home as HomeIcon, Inbox, Layers, Moon, ScrollText,
+  ShieldCheck, Sparkles, Sun, Workflow,
+} from 'lucide-react'
+import { useEpisodes, useInbox } from './api'
+import { EpContext } from './ui'
+import Home from './pages/Home'
+import Overview from './pages/Overview'
+import Transcript from './pages/Transcript'
+import Opportunities from './pages/Opportunities'
+import Assets, { AssetDetail } from './pages/Assets'
+import Claims from './pages/Claims'
+import InboxPage from './pages/Inbox'
+import Logs from './pages/Logs'
+import Validation from './pages/Validation'
+
+function Logo() {
+  return (
+    <div className="flex items-center gap-2 px-2">
+      <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden>
+        <g fill="var(--pb-accent)"><rect x="4" y="12" width="3.5" height="8" rx="1.75" /><rect x="10" y="7" width="3.5" height="18" rx="1.75" /><rect x="16" y="3" width="3.5" height="26" rx="1.75" /><rect x="22" y="9" width="3.5" height="14" rx="1.75" /></g>
+      </svg>
+      <span className="font-display text-[15px] font-extrabold tracking-tight">Podcast Brain</span>
+    </div>
+  )
+}
+
+function NavItem({ to, icon: Icon, children, end, badge }: { to: string; icon: typeof HomeIcon; children: React.ReactNode; end?: boolean; badge?: number }) {
+  return (
+    <NavLink
+      to={to} end={end}
+      className={({ isActive }) => clsx('flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] font-medium transition-colors',
+        isActive ? 'bg-accent-soft text-accent-strong' : 'text-muted hover:bg-surface-2 hover:text-ink')}
+    >
+      <Icon size={16} aria-hidden />
+      <span className="flex-1">{children}</span>
+      {badge ? <span className="rounded-full bg-accent-strong px-1.5 text-[11px] font-semibold text-white">{badge}<span className="sr-only"> items</span></span> : null}
+    </NavLink>
+  )
+}
+
+function EpisodeNav({ ep }: { ep: string }) {
+  const inbox = useInbox(ep)
+  const base = `/ep/${ep}`
+  return (
+    <div className="mt-1 space-y-0.5 border-l border-line pl-2 ml-3">
+      <NavItem to={base} end icon={Workflow}>Pipeline</NavItem>
+      <NavItem to={`${base}/transcript`} icon={BookOpenText}>Transcript</NavItem>
+      <NavItem to={`${base}/opportunities`} icon={Sparkles}>Opportunities</NavItem>
+      <NavItem to={`${base}/assets`} icon={Layers}>Asset review</NavItem>
+      <NavItem to={`${base}/claims`} icon={FileSearch}>Claims</NavItem>
+      <NavItem to={`${base}/inbox`} icon={Inbox} badge={inbox.data?.length}>Decisions inbox</NavItem>
+      <NavItem to={`${base}/logs`} icon={ScrollText}>Logs</NavItem>
+      <NavItem to={`${base}/validation`} icon={ShieldCheck}>Validation</NavItem>
+    </div>
+  )
+}
+
+function useTheme() {
+  const [dark, setDark] = useState(() => localStorage.getItem('pb-theme') === 'dark')
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', dark)
+    localStorage.setItem('pb-theme', dark ? 'dark' : 'light')
+  }, [dark])
+  return [dark, setDark] as const
+}
+
+function Shell() {
+  const ep = useMatch('/ep/:ep/*')?.params.ep
+  const episodes = useEpisodes()
+  const [dark, setDark] = useTheme()
+  return (
+    <div className="flex min-h-full">
+      <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col border-r border-line bg-surface px-3 py-5" aria-label="Main navigation">
+        <Logo />
+        <nav className="mt-6 flex-1 space-y-0.5 overflow-y-auto">
+          <NavItem to="/" end icon={HomeIcon}>Home</NavItem>
+          <div className="px-2.5 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-muted">Episodes</div>
+          {episodes.data?.map((e) => (
+            <div key={e.episode_id}>
+              <NavItem to={`/ep/${e.episode_id}`} icon={ClipboardList}>
+                <span className="font-mono text-[12.5px]">{e.episode_id}</span>
+              </NavItem>
+              {ep === e.episode_id && <EpisodeNav ep={ep} />}
+            </div>
+          ))}
+        </nav>
+        <div className="space-y-2 border-t border-line pt-3">
+          <button onClick={() => setDark(!dark)} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] font-medium text-muted hover:bg-surface-2 hover:text-ink">
+            {dark ? <Sun size={16} aria-hidden /> : <Moon size={16} aria-hidden />} {dark ? 'Light theme' : 'Dark theme'}
+          </button>
+          <div className="flex items-center gap-2 px-2.5 text-[12px] text-muted"><CheckCheck size={14} aria-hidden /> Read-only (Milestone 1)</div>
+        </div>
+      </aside>
+      <main className="min-w-0 flex-1 px-10 py-8">
+        <div className="mx-auto max-w-[1200px]">
+          <EpContext.Provider value={ep || ''}>
+            <Outlet />
+          </EpContext.Provider>
+        </div>
+      </main>
+    </div>
+  )
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route element={<Shell />}>
+        <Route index element={<Home />} />
+        <Route path="ep/:ep" element={<Shell2 />}>
+          <Route index element={<Overview />} />
+          <Route path="transcript" element={<Transcript />} />
+          <Route path="opportunities" element={<Opportunities />} />
+          <Route path="assets" element={<Assets />} />
+          <Route path="assets/:id" element={<AssetDetail />} />
+          <Route path="claims" element={<Claims />} />
+          <Route path="claims/:id" element={<Claims />} />
+          <Route path="inbox" element={<InboxPage />} />
+          <Route path="logs" element={<Logs />} />
+          <Route path="validation" element={<Validation />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
+  )
+}
+
+function Shell2() {
+  return <Outlet />
+}

@@ -1,0 +1,147 @@
+import { Link } from 'react-router-dom'
+import { ArrowRight, CheckCircle2, CircleAlert, Layers, Plus, Users } from 'lucide-react'
+import { useEpisodes, type EpisodeSummary } from '../api'
+import { Card, Empty, ErrorBox, IdChip, Loading, Status } from '../ui'
+
+function greeting() {
+  const h = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Asia/Kolkata' }).format(new Date()))
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'
+}
+
+function Wave() {
+  // Decorative only: generated bars, no image files.
+  const bars = Array.from({ length: 46 }, (_, i) => {
+    const x = i / 45
+    const h = 18 + 120 * Math.exp(-((x - 0.55) ** 2) / 0.03) * (0.6 + 0.4 * Math.abs(Math.sin(i * 1.7)))
+    return { x: 8 + i * 7.2, h }
+  })
+  return (
+    <svg viewBox="0 0 340 180" className="h-full w-full" aria-hidden>
+      <defs>
+        <linearGradient id="wg" x1="0" x2="1">
+          <stop offset="0" stopColor="#F0A6D8" /><stop offset="0.5" stopColor="#7770E8" /><stop offset="1" stopColor="#B9A8F5" />
+        </linearGradient>
+      </defs>
+      {bars.map((b, i) => <rect key={i} x={b.x} y={90 - b.h / 2} width="3.6" height={b.h} rx="1.8" fill="url(#wg)" opacity={0.85} />)}
+    </svg>
+  )
+}
+
+function Count({ n, label, tone }: { n: number | null | undefined; label: string; tone: 'bad' | 'warn' | 'info' }) {
+  const cls = n ? (tone === 'bad' ? 'bg-bad-bg text-bad-fg' : tone === 'warn' ? 'bg-warn-bg text-warn-fg' : 'bg-info-bg text-info-fg') : 'bg-none-bg text-none-fg'
+  return (
+    <div className={`rounded-xl px-3 py-2 ${cls}`}>
+      <div className="font-mono text-[20px] font-semibold leading-none">{n ?? '?'}</div>
+      <div className="mt-1 text-[11.5px] font-semibold">{label}</div>
+    </div>
+  )
+}
+
+function EpisodeCard({ e }: { e: EpisodeSummary }) {
+  const v = e.validation
+  const errors = v ? v.base_errors + v.prototype_errors + v.errors : null
+  const speakers = e.speakers.map((s) => s.display_name || s.speaker_id).join(' with ')
+  return (
+    <Card className="transition-shadow hover:shadow-md" data-testid={`episode-card-${e.episode_id}`}>
+      <div className="flex items-start justify-between gap-6">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <IdChip id={e.episode_id} link={false} />
+            <Status value={e.processing_status} title="processing_status as recorded in the EID" />
+          </div>
+          <h3 className="mt-2 font-display text-[20px] font-bold tracking-tight">
+            {e.title || <span>{speakers} <span className="text-[13px] font-medium text-muted">(the EID has no episode_title)</span></span>}
+          </h3>
+          <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13.5px] text-muted">
+            <span className="inline-flex items-center gap-1.5"><Users size={14} aria-hidden />{e.speakers.map((s) => `${s.display_name} (${(s.role || '').toLowerCase()})`).join(' · ')}</span>
+            <span>{e.original_language}{e.languages_present?.length ? ` (${e.languages_present.join(', ')})` : ''}</span>
+            <span>Source: {e.source_type}</span>
+          </div>
+        </div>
+        <Link to={`/ep/${e.episode_id}`} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-accent-strong px-3.5 py-2 text-[13.5px] font-semibold text-white hover:opacity-90">
+          Open <ArrowRight size={15} aria-hidden />
+        </Link>
+      </div>
+
+      <div className="mt-5 grid grid-cols-[auto_1fr] gap-10">
+        <div>
+          <div className="mb-2 text-[11.5px] font-semibold uppercase tracking-wider text-muted">Validator · EID v{String(e.eid_version).padStart(4, '0')}</div>
+          {e.validation_error ? <div className="text-bad-fg">Validator failed: {e.validation_error}</div> : (
+            <div className="flex flex-wrap gap-2">
+              <Count n={errors} label="Errors" tone="bad" />
+              <Count n={v?.warnings} label="Warnings" tone="warn" />
+              <Count n={v?.unresolved} label="Unresolved" tone="info" />
+            </div>
+          )}
+          {e.known_errors.length > 0 && (
+            <div className="mt-2 text-[12.5px] text-muted">
+              Includes {e.known_errors.length} accepted known error{e.known_errors.length > 1 ? 's' : ''}: {e.known_errors.map((d) => <IdChip key={d} id={d} />)}
+            </div>
+          )}
+        </div>
+        <div className="grid grid-cols-2 gap-x-8 gap-y-3 text-[13.5px]">
+          <div>
+            <div className="text-[11.5px] font-semibold uppercase tracking-wider text-muted">Open tasks</div>
+            <div className="mt-0.5">{e.open_tasks.length ? e.open_tasks.join(', ') : `None (${e.task_count} tasks received)`}</div>
+          </div>
+          <div>
+            <div className="text-[11.5px] font-semibold uppercase tracking-wider text-muted">Waiting on you</div>
+            <Link to={`/ep/${e.episode_id}/inbox`} className="mt-0.5 inline-block font-semibold text-accent-strong hover:underline">{e.inbox_count} decisions</Link>
+          </div>
+          <div>
+            <div className="text-[11.5px] font-semibold uppercase tracking-wider text-muted">Workspace</div>
+            <div className="mt-0.5 flex items-center gap-1.5">
+              <span className="font-mono">W{String(e.workspace_revision ?? 0).padStart(4, '0')}</span>
+              {e.manifest_ok
+                ? <span className="inline-flex items-center gap-1 text-ok-fg"><CheckCircle2 size={14} aria-hidden />manifest OK</span>
+                : <span className="inline-flex items-center gap-1 text-bad-fg"><CircleAlert size={14} aria-hidden />manifest mismatch</span>}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11.5px] font-semibold uppercase tracking-wider text-muted">Pieces</div>
+            <div className="mt-0.5 inline-flex items-center gap-1.5"><Layers size={14} aria-hidden />
+              {e.asset_counts.REEL} reel · {e.asset_counts.CAROUSEL} carousel · {e.asset_counts.COMPILATION} compilation · {e.asset_counts.QUOTE_VERSION} quote versions
+            </div>
+            <div className="text-[12.5px] text-muted">{e.accepted_assets.length} accepted</div>
+          </div>
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+export default function Home() {
+  const eps = useEpisodes()
+  const first = eps.data?.[0]
+  return (
+    <div>
+      <section className="relative mb-8 overflow-hidden rounded-3xl border border-line bg-surface px-8 py-8">
+        <div className="pointer-events-none absolute -right-6 top-0 h-full w-[44%] opacity-90"><Wave /></div>
+        <div className="relative max-w-[560px]">
+          <div className="text-[14px] text-muted">{greeting()}, Shashank</div>
+          <h1 className="mt-1 font-display text-[34px] font-extrabold leading-tight tracking-tight">What are we creating today?</h1>
+          <p className="mt-1.5 text-[14.5px] text-muted">Every number on these screens comes straight from the workspace and the toolkit.</p>
+          <div className="mt-6 grid gap-3">
+            <div className="flex items-center gap-3 rounded-2xl border border-line bg-surface-2 px-4 py-3 opacity-80" aria-disabled>
+              <span className="grid h-8 w-8 place-items-center rounded-full bg-none-bg text-none-fg"><Plus size={16} aria-hidden /></span>
+              <div><div className="text-[14px] font-semibold">Start a new episode</div><div className="text-[12.5px] text-muted">Arrives with the engine in Milestone 4 (Google Drive import and agents).</div></div>
+            </div>
+            {first && (
+              <Link to={`/ep/${first.episode_id}/assets`} className="flex items-center gap-3 rounded-2xl bg-accent-strong px-4 py-3 text-white hover:opacity-95">
+                <span className="grid h-8 w-8 place-items-center rounded-full bg-white/20"><Layers size={16} aria-hidden /></span>
+                <div className="flex-1"><div className="text-[14px] font-semibold">Continue working</div><div className="text-[12.5px] opacity-90">{first.episode_id} · review the accepted pieces</div></div>
+                <ArrowRight size={16} aria-hidden />
+              </Link>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <h2 className="mb-3 font-display text-[17px] font-bold">Episodes</h2>
+      {eps.isLoading && <Loading what="Reading the workspace and running the validator" />}
+      {eps.error && <ErrorBox error={eps.error} what="episodes" />}
+      {eps.data && eps.data.length === 0 && <Empty title="No episodes in this workspace yet." next="Episodes appear here once an episode workspace exists under Podcast Brain/Episode Workspaces." />}
+      <div className="grid gap-4">{eps.data?.map((e) => <EpisodeCard key={e.episode_id} e={e} />)}</div>
+    </div>
+  )
+}

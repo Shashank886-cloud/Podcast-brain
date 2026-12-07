@@ -154,7 +154,7 @@ export function Collapse({ summary, children, defaultOpen = false }: { summary: 
       <button aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center gap-1.5 text-[13px] font-medium text-accent-strong hover:underline">
         <span aria-hidden className={clsx('inline-block transition-transform', open && 'rotate-90')}>›</span>{summary}
       </button>
-      {open && <div className="mt-2">{children}</div>}
+      <div className={clsx('mt-2', !open && 'hidden print:block')}>{children}</div>
     </div>
   )
 }

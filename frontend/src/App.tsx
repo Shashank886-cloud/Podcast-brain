@@ -1,8 +1,8 @@
 import { clsx } from 'clsx'
-import { useEffect, useState } from 'react'
-import { NavLink, Navigate, Outlet, Route, Routes, useMatch } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { NavLink, Navigate, Outlet, Route, Routes, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  BookOpenText, CheckCheck, ClipboardList, FileSearch, Home as HomeIcon, Inbox, Layers, Moon, ScrollText,
+  BookOpenText, CheckCheck, ClipboardList, FileSearch, Home as HomeIcon, Inbox, Layers, Moon, ScrollText, Search,
   ShieldCheck, Sparkles, Sun, Workflow,
 } from 'lucide-react'
 import { useEpisodes, useInbox } from './api'
@@ -16,6 +16,8 @@ import Claims from './pages/Claims'
 import InboxPage from './pages/Inbox'
 import Logs from './pages/Logs'
 import Validation from './pages/Validation'
+import SearchPage from './pages/Search'
+import ReviewPack from './pages/ReviewPack'
 
 function Logo() {
   return (
@@ -59,6 +61,33 @@ function EpisodeNav({ ep }: { ep: string }) {
   )
 }
 
+function SearchBox() {
+  const nav = useNavigate()
+  const loc = useLocation()
+  const [sp] = useSearchParams()
+  const [q, setQ] = useState(loc.pathname === '/search' ? sp.get('q') || '' : '')
+  const ref = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement
+      const typing = t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || (t.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit'].includes((t as HTMLInputElement).type))
+      if (e.key === '/' && !typing) { e.preventDefault(); ref.current?.focus() }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  return (
+    <form role="search" className="mt-5" onSubmit={(e) => { e.preventDefault(); if (q.trim()) nav(`/search?q=${encodeURIComponent(q.trim())}`) }}>
+      <label className="flex items-center gap-2 rounded-lg border border-line bg-canvas px-2.5 py-1.5 focus-within:border-accent-strong focus-within:ring-2 focus-within:ring-accent-strong/30">
+        <Search size={15} className="shrink-0 text-muted" aria-hidden />
+        <span className="sr-only">Search everything</span>
+        <input ref={ref} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search everything" data-noring className="w-full min-w-0 bg-transparent text-[13px] outline-none" />
+        <kbd className="rounded border border-line px-1 font-mono text-[10.5px] text-muted" title="Press / to jump here">/</kbd>
+      </label>
+    </form>
+  )
+}
+
 function useTheme() {
   const [dark, setDark] = useState(() => localStorage.getItem('pb-theme') === 'dark')
   useEffect(() => {
@@ -76,7 +105,8 @@ function Shell() {
     <div className="flex min-h-full">
       <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col border-r border-line bg-surface px-3 py-5" aria-label="Main navigation">
         <Logo />
-        <nav className="mt-6 flex-1 space-y-0.5 overflow-y-auto">
+        <SearchBox />
+        <nav className="mt-4 flex-1 space-y-0.5 overflow-y-auto">
           <NavItem to="/" end icon={HomeIcon}>Home</NavItem>
           <div className="px-2.5 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-muted">Episodes</div>
           {episodes.data?.map((e) => (
@@ -111,12 +141,14 @@ export default function App() {
     <Routes>
       <Route element={<Shell />}>
         <Route index element={<Home />} />
+        <Route path="search" element={<SearchPage />} />
         <Route path="ep/:ep" element={<Shell2 />}>
           <Route index element={<Overview />} />
           <Route path="transcript" element={<Transcript />} />
           <Route path="opportunities" element={<Opportunities />} />
           <Route path="assets" element={<Assets />} />
           <Route path="assets/:id" element={<AssetDetail />} />
+          <Route path="review-pack" element={<ReviewPack />} />
           <Route path="claims" element={<Claims />} />
           <Route path="claims/:id" element={<Claims />} />
           <Route path="inbox" element={<InboxPage />} />

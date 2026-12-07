@@ -1,6 +1,6 @@
 """Podcast Brain Operator Console: thin FastAPI layer over the workspace and toolkit.
 
-Milestone 1 is read-only. No route here writes to the workspace.
+Only the two action routes write to the workspace, and only after a preview and an explicit confirm.
 """
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import actions, derive, store
+from . import actions, derive, search, store
 from .config import ROOT, workspace_root
 
 app = FastAPI(title="Podcast Brain Operator Console", docs_url="/api/docs", openapi_url="/api/openapi.json")
@@ -102,6 +102,13 @@ def action_confirm(ep: str, body: dict = Body(...)):
         return actions.confirm(_ep(ep), body.get("preview_id", ""))
     except actions.ActionError as e:
         raise HTTPException(400, str(e))
+
+
+@app.get("/api/search")
+def search_all(q: str = "", ep: str | None = None):
+    """Find records whose text contains every word of q. Read-only."""
+    eps = [_ep(ep)] if ep else store.episode_ids()
+    return search.search(q[:200], eps)
 
 
 @app.get("/api/workspace/history")

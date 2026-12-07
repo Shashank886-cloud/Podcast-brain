@@ -42,7 +42,8 @@ export default function Assets() {
   return (
     <div>
       <PageHeader eyebrow={<span><span className="font-mono">{ep}</span> › Asset review</span>} title="Asset review"
-        sub="Every developed piece, with its QC outcome and your approvals. Open one for the full review pack." />
+        sub="Every developed piece, with its QC outcome and your approvals. Open one for the full review pack."
+        right={list.length > 0 && <Link to={`/ep/${ep}/review-pack`} className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-[13px] font-medium hover:border-accent"><Printer size={14} aria-hidden /> Review pack (PDF)</Link>} />
       {list.length === 0 && <Empty title="No pieces developed yet." next="Pieces appear after the Development stage." />}
       <div className="grid grid-cols-2 gap-4">
         {list.map((a) => {
@@ -62,7 +63,7 @@ export default function Assets() {
                 <div className="mt-3 flex flex-wrap items-center gap-2 text-[12.5px]">
                   {a.rec.recommendation_status && <><span className="text-muted">status</span><Status value={a.rec.recommendation_status} /></>}
                   {a.kind === 'QUOTE_VERSION' && <Status value={a.rec.version_type} />}
-                  <span className="text-muted">QC</span><Status value={a.rec.qc_outcome ?? qcOutcomeOf(eid.data!, a.id)} label={a.rec.qc_outcome ?? qcOutcomeOf(eid.data!, a.id) ?? 'not run'} />
+                  <span className="text-muted">QC</span><Status value={a.rec.qc_outcome ?? qcOutcomeOf(eid.data!, a.id)} label={a.rec.qc_outcome ?? qcOutcomeOf(eid.data!, a.id) ? undefined : 'Not run'} />
                   <span className="text-muted">score</span>{auth ? <><span className="font-mono">{auth.total_score}</span><Status value={auth.selection_tier} label={`tier ${auth.selection_tier}`} /></> : <Status value="UNTIERED" />}
                 </div>
               </Card>
@@ -74,7 +75,7 @@ export default function Assets() {
   )
 }
 
-function qcOutcomeOf(eid: R, id: string): string | null {
+export function qcOutcomeOf(eid: R, id: string): string | null {
   const sums = (eid.qc_records as R[]).filter((q) => q.object_id === id && q.qc_outcome)
   return sums.length ? sums[sums.length - 1].qc_outcome : null
 }
@@ -88,23 +89,32 @@ export function AssetDetail() {
   if (eid.error) return <ErrorBox error={eid.error} what="this asset" />
   const a = allAssets(eid.data!).find((x) => x.id === id)
   if (!a) return <Empty title={`No asset called ${id} in this EID.`} next={<Link className="text-accent-strong underline" to={`/ep/${ep}/assets`}>Back to all assets</Link>} />
-  const d = eid.data!
+  return (
+    <div>
+      <Link to={`/ep/${ep}/assets`} className="no-print mb-3 inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink"><ArrowLeft size={14} aria-hidden /> All assets</Link>
+      <AssetReview ep={ep} eid={eid.data!} a={a} />
+    </div>
+  )
+}
+
+/** One piece's review pack. In the printed pack (pack=true) the action buttons and the interactive version diff are left out. */
+export function AssetReview({ ep, eid: d, a, pack = false }: { ep: string; eid: R; a: ReturnType<typeof allAssets>[number]; pack?: boolean }) {
+  const id = a.id
   const r = a.rec
   const qcOutcome = r.qc_outcome ?? qcOutcomeOf(d, id)
   const auth = currentAuthoritative(r)
   return (
     <div>
-      <Link to={`/ep/${ep}/assets`} className="no-print mb-3 inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink"><ArrowLeft size={14} aria-hidden /> All assets</Link>
       <PageHeader
         eyebrow={<span className="flex items-center gap-2"><span className="font-semibold uppercase tracking-wider text-accent-strong">{a.label}</span><IdChip id={id} link={false} /></span>}
         title={a.kind === 'QUOTE_VERSION' ? `Quote card · ${plain(r.version_type)}` : r.working_title}
-        right={<button onClick={() => window.print()} className="no-print inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-[13px] font-medium hover:border-accent"><Printer size={14} aria-hidden /> Print</button>}
+        right={pack ? undefined : <Link to={`/ep/${ep}/review-pack?only=${id}`} className="no-print inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-[13px] font-medium hover:border-accent"><Printer size={14} aria-hidden /> Print or save as PDF</Link>}
       />
       <Card className="mb-6">
         <div className="grid grid-cols-5 gap-4">
           <Field label="Version">v{r.object_version}</Field>
           <Field label="Status">{r.recommendation_status ? <Status value={r.recommendation_status} /> : <span className="text-muted">from your approval</span>}</Field>
-          <Field label="QC outcome"><Status value={qcOutcome} label={qcOutcome ?? 'not run'} /></Field>
+          <Field label="QC outcome"><Status value={qcOutcome} label={qcOutcome ? undefined : 'Not run'} /></Field>
           <Field label="Authoritative score">{auth ? <span className="inline-flex items-center gap-2"><span className="font-mono text-[18px] font-semibold">{auth.total_score}</span><Status value={auth.selection_tier} label={`tier ${auth.selection_tier}`} /></span> : <Status value="UNTIERED" label="No score for this version" />}</Field>
           <Field label="Production">{r.production_status ? <Status value={r.production_status} /> : '—'}</Field>
         </div>
@@ -117,13 +127,13 @@ export function AssetDetail() {
 
       <ScoreBreakdown r={r} />
       <ClaimPresentations eid={d} list={r.claim_presentations || []} />
-      <H2 right={<span className="no-print"><ApprovalAction ep={ep} objectId={id} /></span>}>Approvals</H2>
+      <H2 right={pack ? undefined : <span className="no-print"><ApprovalAction ep={ep} objectId={id} /></span>}>Approvals</H2>
       {(d.approvals as R[]).filter((x) => x.object_id === id).length
         ? <div className="space-y-2">{(d.approvals as R[]).filter((x) => x.object_id === id).map((x) => <ApprovalRow key={x.approval_id} a={x} />)}</div>
         : <Empty title="No approvals recorded for this piece." />}
       <Gates r={r} ep={ep} id={id} />
       <QcRecords eid={d} id={id} />
-      <VersionHistory ep={ep} id={id} />
+      {pack ? <VersionList ep={ep} id={id} /> : <VersionHistory ep={ep} id={id} />}
     </div>
   )
 }
@@ -419,6 +429,21 @@ function QcRecords({ eid, id }: { eid: R; id: string }) {
 
 function stringify(v: unknown) {
   return typeof v === 'string' ? v : JSON.stringify(v, null, 2)
+}
+
+function VersionList({ ep, id }: { ep: string; id: string }) {
+  const hist = useObjectHistory(ep, id)
+  return (
+    <>
+      <H2>Version history</H2>
+      <div className="text-[13px]">
+        {hist.isLoading ? 'Reading history snapshots…' : hist.error ? 'Version history could not be read.' : (hist.data || []).map((s, i) => (
+          <span key={i} className="mr-3">v{s.object_version} <span className="text-muted">(dossier v{s.first_eid_version}{s.last_eid_version !== s.first_eid_version && `–v${s.last_eid_version}`})</span></span>
+        ))}
+        <div className="mt-1 text-[12px] text-muted">The field-by-field comparison is on the piece's page in the console.</div>
+      </div>
+    </>
+  )
 }
 
 function VersionHistory({ ep, id }: { ep: string; id: string }) {

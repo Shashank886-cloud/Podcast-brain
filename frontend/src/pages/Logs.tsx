@@ -71,7 +71,8 @@ function Defects({ ep }: { ep: string }) {
 
 function Activity({ ep }: { ep: string }) {
   const eid = useEid(ep)
-  const [q, setQ] = useState('')
+  const loc = useLocation()
+  const [q, setQ] = useState(() => (loc.hash.startsWith('#ACT_') ? loc.hash.slice(1) : ''))
   const rows = useMemo(() => ((eid.data?.activity_log || []) as R[]).slice().reverse(), [eid.data])
   if (eid.isLoading) return <Loading />
   if (eid.error) return <ErrorBox error={eid.error} what="the activity log" />

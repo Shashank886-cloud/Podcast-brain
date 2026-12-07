@@ -7,7 +7,9 @@ import {
   Card, Collapse, Emphasis, Empty, ErrorBox, Field, H2, IdChip, IdList, Loading, PageHeader, QC_ONLY_GATES, Status,
   Verbatim, currentAuthoritative, speakerName,
 } from '../ui'
+import { plain } from '../labels'
 import { ApprovalRow } from './Opportunities'
+import { ApprovalAction } from '../actionForms'
 
 type Kind = 'REEL' | 'CAROUSEL' | 'COMPILATION' | 'QUOTE_VERSION'
 const KINDS: { kind: Kind; coll: string; idf: string; label: string }[] = [
@@ -52,13 +54,13 @@ export default function Assets() {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[11.5px] font-semibold uppercase tracking-wider text-accent-strong">{a.label}</span>
                   <IdChip id={a.id} link={false} /><span className="text-[12px] text-muted">v{a.rec.object_version}</span>
-                  {accepted && <Status value="ACCEPTED" label="Editorially accepted" />}
+                  {accepted && <Status value="ACCEPTED" label="Accepted by you" />}
                 </div>
                 <div className={clsx('mt-2 font-display text-[16px] font-bold leading-snug', a.kind === 'QUOTE_VERSION' && 'text-[15px]')}>
                   {a.kind === 'QUOTE_VERSION' ? <Verbatim text={a.rec.quote_text} /> : title(a)}
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-2 text-[12.5px]">
-                  {a.rec.recommendation_status && <><span className="text-muted">recommendation</span><Status value={a.rec.recommendation_status} /></>}
+                  {a.rec.recommendation_status && <><span className="text-muted">status</span><Status value={a.rec.recommendation_status} /></>}
                   {a.kind === 'QUOTE_VERSION' && <Status value={a.rec.version_type} />}
                   <span className="text-muted">QC</span><Status value={a.rec.qc_outcome ?? qcOutcomeOf(eid.data!, a.id)} label={a.rec.qc_outcome ?? qcOutcomeOf(eid.data!, a.id) ?? 'not run'} />
                   <span className="text-muted">score</span>{auth ? <><span className="font-mono">{auth.total_score}</span><Status value={auth.selection_tier} label={`tier ${auth.selection_tier}`} /></> : <Status value="UNTIERED" />}
@@ -95,15 +97,15 @@ export function AssetDetail() {
       <Link to={`/ep/${ep}/assets`} className="no-print mb-3 inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink"><ArrowLeft size={14} aria-hidden /> All assets</Link>
       <PageHeader
         eyebrow={<span className="flex items-center gap-2"><span className="font-semibold uppercase tracking-wider text-accent-strong">{a.label}</span><IdChip id={id} link={false} /></span>}
-        title={a.kind === 'QUOTE_VERSION' ? `Quote card · ${r.version_type}` : r.working_title}
+        title={a.kind === 'QUOTE_VERSION' ? `Quote card · ${plain(r.version_type)}` : r.working_title}
         right={<button onClick={() => window.print()} className="no-print inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-[13px] font-medium hover:border-accent"><Printer size={14} aria-hidden /> Print</button>}
       />
       <Card className="mb-6">
         <div className="grid grid-cols-5 gap-4">
           <Field label="Version">v{r.object_version}</Field>
-          <Field label="Recommendation">{r.recommendation_status ? <Status value={r.recommendation_status} /> : <span className="text-muted">field not on this record type</span>}</Field>
+          <Field label="Status">{r.recommendation_status ? <Status value={r.recommendation_status} /> : <span className="text-muted">from your approval</span>}</Field>
           <Field label="QC outcome"><Status value={qcOutcome} label={qcOutcome ?? 'not run'} /></Field>
-          <Field label="Authoritative score">{auth ? <span className="inline-flex items-center gap-2"><span className="font-mono text-[18px] font-semibold">{auth.total_score}</span><Status value={auth.selection_tier} label={`tier ${auth.selection_tier}`} /></span> : <Status value="UNTIERED" label="none for this version" />}</Field>
+          <Field label="Authoritative score">{auth ? <span className="inline-flex items-center gap-2"><span className="font-mono text-[18px] font-semibold">{auth.total_score}</span><Status value={auth.selection_tier} label={`tier ${auth.selection_tier}`} /></span> : <Status value="UNTIERED" label="No score for this version" />}</Field>
           <Field label="Production">{r.production_status ? <Status value={r.production_status} /> : '—'}</Field>
         </div>
       </Card>
@@ -115,7 +117,7 @@ export function AssetDetail() {
 
       <ScoreBreakdown r={r} />
       <ClaimPresentations eid={d} list={r.claim_presentations || []} />
-      <H2>Approvals</H2>
+      <H2 right={<span className="no-print"><ApprovalAction ep={ep} objectId={id} /></span>}>Approvals</H2>
       {(d.approvals as R[]).filter((x) => x.object_id === id).length
         ? <div className="space-y-2">{(d.approvals as R[]).filter((x) => x.object_id === id).map((x) => <ApprovalRow key={x.approval_id} a={x} />)}</div>
         : <Empty title="No approvals recorded for this piece." />}
@@ -140,9 +142,9 @@ function CutList({ eid, r }: { eid: R; r: R }) {
       <div className="flex flex-wrap items-center gap-2">
         <span className="grid h-6 w-6 place-items-center rounded-full bg-accent-soft font-mono text-[12px] font-semibold text-accent-strong">{isRemoved ? '–' : i + 1}</span>
         <IdChip id={c.cut_id} link={false} />
-        <span className="text-[12.5px] font-semibold uppercase tracking-wider">{c.cut_purpose}</span>
-        <span className="text-[12px] text-muted">cut_order {c.cut_order} · v{c.object_version}</span>
-        {isRemoved && <Status value="NOT_EVALUATED" label={`Removed: not in ${id}'s cut_ids`} />}
+        <span className="text-[12.5px] font-semibold uppercase tracking-wider">{plain(c.cut_purpose)}</span>
+        <span className="text-[12px] text-muted">position {c.cut_order} · v{c.object_version}</span>
+        {isRemoved && <Status value="NOT_EVALUATED" label="Removed from this version" />}
         <Status value={c.timestamp_status} />
       </div>
       <div className="mt-2 space-y-2">
@@ -168,7 +170,7 @@ function CutList({ eid, r }: { eid: R; r: R }) {
       <ol className="space-y-3">{listed.map((c, i) => row(c, false, i))}</ol>
       {removed.length > 0 && (
         <>
-          <div className="mt-4 text-[12.5px] text-muted">Cuts that still point at {id} but are no longer in its cut_ids (see DEF-006):</div>
+          <div className="mt-4 text-[12.5px] text-muted">Cuts removed in a later version (kept on record; see DEF-006):</div>
           <ol className="mt-2 space-y-3">{removed.map((c, i) => row(c, true, i))}</ol>
         </>
       )}
@@ -180,7 +182,7 @@ function ReelBody({ eid, r }: { eid: R; r: R }) {
   return (
     <>
       <Card className="mb-2">
-        <div className="text-[11.5px] font-semibold uppercase tracking-wider text-muted">Hook · {r.hook_type}</div>
+        <div className="text-[11.5px] font-semibold uppercase tracking-wider text-muted">Hook · {plain(r.hook_type)}</div>
         <div className="mt-1 font-display text-[22px] font-bold leading-snug"><Verbatim text={r.hook} /></div>
         <div className="mt-4 text-[11.5px] font-semibold uppercase tracking-wider text-muted">On-screen text</div>
         <ul className="mt-1 space-y-1">{(r.on_screen_text as R[]).map((t, i) => <li key={i} className="flex items-center gap-2 text-[14px]"><IdChip id={t.cut_id} link={false} /><Verbatim text={t.text} /> <span className="text-[11px] text-muted">{t.language}</span></li>)}</ul>
@@ -201,7 +203,7 @@ function CompilationBody({ eid, r }: { eid: R; r: R }) {
   return (
     <>
       <Card className="mb-2">
-        <Field label={`Theme · ${r.compilation_type}`}><p className="text-[14.5px]">{r.editorial_theme}</p></Field>
+        <Field label={`Theme · ${plain(r.compilation_type)}`}><p className="text-[14.5px]">{r.editorial_theme}</p></Field>
         {np.spine_question && <div className="mt-3"><Field label="Spine question"><Verbatim text={np.spine_question} /></Field></div>}
         {np.viewer_promise && <div className="mt-3"><Field label="Viewer promise"><Verbatim text={np.viewer_promise} /></Field></div>}
       </Card>
@@ -261,8 +263,8 @@ function QuoteBody({ eid, r }: { eid: R; r: R }) {
         </div>
         <Card>
           <Field label="Version type"><Status value={r.version_type} /></Field>
-          <div className="mt-3"><Field label="Language">{r.language}</Field></div>
-          <div className="mt-3"><Field label="Source match"><Status value={r.source_match_status} /></Field></div>
+          <div className="mt-3"><Field label="Language">{plain(r.language)}</Field></div>
+          <div className="mt-3"><Field label="Wording check"><Status value={r.source_match_status} /></Field></div>
           <div className="mt-3"><Field label="Visual presentation"><span className="text-[13px]"><Verbatim text={r.visual_presentation} /></span></Field></div>
         </Card>
       </div>
@@ -288,7 +290,7 @@ function ScoreBreakdown({ r }: { r: R }) {
       <H2 right={<span className="text-[12.5px] text-muted">{refs.length} scoring reference{refs.length === 1 ? '' : 's'} on record</span>}>Score breakdown</H2>
       <Card>
         <div className="mb-3 flex flex-wrap items-center gap-2 text-[13px]">
-          <span className="font-semibold">{shown.scoring_role}</span><span className="text-muted">{shown.scoring_model_id} model {shown.scoring_model_version} · scored on v{shown.scored_object_version} by {shown.scored_by} · {shown.scored_at}</span>
+          <span className="font-semibold">{plain(shown.scoring_role)} score</span><span className="text-muted">{shown.scoring_model_id} model {shown.scoring_model_version} · scored on v{shown.scored_object_version} by {shown.scored_by} · {shown.scored_at}</span>
           {!auth && <Status value="UNTIERED" label="not the current version" />}
         </div>
         <div className="grid grid-cols-7 gap-2">
@@ -296,7 +298,7 @@ function ScoreBreakdown({ r }: { r: R }) {
             <div key={c.criterion_id} className="rounded-xl border border-line bg-surface-2 p-2.5 text-center" title={c.rationale}>
               <div className="font-mono text-[11px] text-muted">{c.criterion_id}</div>
               <div className="mt-1 font-display text-[22px] font-extrabold">{c.score ?? '—'}<span className="text-[12px] font-medium text-muted">/5</span></div>
-              <div className="text-[10.5px] text-muted">{c.confidence}</div>
+              <div className="text-[10.5px] text-muted">{plain(c.confidence)} confidence</div>
             </div>
           ))}
         </div>
@@ -316,11 +318,11 @@ function ClaimPresentations({ eid, list }: { eid: R; list: R[] }) {
   if (!list.length) return null
   return (
     <>
-      <H2>Claim presentations</H2>
+      <H2>How claims are presented</H2>
       <Card className="p-0">
         <table className="w-full text-[13px]">
           <thead><tr className="border-b border-line text-left text-[11px] uppercase tracking-wider text-muted">
-            <th className="px-4 py-2 font-semibold">Claim</th><th className="px-4 py-2 font-semibold">Verification</th><th className="px-4 py-2 font-semibold">Mode</th><th className="px-4 py-2 font-semibold">Where</th><th className="px-4 py-2 font-semibold">Notes</th>
+            <th className="px-4 py-2 font-semibold">Claim</th><th className="px-4 py-2 font-semibold">Fact-check</th><th className="px-4 py-2 font-semibold">How it's shown</th><th className="px-4 py-2 font-semibold">Where</th><th className="px-4 py-2 font-semibold">Notes</th>
           </tr></thead>
           <tbody>
             {list.map((p, i) => {
@@ -347,18 +349,18 @@ function Gates({ r, ep, id }: { r: R; ep: string; id: string }) {
   const unresolved = (val.data?.unresolved || []).filter((u: R) => u.object === id)
   return (
     <>
-      <H2>Gate results</H2>
+      <H2>Release checks</H2>
       <Card className="p-0">
         <table className="w-full text-[13px]">
           <thead><tr className="border-b border-line text-left text-[11px] uppercase tracking-wider text-muted">
-            <th className="px-4 py-2 font-semibold">Gate</th><th className="px-4 py-2 font-semibold">Result</th><th className="px-4 py-2 font-semibold">Evidence</th>
+            <th className="px-4 py-2 font-semibold">Check</th><th className="px-4 py-2 font-semibold">Result</th><th className="px-4 py-2 font-semibold">Evidence</th>
           </tr></thead>
           <tbody>
             {((r.gate_results || []) as R[]).map((g) => {
               const qcOnly = QC_ONLY_GATES.includes(g.gate_code)
               return (
                 <tr key={g.gate_code} className="border-b border-line align-top last:border-0">
-                  <td className="px-4 py-2 font-mono text-[12px]">{g.gate_code}{qcOnly && <span className="ml-2 rounded-md bg-info-bg px-1.5 py-px font-sans text-[10.5px] font-semibold text-info-fg" title="The validator never computes this gate (gap G-20). QC's decision is in the QC records below.">QC-only · G-20</span>}</td>
+                  <td className="px-4 py-2 text-[13px]"><span title={`Stored as ${g.gate_code}`}>{plain(g.gate_code)}</span>{qcOnly && <span className="ml-2 rounded-md bg-info-bg px-1.5 py-px font-sans text-[10.5px] font-semibold text-info-fg" title="The validator never computes this gate (gap G-20). QC's decision is in the QC records below.">QC-only · G-20</span>}</td>
                   <td className="px-4 py-2"><Status value={g.result} /></td>
                   <td className="px-4 py-2 text-muted">{g.evidence}<div className="text-[11.5px]">evaluated on v{g.evaluated_object_version} · {g.evaluated_at}</div></td>
                 </tr>
@@ -367,7 +369,7 @@ function Gates({ r, ep, id }: { r: R; ep: string; id: string }) {
           </tbody>
         </table>
       </Card>
-      <div className="mt-2 text-[12px] text-muted">Gates marked QC-only · G-20 are never computed by the validator, so they read NOT_EVALUATED here even when QC passed them. QC's own gate decisions are in the QC records below.</div>
+      <div className="mt-2 text-[12px] text-muted">Checks marked QC-only · G-20 are judged by QC, not the validator, so they show “Not checked” here even when QC passed them. QC's own results are in the QC records below.</div>
       {unresolved.map((u: R, i: number) => <div key={i} className="mt-2 rounded-xl bg-info-bg px-3 py-2 text-[13px] text-info-fg">Validator unresolved ({u.rule}): {u.message}</div>)}
     </>
   )
@@ -389,7 +391,7 @@ function QcRecords({ eid, id }: { eid: R; id: string }) {
           return (
             <Card key={st}>
               <div className="mb-3 flex items-center gap-2">
-                <span className="font-display text-[15px] font-bold">{st}</span><Status value={st} tone="info" />
+                <span className="font-display text-[15px] font-bold">{plain(st)}</span>
                 {summary && <><span className="text-[13px] text-muted">outcome</span><Status value={summary.qc_outcome} /></>}
                 <span className="text-[12.5px] text-muted">on v{rs[0].object_version}</span>
               </div>
@@ -398,7 +400,7 @@ function QcRecords({ eid, id }: { eid: R; id: string }) {
                   <li key={q.qc_id} className={clsx('rounded-xl border-l-4 bg-surface-2 p-3',
                     q.severity === 'CRITICAL' || q.severity === 'HIGH' ? 'border-bad-fg' : q.severity === 'MEDIUM' ? 'border-warn-fg' : 'border-line')}>
                     <div className="flex flex-wrap items-center gap-2 text-[13px]">
-                      <IdChip id={q.qc_id} link={false} /><span className="font-semibold">{q.qc_type}</span><Status value={q.qc_status} /><Status value={q.severity} label={`severity ${q.severity}`} />
+                      <IdChip id={q.qc_id} link={false} /><span className="font-semibold" title={`Stored as ${q.qc_type}`}>{plain(q.qc_type)}</span><Status value={q.qc_status} /><Status value={q.severity} label={`${plain(q.severity)} severity`} />
                       {q.qc_outcome && <Status value={q.qc_outcome} />}
                       <span className="text-[12px] text-muted">{q.reviewer} · {q.reviewed_at}</span>
                     </div>
@@ -444,7 +446,7 @@ function VersionHistory({ ep, id }: { ep: string; id: string }) {
               </li>
             ))}
           </ol>
-          {states.length < 2 ? <div className="text-muted">Only one state on record: nothing to compare.</div> : (
+          {states.length < 2 ? <div className="text-muted">Only one saved state, so there is nothing to compare.</div> : (
             <>
               <div className="mb-3 flex items-center gap-2 text-[13px]">
                 Compare
@@ -457,7 +459,7 @@ function VersionHistory({ ep, id }: { ep: string; id: string }) {
                 </select>
                 <span className="text-muted">· {diff.length} field{diff.length === 1 ? '' : 's'} changed</span>
               </div>
-              <div className="text-[12px] text-muted">States are distinct contents across the history snapshots. Under the G-24 convention a status-only change keeps the same object_version, so two states can share a version number.</div>
+              <div className="text-[12px] text-muted">Each box is a distinct saved state. Status-only changes keep the same version number (convention G-24), so two states can share one.</div>
               <div className="mt-3 space-y-3">
                 {diff.map(({ k, before, after }) => (
                   <div key={k}>

@@ -59,6 +59,16 @@ def task_stage(t: dict) -> str:
     return "DEVELOPMENT"
 
 
+OUTCOME = {"PASS": "passed", "PASS_WITH_NOTES": "passed with notes", "REVISION_REQUIRED": "needs revision", "FAIL": "failed"}
+
+
+def _human(code):
+    if not code:
+        return "—"
+    s = str(code).lower().replace("_", " ")
+    return s[:1].upper() + s[1:]
+
+
 def _plural(n, word):
     return f"{n} {word}" + ("" if n == 1 else "s")
 
@@ -83,34 +93,34 @@ def pipeline(ep: str) -> dict:
     media = [a for a in sa if (a.get("asset_type") or "").upper() in ("AUDIO_FILE", "VIDEO_FILE", "AUDIO", "VIDEO")
              or "AUDIO" in (a.get("asset_type") or "") or "VIDEO" in (a.get("asset_type") or "")]
     out.append(_stage("REGISTRATION", "DONE" if sa else "NOT_RUN",
-                      f"{len(sa)} source asset(s) registered" if sa else "No source registered",
+                      f"{_plural(len(sa), 'source file')} registered" if sa else "No source file yet",
                       evidence=[a["asset_id"] for a in sa]))
 
     trvs = eid.get("transcript_versions") or []
     approved = [t for t in trvs if t.get("version_status") == "APPROVED"]
     segs = eid.get("transcript_segments") or []
     if approved:
-        out.append(_stage("TRANSCRIPT", "DONE", f"{approved[-1]['transcript_version_id']} approved · {len(segs)} segments",
+        out.append(_stage("TRANSCRIPT", "DONE", f"Transcript {approved[-1]['transcript_version_id']} accepted · {len(segs)} segments",
                           evidence=[approved[-1]["transcript_version_id"]]))
     elif trvs:
         out.append(_stage("TRANSCRIPT", "BLOCKED", f"{trvs[-1]['transcript_version_id']} is {trvs[-1].get('version_status')}",
-                          reason="Waiting for the editor to accept the working transcript"))
+                          reason="Waiting for you to accept the transcript"))
     else:
         out.append(_stage("TRANSCRIPT", "NOT_RUN", "No transcript version"))
 
     opps = eid.get("content_opportunities") or []
     out.append(_stage("DISCOVERY", "DONE" if opps else ("IN_PROGRESS" if running("DISCOVERY") else "NOT_RUN"),
-                      f"{len(opps)} opportunities · {len(eid.get('factual_claims') or [])} claims · "
-                      f"{len(eid.get('sensitivity_flags') or [])} flags" if opps else "Not run"))
+                      f"{len(opps)} ideas found · {len(eid.get('factual_claims') or [])} claims · "
+                      f"{len(eid.get('sensitivity_flags') or [])} sensitivity flags" if opps else "Not run"))
 
     accepted = [o for o in opps if o.get("recommendation_status") == "ACCEPTED"]
     under = [o for o in opps if o.get("recommendation_status") == "UNDER_REVIEW"]
     if accepted:
-        out.append(_stage("SHORTLIST", "DONE", f"{len(accepted)} selected · {len(under)} left under review",
+        out.append(_stage("SHORTLIST", "DONE", f"{len(accepted)} selected · {len(under)} still waiting for you",
                           evidence=[o["opportunity_id"] for o in accepted]))
     elif opps:
         out.append(_stage("SHORTLIST", "BLOCKED", f"{len(opps)} opportunities waiting",
-                          reason="Waiting for the editor's HUMAN_SHORTLIST selection"))
+                          reason="Waiting for your shortlist decision"))
     else:
         out.append(_stage("SHORTLIST", "NOT_RUN", "Not run"))
 
@@ -127,43 +137,43 @@ def pipeline(ep: str) -> dict:
     if not al:
         out.append(_stage("VERIFICATION", "NOT_RUN", "Not run"))
     elif unchecked_used:
-        out.append(_stage("VERIFICATION", "IN_PROGRESS", f"{len(unchecked_used)} claim(s) used in assets not yet checked",
+        out.append(_stage("VERIFICATION", "IN_PROGRESS", f"{_plural(len(unchecked_used), 'claim')} used in pieces not fact-checked yet",
                           evidence=unchecked_used))
     else:
         checked = sum(1 for c in claims.values() if c.get("verification_status") not in (None, "NOT_CHECKED"))
-        out.append(_stage("VERIFICATION", "DONE", f"All {len(used)} claims used in assets checked · {checked} of {len(claims)} claims checked overall"))
+        out.append(_stage("VERIFICATION", "DONE", f"All {len(used)} claims used in pieces are fact-checked ({checked} of {len(claims)} overall)"))
 
     qcs = eid.get("qc_records") or []
     initial = [q for q in qcs if q.get("evaluation_stage") == "INITIAL"]
     revision = [q for q in qcs if q.get("evaluation_stage") == "REVISION"]
     def outcomes(rs):
-        return sorted({f"{q['object_id']} {q['qc_outcome']}" for q in rs if q.get("qc_outcome")})
+        return sorted({f"{q['object_id']} {OUTCOME.get(q['qc_outcome'], q['qc_outcome'])}" for q in rs if q.get("qc_outcome")})
     out.append(_stage("QC", "DONE" if initial else ("IN_PROGRESS" if running("QC") else "NOT_RUN"),
-                      "INITIAL: " + "; ".join(outcomes(initial)) if initial else "Not run"))
+                      "First QC: " + "; ".join(outcomes(initial)) if initial else "Not run"))
     out.append(_stage("REVISION", "DONE" if revision and not running("REVISION") else ("IN_PROGRESS" if running("REVISION") else "NOT_RUN"),
-                      "REVISION QC: " + "; ".join(outcomes(revision)) if revision else "Not run"))
+                      "Re-check after revision: " + "; ".join(outcomes(revision)) if revision else "Not run"))
 
     aprs = eid.get("approvals") or []
     def has_apr(obj_id, kind):
         return any(a["object_id"] == obj_id and a["approval_type"] == kind and a["approval_status"] == "APPROVED" for a in aprs)
     ed = [asset_id(r) for _, r in al if has_apr(asset_id(r), "EDITORIAL")]
     out.append(_stage("ACCEPTANCE", "DONE" if ed else "NOT_RUN",
-                      f"{len(ed)} piece(s) accepted with an EDITORIAL approval" if ed else "Not run", evidence=ed))
+                      f"{_plural(len(ed), 'piece')} accepted by you" if ed else "Not run", evidence=ed))
 
     prods = eid.get("production_tasks") or []
     if not media:
-        out.append(_stage("PRODUCTION", "BLOCKED", f"{len(prods)} production task record(s), none run" if prods else "Not run",
+        out.append(_stage("PRODUCTION", "BLOCKED", f"{_plural(len(prods), 'production job')} planned, none run" if prods else "Not run",
                           reason="No audio supplied", evidence=[p["production_task_id"] for p in prods]))
     else:
         done = [p for p in prods if p.get("production_status") in ("COMPLETED", "COMPLETE", "DONE")]
         out.append(_stage("PRODUCTION", "DONE" if prods and len(done) == len(prods) else ("IN_PROGRESS" if prods else "NOT_RUN"),
-                          f"{len(done)} of {len(prods)} production tasks complete"))
+                          f"{len(done)} of {len(prods)} production jobs done"))
 
     dst = eid.get("distribution_assets") or []
-    out.append(_stage("DISTRIBUTION", "DONE" if dst else "NOT_RUN", f"{len(dst)} distribution assets" if dst else "Not run"))
+    out.append(_stage("DISTRIBUTION", "DONE" if dst else "NOT_RUN", f"{_plural(len(dst), 'distribution post')}" if dst else "Not run"))
     pub = [a for a in aprs if a["approval_type"] == "PUBLICATION" and a["approval_status"] == "APPROVED"]
     out.append(_stage("PUBLICATION", "DONE" if pub else "NOT_RUN",
-                      f"{len(pub)} PUBLICATION approval(s)" if pub else "No PUBLICATION approval"))
+                      f"{_plural(len(pub), 'publication approval')}" if pub else "No publication approval yet"))
 
     for s in out:
         s["tasks"] = [t["task_id"] for t in by_stage.get(s["key"], [])]
@@ -227,9 +237,9 @@ def inbox(ep: str) -> list[dict]:
     opps = eid.get("content_opportunities") or []
     under = [o["opportunity_id"] for o in opps if o.get("recommendation_status") == "UNDER_REVIEW"]
     if under:
-        add("SHORTLIST", f"{len(under)} opportunities neither selected nor declined",
-            "These opportunities stay UNDER_REVIEW until you select or decline them in a HUMAN_SHORTLIST decision.",
-            "Doc 04 HUMAN_SHORTLIST (editor only)", under,
+        add("SHORTLIST", f"{len(under)} ideas waiting for your shortlist decision",
+            "Select the formats you want made from each idea, or decline it. Until then they stay waiting.",
+            "Doc 04 §2.7: only the editor makes the shortlist decision", under,
             note="Check the decision log: an earlier decision may say why these were left under review.")
 
     for f in eid.get("sensitivity_flags") or []:
@@ -244,7 +254,7 @@ def inbox(ep: str) -> list[dict]:
                 who, rule = "Authorised editor", "Doc 06 §8.2 requires_human_review: true"
                 note = (f"Doc 06 §8.4's routing table does not cover a {sev} flag that requires review; "
                         "shown here for the authorised editor.")
-            add("FLAG_REVIEW", f"Review flag {f['flag_id']} ({cat})", f.get("description", ""), rule,
+            add("FLAG_REVIEW", f"Review sensitivity flag: {_human(cat)}", f.get("description", ""), rule,
                 [f["flag_id"]] + (f.get("source_claim_ids") or []), who=who, severity=sev, note=note)
 
     used_in: dict[str, list[str]] = {}
@@ -258,8 +268,9 @@ def inbox(ep: str) -> list[dict]:
                       and a["approval_status"] == "APPROVED" for a in aprs)
             if not has:
                 uses = used_in.get(c["claim_id"], [])
-                add("FACTUAL_VERIFICATION", f"FACTUAL_VERIFICATION for {c['claim_id']}",
-                    f"Claim is {c.get('verification_status')}, high-impact: {c.get('is_high_impact')}, and requires human review.",
+                add("FACTUAL_VERIFICATION", f"Sign off the fact-check for {c['claim_id']}",
+                    f"The fact-check found this claim {_human(c.get('verification_status')).lower()}"
+                    + (", it is high-impact" if c.get("is_high_impact") else "") + ", and it needs a person to review it.",
                     "Doc 05 / Doc 06 §8.5: a claim that requires human review needs a FACTUAL_VERIFICATION approval before use",
                     [c["claim_id"]], severity="HIGH" if c.get("is_high_impact") else None,
                     note=("Used in: " + ", ".join(uses)) if uses else "Not used in any piece, so nothing is blocked by it yet.")
@@ -267,13 +278,15 @@ def inbox(ep: str) -> list[dict]:
     for u in val["unresolved"]:
         msg = u.get("message", "")
         kinds = re.findall(r"\b(PRODUCTION|PUBLICATION|EDITORIAL|SENSITIVE_CONTENT|FACTUAL_VERIFICATION):", msg)
-        add("APPROVAL", f"{', '.join(kinds) or 'Approval'} approval missing for {u.get('object')}", msg,
-            f"Validator {u.get('rule')}", [u.get("object")])
+        title = " and ".join(_human(k).lower() for k in kinds).capitalize() or "Approval"
+        add("APPROVAL", f"{title} approval{'s' if len(kinds) > 1 else ''} needed for {u.get('object')}", msg,
+            f"Validator check {u.get('rule')}", [u.get("object")])
+        items[-1]["approval_kinds"] = kinds
 
     for e in val["errors"]:
-        add("VALIDATOR_ERROR", f"Validator error: rule {e.get('rule')} on {e.get('object')}", e.get("message", ""),
+        add("VALIDATOR_ERROR", f"Validation error on {e.get('object')} (rule {e.get('rule')})", e.get("message", ""),
             f"validate_eid.py rule {e.get('rule')}", [e.get("object")], severity="ERROR",
-            note=(f"Accepted known error, see {e['accepted_known_error']} in the defect log."
+            note=(f"You accepted this as a known error. See {e['accepted_known_error']} in the defect log."
                   if e.get("accepted_known_error") else None))
     return items
 

@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { X } from 'lucide-react'
 import { useEid, type R } from '../api'
 import { Card, Empty, ErrorBox, Field, H2, IdChip, Loading, PageHeader, Status, Verbatim, speakerName } from '../ui'
+import { plain } from '../labels'
 import { allAssets } from './Assets'
 
 function Linkify({ text }: { text?: string | null }) {
@@ -38,11 +39,11 @@ function ClaimDetail({ eid, c, onClose }: { eid: R; c: R; onClose: () => void })
       <div className="mt-3 text-[16px]"><Verbatim text={c.claim_text} /></div>
       <div className="mt-3 grid grid-cols-2 gap-3 text-[13px]">
         <Field label="Speaker">{speakerName(eid, c.speaker_id) ?? <span className="italic text-warn-fg">No speaker</span>}</Field>
-        <Field label="Type">{c.claim_type} · {c.claim_origin}</Field>
-        <Field label="Evidence strength">{c.evidence_strength}</Field>
-        <Field label="Confidence">{c.verification_confidence}</Field>
-        <Field label="Verified on claim version">{c.verified_claim_version ?? '—'} (record v{c.object_version})</Field>
-        <Field label="Review by">{c.review_by ?? '—'}</Field>
+        <Field label="Type">{plain(c.claim_type)} · said by {plain(c.claim_origin).toLowerCase()}</Field>
+        <Field label="Evidence strength">{plain(c.evidence_strength)}</Field>
+        <Field label="Confidence">{plain(c.verification_confidence)}</Field>
+        <Field label="Checked on version">{c.verified_claim_version ?? '—'} (current v{c.object_version})</Field>
+        <Field label="Review due">{c.review_by ?? '—'}</Field>
       </div>
       <H2>Source segments</H2>
       {segs.map((s) => <div key={s.segment_id} className="mb-2 text-[14px]"><IdChip id={s.segment_id} /> <Verbatim text={s.original_text} /></div>)}
@@ -103,7 +104,7 @@ export default function Claims() {
   const current = id ? claims.find((c) => c.claim_id === id) : null
   return (
     <div>
-      <PageHeader eyebrow={<span><span className="font-mono">{ep}</span> › Claims</span>} title="Claims and fact-checks" sub={`${claims.length} registered claims. Verification statuses are set by the Verification function and never changed here.`} />
+      <PageHeader eyebrow={<span><span className="font-mono">{ep}</span> › Claims</span>} title="Claims and fact-checks" sub={`${claims.length} registered claims. Fact-check results come from the Verification agent; the console never changes them.`} />
       <div className="mb-4 flex flex-wrap items-center gap-4 text-[13px]">
         <label className="flex items-center gap-2">Status
           <select value={status} onChange={(e) => setStatus(e.target.value)} className="rounded-lg border border-line bg-surface px-2 py-1">
@@ -124,7 +125,7 @@ export default function Claims() {
             <tbody>
               {shown.map((c) => (
                 <tr key={c.claim_id} onClick={() => nav(`/ep/${ep}/claims/${c.claim_id}`)} className={clsx('cursor-pointer border-b border-line align-top last:border-0 hover:bg-surface-2', id === c.claim_id && 'bg-accent-soft')}>
-                  <td className="px-3 py-2"><Link to={`/ep/${ep}/claims/${c.claim_id}`} className="font-mono text-[12px] text-accent-strong underline-offset-2 hover:underline">{c.claim_id}</Link><div className="text-[11px] text-muted">{c.claim_type}</div></td>
+                  <td className="px-3 py-2"><Link to={`/ep/${ep}/claims/${c.claim_id}`} className="font-mono text-[12px] text-accent-strong underline-offset-2 hover:underline">{c.claim_id}</Link><div className="text-[11px] text-muted">{plain(c.claim_type)}</div></td>
                   <td className="px-3 py-2"><Verbatim text={c.claim_text} className="line-clamp-2" /><div className="text-[11.5px] text-muted">{speakerName(eid.data!, c.speaker_id) ?? 'No speaker'}</div></td>
                   <td className="px-3 py-2"><Status value={c.verification_status} /></td>
                   {!current && <><td className="space-y-1 px-3 py-2">{c.is_high_impact && <div><Status value="HIGH" label="High-impact" /></div>}{c.requires_human_review && <div><Status value="WARNING" label="Human review" /></div>}</td>

@@ -6,11 +6,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import derive, store
+from . import actions, derive, store
 from .config import ROOT, workspace_root
 
 app = FastAPI(title="Podcast Brain Operator Console", docs_url="/api/docs", openapi_url="/api/openapi.json")
@@ -84,6 +84,24 @@ def defects(ep: str):
 @app.get("/api/episodes/{ep}/tasks")
 def tasks(ep: str):
     return store.tasks(_ep(ep))
+
+
+@app.post("/api/episodes/{ep}/actions/{action}/preview")
+def action_preview(ep: str, action: str, params: dict = Body(...)):
+    """Builds and validates the change in a temp folder. Writes nothing."""
+    try:
+        return actions.preview(_ep(ep), action, params)
+    except actions.ActionError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/episodes/{ep}/actions/confirm")
+def action_confirm(ep: str, body: dict = Body(...)):
+    """The second, explicit click: runs the full write sequence for a preview."""
+    try:
+        return actions.confirm(_ep(ep), body.get("preview_id", ""))
+    except actions.ActionError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.get("/api/workspace/history")

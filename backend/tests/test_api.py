@@ -66,7 +66,7 @@ def test_inbox(client):
     assert any(i["kind"] == "SHORTLIST" and len(i["objects"]) == 15 for i in items)
     missing = [i for i in items if i["kind"] == "APPROVAL"]
     assert len(missing) == 8
-    assert "PRODUCTION, PUBLICATION approval missing for REL_0001" in by_title
+    assert "Production and publication approvals needed for REL_0001" in by_title
     err = next(i for i in items if i["kind"] == "VALIDATOR_ERROR")
     assert "DEF-006" in err["note"]
 

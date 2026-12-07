@@ -92,7 +92,7 @@ function Shell() {
           <button onClick={() => setDark(!dark)} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] font-medium text-muted hover:bg-surface-2 hover:text-ink">
             {dark ? <Sun size={16} aria-hidden /> : <Moon size={16} aria-hidden />} {dark ? 'Light theme' : 'Dark theme'}
           </button>
-          <div className="flex items-center gap-2 px-2.5 text-[12px] text-muted"><CheckCheck size={14} aria-hidden /> Read-only (Milestone 1)</div>
+          <div className="flex items-center gap-2 px-2.5 text-[12px] text-muted"><CheckCheck size={14} aria-hidden /> Changes need preview + confirm</div>
         </div>
       </aside>
       <main className="min-w-0 flex-1 px-10 py-8">

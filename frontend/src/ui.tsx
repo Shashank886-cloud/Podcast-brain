@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { explain } from './glossary'
+import { plain } from './labels'
 import type { R } from './api'
 
 // ---------------------------------------------------------------- status colours
@@ -32,10 +33,11 @@ export function toneOf(v?: string | null): Tone {
 
 /** Status chip: always a text label; colour only reinforces it. */
 export function Status({ value, label, tone, title, className }: { value?: string | null; label?: ReactNode; tone?: Tone; title?: string; className?: string }) {
-  const text = label ?? (value == null ? 'none' : String(value))
+  const text = label ?? (value == null ? 'none' : plain(String(value)))
+  const code = value && /^[A-Z0-9_]+$/.test(value) ? `Stored as ${value}` : undefined
   return (
     <span
-      title={title ?? explain(value ?? undefined)}
+      title={[title ?? explain(value ?? undefined), code].filter(Boolean).join(' · ') || undefined}
       className={clsx('inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11.5px] font-semibold tracking-wide', TONE_CLASS[tone ?? toneOf(value)], className)}
     >
       <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-current opacity-70" />
@@ -208,4 +210,10 @@ export function LinkIds({ text }: { text?: string | null }) {
   if (!text) return null
   const parts = text.split(/((?:DEF|GAP)-[A-Z0-9-]+|\b(?:CLM|REL|CAR|CMP|QTV|OPP|SEG)_\d{4}\b)/g)
   return <>{parts.map((p, i) => (i % 2 ? <IdChip key={i} id={p} /> : <span key={i}>{p}</span>))}</>
+}
+
+/** A stored code shown in plain words; the exact code is in the hover text. */
+export function Plain({ code, className }: { code?: string | null; className?: string }) {
+  if (code == null || code === '') return <span className="text-muted">—</span>
+  return <span title={`Stored as ${code}`} className={className}>{plain(code)}</span>
 }

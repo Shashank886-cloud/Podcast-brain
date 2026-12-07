@@ -14,4 +14,18 @@ test('run the next task with Claude: confirm, then replies stored', async ({ pag
   await expect(card).toContainText('reply_01.md')
   await expect(card).toContainText('calls to Claude')
   await expect(page.getByRole('button', { name: 'Run with Claude' })).toHaveCount(0)
+
+  // merge it: choose the versioning convention, preview, confirm
+  await card.getByRole('button', { name: /Review and merge/ }).click()
+  const dlg = page.getByRole('dialog')
+  await expect(dlg).toContainText('choose a versioning convention for EP_0002')
+  await expect(dlg.getByRole('button', { name: 'Preview the change' })).toBeDisabled()
+  await dlg.getByText('Same as EP_0001 (G-24).').click()
+  await dlg.getByRole('button', { name: 'Preview the change' }).click()
+  await expect(dlg.getByLabel('Proposal check')).toContainText('Rule 28')
+  await dlg.getByRole('button', { name: /Confirm and store EID v0002/ }).click()
+  await expect(dlg).toContainText('Stored EID v0002', { timeout: 30000 })
+  await dlg.getByRole('button', { name: 'Done' }).click()
+  await expect(page.getByText(/Transcript Intelligence/i).first()).toBeVisible()
+  await expect(page.getByText(/Merged into EID v0002/).first()).toBeVisible()
 })

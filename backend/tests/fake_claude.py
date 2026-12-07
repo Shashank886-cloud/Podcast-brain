@@ -45,4 +45,28 @@ if msg.startswith("# Project Instructions"):
 task = re.search(r"TSK_\d{4}", msg)
 if scenario == "no_json":
     out("Here is my handoff, without the JSON block.")
-out("# Handoff\n\nDone.\n\n```json\n" + json.dumps({"task_id": task.group(0) if task else None, "records": []}) + "\n```\n")
+
+
+def im_output():
+    """A plausible Input Manager handoff built from the package, like EP_0001's TSK_0001."""
+    pkg = Path("package")
+    eid = json.loads(next(pkg.glob("*_eid_v*.json")).read_text(encoding="utf-8"))
+    ep = dict(eid["episode"])
+    ast = re.search(r"AST: (AST_\d{4})", msg).group(1)
+    tr = next(p for p in pkg.iterdir() if p.suffix == ".txt" and "starter" not in p.name)
+    stamp = re.search(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+05:30", msg).group(0)
+    prov = {"provenance_type": "USER_SUPPLIED", "created_by": "Input Manager", "created_at": stamp,
+            "source_reference": f"{task.group(0)} task starter", "verification_reference": None, "notes": "Test reply."}
+    ep.update(source_type="TRANSCRIPT", asset_ids=[ast])
+    rec = {"asset_id": ast, "episode_id": ep["episode_id"], "object_version": 1, "asset_type": "TRANSCRIPT_FILE",
+           "asset_role": "TRANSCRIPT_REFERENCE", "file_name": tr.name,
+           "file_location": f"Podcast Brain/Episode Workspaces/{ep['episode_id']}/Original Transcript/{tr.name}",
+           "file_format": "txt", "duration_ms": None, "resolution": None, "frame_rate": None, "audio_channels": None,
+           "language": None, "availability_status": "AVAILABLE", "associated_asset_ids": [], "provenance": prov, "created_at": stamp}
+    return {"task_id": task.group(0), "episode": ep, "source_assets": [rec],
+            "record_actions": [{"object_id": ep["episode_id"], "action": "UPDATE", "based_on_object_version": ep["object_version"]},
+                               {"object_id": ast, "action": "NEW"}]}
+
+
+body = im_output() if "COMPONENT:\nInput Manager" in msg else {"task_id": task.group(0) if task else None}
+out("# Handoff\n\nDone.\n\n```json\n" + json.dumps(body, ensure_ascii=False) + "\n```\n")

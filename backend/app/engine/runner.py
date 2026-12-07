@@ -66,6 +66,17 @@ def claude_status() -> dict:
             "note": "Runs use your Claude plan through Claude Code. An API key in the environment is never passed to it."}
 
 
+STATUS_WORDS = {"starting": "it is getting ready", "running": "it is still running", "paused_limit": "it is paused at the plan limit",
+                "interrupted": "it stopped when the console closed", "failed_turn": "Claude reported a problem",
+                "needs_you": "it needs you to look at the last reply", "no_json": "its last reply has no JSON block",
+                "replied": "ready to merge", "merged": "it is already merged", "failed": "it did not start"}
+
+
+def mark_merged(run_id: str, eid_version: int):
+    _update(run_id, status="merged", merged_into=eid_version, finished_at=now_ist(),
+            message=f"Merged into EID v{eid_version:04d}.")
+
+
 class RunProblem(Exception):
     """A plain-language reason a run cannot start or go on."""
 

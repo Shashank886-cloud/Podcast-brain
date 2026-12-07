@@ -73,13 +73,13 @@ Open an episode and go to **Run**. It shows the next task and anything waiting f
 - **Dry run** builds exactly what Claude would get, on a throwaway copy. It uses no Claude and changes nothing.
 - **Run with Claude** does the task for real, after you confirm. It uses your own Claude plan through Claude Code, so there is no separate bill. Claude can only read the task's files; it cannot change your workspace. Each reply is saved in the task's IN folder.
 - One task runs at a time. If your plan's usage limit is reached, the task pauses and says when the limit resets. Press **Resume** after that; nothing is lost.
-- Merging a task's replies into the dossier is a separate step that you confirm.
+- When the replies are in, **Review and merge** shows each record. Untick any you reject (with a reason), preview the change, and confirm. The console checks the proposal, validates the new dossier version and records everything, as was done for EP_0001.
 
 Claude Code must be installed on this computer and signed in with your Claude account. If it isn't, the Run page says so. Ask Claude to set it up for you.
 
 ## What is not built yet
 
-Merging a task's replies into the dossier from the console, running a whole stage automatically, and production (cutting the video) are still being built in Milestone 4.
+Running a whole stage automatically, accepting a transcript from the console, and production (cutting the video) are still being built in Milestone 4.
 
 ---
 Developer notes: [docs/DEVELOPERS.md](docs/DEVELOPERS.md)

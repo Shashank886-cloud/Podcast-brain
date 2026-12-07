@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, CircleAlert, FlaskConical, Hand, Loader2, PauseCircle, Play, RotateCcw, XCircle } from 'lucide-react'
 import { post, type R } from '../api'
 import { Card, Collapse, Empty, ErrorBox, H2, IdChip, Loading, PageHeader } from '../ui'
+import { ActionDialog } from '../ActionDialog'
 import { fmtBytes } from './Sources'
 
 const fmtTok = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n))
@@ -75,6 +76,7 @@ const STATUS: Record<string, { label: string; tone: 'run' | 'ok' | 'warn' | 'bad
   needs_you: { label: 'Needs you', tone: 'warn' },
   no_json: { label: 'Reply is missing its JSON', tone: 'warn' },
   replied: { label: 'Replies received, ready to merge', tone: 'ok' },
+  merged: { label: 'Merged', tone: 'ok' },
   failed: { label: "Didn't start", tone: 'bad' },
 }
 const TONE = { run: 'bg-accent-soft text-accent-strong', ok: 'bg-ok-bg text-ok-fg', warn: 'bg-warn-bg text-warn-fg', bad: 'bg-bad-bg text-bad-fg' }
@@ -91,7 +93,74 @@ function Usage({ u }: { u: R }) {
   )
 }
 
-function RunCard({ r, onResume, busy }: { r: R; onResume: () => void; busy: boolean }) {
+function MergeAction({ ep, run, onOpen, onClose }: { ep: string; run: R; onOpen: () => void; onClose: () => void }) {
+  const [open, setOpen] = useState(false)
+  const info = useQuery({ queryKey: ['merge-info', run.run_id], enabled: open,
+    queryFn: () => fetch(`/api/episodes/${ep}/engine/runs/${run.run_id}/merge-info`).then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.detail); return d }) })
+  const [reject, setReject] = useState<Record<string, string>>({})
+  const [apply, setApply] = useState<string[] | null>(null)
+  const [conv, setConv] = useState<'G24' | 'OTHER' | ''>('')
+  const d = info.data as R | undefined
+  const applyNow = apply ?? (d ? (d.requests as R[]).filter((x) => x.can_apply).map((x) => x.key) : [])
+  const needsConv = d && !d.convention
+  const valid = !!d && !d.conflicts.length && !Object.keys(d.unknown).length && Object.values(reject).every((v) => v.trim()) && (!needsConv || conv === 'G24')
+  return (
+    <>
+      {run.status === 'replied' && <button onClick={() => { setReject({}); setApply(null); setConv(''); setOpen(true); onOpen() }} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-white">
+        Review and merge…
+      </button>}
+      <ActionDialog ep={ep} action="merge_task" title={`Merge ${run.task_id} into the dossier`} open={open} onClose={() => { setOpen(false); onClose() }} valid={valid}
+        params={{ run_id: run.run_id, reject, apply_requests: applyNow, ...(needsConv && conv === 'G24' ? { convention: 'G24' } : {}) }}>
+        {info.isLoading && <Loading />}
+        {info.error && <ErrorBox error={info.error} what="the task's replies" />}
+        {d && (
+          <div className="space-y-5 text-[13.5px]">
+            <p className="text-muted">{d.component} returned {d.files.length} reply file(s) with {d.records.length} record(s). Untick a record to reject it; a reason is required and is logged. Nothing is written until you confirm the preview.</p>
+            {d.conflicts.length > 0 && <div role="alert" className="rounded-xl bg-bad-bg p-3 text-bad-fg"><div className="font-semibold">Two replies disagree, so this can't be merged yet.</div><ul className="mt-1 list-disc pl-5">{d.conflicts.map((c: string) => <li key={c}>{c}</li>)}</ul></div>}
+            {Object.keys(d.unknown).length > 0 && <div role="alert" className="rounded-xl bg-warn-bg p-3 text-warn-fg">The replies hold parts the console can't merge yet: {Object.entries(d.unknown).map(([k, n]) => `${k} (${n})`).join(', ')}.</div>}
+            {needsConv && (
+              <fieldset className="rounded-xl border border-accent p-4" aria-label="Versioning convention">
+                <legend className="px-1 font-semibold">First, choose a versioning convention for {ep}</legend>
+                <p className="mb-2 text-[13px] text-muted">This is asked once per episode, before its first status change, and your answer goes into its decision log.</p>
+                <label className="flex gap-2"><input type="radio" checked={conv === 'G24'} onChange={() => setConv('G24')} />
+                  <span><b>Same as EP_0001 (G-24).</b> Only content changes raise a record's version number. Status changes, links and derived fields don't. This kept QC scoring valid in EP_0001.</span></label>
+                <label className="mt-2 flex gap-2"><input type="radio" checked={conv === 'OTHER'} onChange={() => setConv('OTHER')} />
+                  <span><b>Something else.</b> Tell Claude which convention you want. Merging waits until then.</span></label>
+              </fieldset>
+            )}
+            <section>
+              <h3 className="mb-2 font-semibold">Records</h3>
+              <div className="max-h-[38vh] space-y-1 overflow-y-auto">{(d.records as R[]).map((x) => {
+                const rej = x.object_id in reject
+                return (
+                  <div key={x.object_id} className="rounded-lg border border-line px-3 py-2">
+                    <label className="flex items-center gap-2"><input type="checkbox" checked={!rej} onChange={() => setReject((r) => { const n = { ...r }; if (rej) delete n[x.object_id]; else n[x.object_id] = ''; return n })} />
+                      <IdChip id={x.object_id} link={false} /><span className="text-[12.5px] text-muted">{String(x.object_type).toLowerCase().replace(/_/g, ' ')}{x.action ? ` · ${x.action === 'NEW' ? 'new' : 'update'}` : ''} · from {x.from}</span></label>
+                    {rej && <input aria-label={`Reason for rejecting ${x.object_id}`} value={reject[x.object_id]} onChange={(e) => setReject((r) => ({ ...r, [x.object_id]: e.target.value }))}
+                      placeholder="Why this record is rejected (required)" className="mt-2 w-full rounded-md border border-line bg-surface px-2 py-1.5 text-[13px]" />}
+                  </div>
+                )
+              })}</div>
+            </section>
+            {d.requests.length > 0 && (
+              <section>
+                <h3 className="mb-2 font-semibold">Requests in the replies</h3>
+                {(d.requests as R[]).map((q) => (
+                  <label key={q.key} className="flex gap-2 py-1">
+                    <input type="checkbox" disabled={!q.can_apply} checked={applyNow.includes(q.key)} onChange={() => setApply(applyNow.includes(q.key) ? applyNow.filter((k) => k !== q.key) : [...applyNow, q.key])} />
+                    <span>{q.label} <span className="text-muted">({q.items} item{q.items === 1 ? '' : 's'})</span></span>
+                  </label>
+                ))}
+              </section>
+            )}
+          </div>
+        )}
+      </ActionDialog>
+    </>
+  )
+}
+
+function RunCard({ r, onResume, busy, onMerging }: { r: R; onResume: () => void; busy: boolean; onMerging: (id: string | null) => void }) {
   const st = STATUS[r.status] ?? { label: r.status, tone: 'warn' as const }
   const canResume = ['paused_limit', 'interrupted', 'failed_turn'].includes(r.status)
   return (
@@ -116,6 +185,7 @@ function RunCard({ r, onResume, busy }: { r: R; onResume: () => void; busy: bool
             <span>Reply {x.n} stored as <span className="font-mono">reply_{String(x.n).padStart(2, '0')}.md</span> · {x.json_found ? 'JSON found' : 'no JSON block'}{x.stale ? ' · based on an older EID' : ''} · {fmtTime(x.at)}</span></li>
         ))}</ul>
       )}
+      {(r.status === 'replied' || r.status === 'merged') && <MergeAction ep={r.episode_id} run={r} onOpen={() => onMerging(r.run_id)} onClose={() => onMerging(null)} />}
       {canResume && (
         <button onClick={onResume} disabled={busy} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-white disabled:opacity-40">
           <RotateCcw size={16} aria-hidden /> Resume
@@ -151,7 +221,8 @@ export default function Run() {
     try { await post<R>(url, body) ; setConfirming(false); setDry(null) } catch (x) { setErr((x as Error).message) } finally { setBusy(false); refresh() }
   }
   const all = (runs.data as R[] | undefined) ?? []
-  const open = all.find((r) => OPEN.includes(r.status))
+  const [merging, setMerging] = useState<string | null>(null)
+  const open = all.find((r) => r.run_id === merging) ?? all.find((r) => OPEN.includes(r.status))
   const earlier = all.filter((r) => r !== open)
   const claude = cl.data as R | undefined
   const p = pl.data as R | undefined
@@ -164,7 +235,7 @@ export default function Run() {
       {p && (
         <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] gap-6">
           <div>
-            {open && (<><H2>Current task</H2><RunCard r={open} busy={busy} onResume={() => act(`/api/runs/${open.run_id}/resume`)} /></>)}
+            {open && (<><H2>Current task</H2><RunCard r={open} busy={busy} onMerging={setMerging} onResume={() => act(`/api/runs/${open.run_id}/resume`)} /></>)}
             {!open && <H2>Next step</H2>}
             {open ? null : p.next ? (
               <Card>

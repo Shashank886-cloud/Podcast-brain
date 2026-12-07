@@ -1,0 +1,415 @@
+"""Merge a finished task's replies into the dossier (Operator Runbook §5.6–5.12), as an editor action.
+
+It plugs into the Milestone 2 write sequence (actions.preview / actions.confirm), so a merge goes
+candidate → validate_eid.py --previous → reserve ACT → check-ids → snapshot → checkpoint like every other change.
+
+What this module adds:
+  * combine the task's replies (parts, steps, batches) into one proposal, flagging any record that two replies disagree on;
+  * the proposal check: validate_eid.py CURRENT --proposal … --source-agent … (rules 22, 28 and 44);
+  * the mechanical merge with workspace.py merge, keeping only the records the editor accepts
+    (a rejected record gets an UPDATE_REJECTED activity entry with the editor's reason);
+  * link requests (Doc 11 §21.12, Doc 12 §22A) applied only when the editor ticks them;
+  * the Orchestration status write after registration (processing_status INGESTED, Doc 04 §2.6);
+  * afterwards: the task's reservations closed with the last ID used, the proposal report and SYNC.md in the task folder.
+
+It never edits an agent's findings, never changes verification statuses or QC outcomes, and leaves an episode
+change request for the transcript acceptance decision, as in EP_0001.
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+from .. import actions, store
+from ..config import library, workspace_root
+from . import runner
+
+PREFIX_TYPE = {"EP": "EPISODE", "AST": "SOURCE_ASSET", "TRV": "TRANSCRIPT_VERSION", "SPK": "SPEAKER", "MAP": "CONVERSATION_MAP",
+               "SEG": "TRANSCRIPT_SEGMENT", "MSC": "MAP_SECTION", "TOP": "TOPIC", "STO": "STORY", "INS": "INSIGHT",
+               "CLM": "FACTUAL_CLAIM", "SFL": "SENSITIVITY_FLAG", "QTE": "QUOTE", "OPP": "CONTENT_OPPORTUNITY",
+               "QTV": "QUOTE_VERSION", "REL": "REEL", "CAR": "CAROUSEL", "CMP": "COMPILATION", "CUT": "CUT", "SLD": "SLIDE",
+               "PRD": "PRODUCTION_TASK", "QCR": "QC_RECORD", "QCE": "QC_RECORD"}
+# bookkeeping keys a worker adds to its JSON; they are not records
+BOOKKEEPING = {"task_id", "ids_used", "part", "step", "batch", "record_actions", "component", "eid_version_read",
+               "episode_id", "reserved_ids_used", "reserved_ids_unused", "qc_evaluation_id", "handoff"}
+REQUESTS = {"transcript_link_request": "Link the new records to transcript segments and map sections (Doc 11 §21.12)",
+            "opportunity_link_request": "Link the developed piece to its idea (developed_asset_id, Doc 12 §22A)",
+            "episode_change_request": "Change episode fields (left for the transcript acceptance decision, as in EP_0001)"}
+APPLIED_REQUESTS = ("transcript_link_request", "opportunity_link_request")
+BATCH_OVER = 5  # more records of one kind than this are logged as one batch entry (EP_0001 convention)
+
+
+def _toolkit():
+    """The toolkit's own collection list (read-only import; the toolkit is never changed)."""
+    tk = workspace_root() / "toolkit"
+    if str(tk) not in sys.path:
+        sys.path.insert(0, str(tk))
+    spec = importlib.util.spec_from_file_location("pb_toolkit_workspace", tk / "workspace.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.dont_write_bytecode, old = True, sys.dont_write_bytecode
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        sys.dont_write_bytecode = old
+    return mod
+
+
+def _id_of(rec: dict, coll: str | None = None) -> str | None:
+    if coll == "episode":
+        return rec.get("episode_id")
+    for k, v in rec.items():
+        if k.endswith("_id") and k != "episode_id" and isinstance(v, str):
+            return v
+    return None
+
+
+def task_dir(r: dict) -> Path:
+    return Path(r["out_dir"]).parent
+
+
+def reply_outputs(r: dict) -> list[Path]:
+    return sorted((task_dir(r) / "IN").glob("reply_*_output.json"))
+
+
+def combine(r: dict) -> dict:
+    """One proposal from every reply of the task, in reply order. Nothing is edited: records are copied as returned."""
+    keys = set(_toolkit().PROPOSAL_KEYS)
+    out: dict = {"task_id": r["task_id"]}
+    seen: dict[str, tuple[str, dict]] = {}
+    conflicts, unknown = [], {}
+    actions_: dict[str, dict] = {}
+    files = reply_outputs(r)
+    for f in files:
+        d = json.loads(f.read_text(encoding="utf-8"))
+        if not isinstance(d, dict):
+            continue
+        for ra in d.get("record_actions") or []:
+            if isinstance(ra, dict) and ra.get("object_id"):
+                actions_[ra["object_id"]] = ra
+        for k, v in d.items():
+            if k in BOOKKEEPING:
+                continue
+            if k in REQUESTS:
+                if isinstance(v, dict):
+                    cur = out.get(k)
+                    if cur is None:
+                        out[k] = json.loads(json.dumps(v))
+                    else:  # requests from several replies: join their lists
+                        for kk, vv in v.items():
+                            if isinstance(vv, list):
+                                cur.setdefault(kk, []).extend(vv)
+                            elif cur.get(kk) != vv:
+                                conflicts.append(f"{k}.{kk}: {f.name} differs from an earlier reply")
+                continue
+            if k not in keys:
+                if v not in (None, [], {}):
+                    unknown[k] = unknown.get(k, 0) + (len(v) if isinstance(v, list) else 1)
+                continue
+            items = v if isinstance(v, list) else [v] if isinstance(v, dict) else []
+            for rec in items:
+                oid = _id_of(rec, k)
+                if oid is None:
+                    conflicts.append(f"{k}: a record in {f.name} has no ID")
+                    continue
+                if oid in seen and seen[oid][1] != rec:
+                    conflicts.append(f"{oid}: {f.name} differs from {seen[oid][0]}")
+                    continue
+                if oid not in seen:
+                    seen[oid] = (f.name, rec)
+                    if isinstance(v, list):
+                        out.setdefault(k, []).append(rec)
+                    else:
+                        out[k] = rec
+    if actions_:
+        out["record_actions"] = list(actions_.values())
+    return {"proposal": out, "conflicts": conflicts, "unknown": unknown, "files": [f.name for f in files],
+            "records": [{"object_id": oid, "object_type": PREFIX_TYPE.get(oid.split("_")[0], oid.split("_")[0]), "from": src,
+                         "action": (actions_.get(oid) or {}).get("action")} for oid, (src, _) in seen.items()]}
+
+
+def _merge_run(ep: str, r: dict, p: dict) -> dict:
+    """The editor's run must exist, belong to this episode, and have all its replies in."""
+    if not r or r["episode_id"] != ep:
+        raise actions.ActionError("There is no such task run for this episode.")
+    if r["status"] != "replied":
+        raise actions.ActionError(f"{r.get('task_id') or 'This task'} is not ready to merge: {runner.STATUS_WORDS.get(r['status'], r['status'])}.")
+    return r
+
+
+def proposal_check(ep: str, prop_path: Path, component: str, out_dir: Path) -> dict:
+    res = actions._run([actions._tk("validate_eid.py"), str(store.current_eid_path(ep)), "--config", str(store.config_path(ep)),
+                        "--proposal", str(prop_path), "--source-agent", component,
+                        "--json", str(out_dir / "proposal.json"), "--report", str(out_dir / "proposal.md")])
+    if not (out_dir / "proposal.json").exists():
+        raise actions.ActionError("The proposal check did not produce a report:\n" + res["output"])
+    rep = json.loads((out_dir / "proposal.json").read_text(encoding="utf-8"))
+    rules = {}
+    for n in ("22", "28", "44"):
+        st = rep["rule_status"].get(n) or rep["rule_status"].get(int(n)) or {}
+        found = [e for k in ("base_errors", "prototype_errors", "errors") for e in rep.get(k, []) if str(e.get("rule")) == n]
+        rules[n] = {"status": st.get("status", "NOT_RUN"), "findings": found}
+    return {"rules": rules, "ok": all(v["status"] in ("PASS", "NOT_APPLICABLE") and not v["findings"] for v in rules.values()),
+            "markdown": (out_dir / "proposal.md").read_text(encoding="utf-8"), "command": res["command"]}
+
+
+def _find_link_target(eid: dict, coll: str, idf: str, oid: str) -> dict:
+    for x in eid.get(coll) or []:
+        if x.get(idf) == oid:
+            return x
+    raise actions.ActionError(f"The link request names {oid}, which is not in the dossier.")
+
+
+def _apply_transcript_links(b, req: dict, task_id: str) -> list[str]:
+    done = []
+    for l in req.get("segment_links") or []:
+        s = _find_link_target(b.eid, "transcript_segments", "segment_id", l.get("segment_id"))
+        if l.get("based_on_object_version") not in (None, s.get("object_version")):
+            raise actions.ActionError(f"Link request for {s['segment_id']} is based on v{l.get('based_on_object_version')}, "
+                                      f"but the segment is v{s.get('object_version')} (rule 28). Return the work.")
+        for field, key in (("sensitivity_flag_ids", "add_sensitivity_flag_ids"), ("factual_claim_ids", "add_factual_claim_ids")):
+            add = [x for x in l.get(key) or [] if x not in (s.get(field) or [])]
+            if add:
+                b.set_field(s, s["segment_id"], "TRANSCRIPT_SEGMENT", field, (s.get(field) or []) + add)
+        done.append(s["segment_id"])
+    m = b.eid.get("conversation_map") or {}
+    for l in req.get("map_section_links") or []:
+        sec = next((x for x in m.get("sections") or [] if x.get("map_section_id") == l.get("map_section_id")), None)
+        if sec is None:
+            raise actions.ActionError(f"The link request names {l.get('map_section_id')}, which is not in the conversation map.")
+        if l.get("based_on_object_version") not in (None, sec.get("object_version")):
+            raise actions.ActionError(f"Link request for {sec['map_section_id']} is based on v{l.get('based_on_object_version')}, "
+                                      f"but the section is v{sec.get('object_version')} (rule 28). Return the work.")
+        add = [x for x in l.get("add_topic_ids") or [] if x not in (sec.get("topic_ids") or [])]
+        if add:
+            b.set_field(sec, sec["map_section_id"], "MAP_SECTION", "topic_ids", (sec.get("topic_ids") or []) + add)
+        done.append(sec["map_section_id"])
+    return done
+
+
+def _apply_opportunity_link(b, req: dict) -> list[str]:
+    o = _find_link_target(b.eid, "content_opportunities", "opportunity_id", req.get("opportunity_id"))
+    if req.get("based_on_object_version") not in (None, o.get("object_version")):
+        raise actions.ActionError(f"Link request for {o['opportunity_id']} is based on v{req.get('based_on_object_version')}, "
+                                  f"but the idea is v{o.get('object_version')} (rule 28). Return the work.")
+    fr = next((x for x in o.get("format_recommendations") or [] if x.get("format") == req.get("format")), None)
+    if fr is None:
+        raise actions.ActionError(f"{o['opportunity_id']} has no {req.get('format')} recommendation to link.")
+    if fr.get("developed_asset_id") not in (None, req.get("set_developed_asset_id")):
+        raise actions.ActionError(f"{o['opportunity_id']} {req.get('format')} is already linked to {fr['developed_asset_id']}.")
+    before = fr.get("developed_asset_id")
+    fr["developed_asset_id"] = req.get("set_developed_asset_id")
+    b.changes.append({"object_id": o["opportunity_id"], "object_type": "CONTENT_OPPORTUNITY",
+                      "field": f"format_recommendations[{req.get('format')}].developed_asset_id", "before": before,
+                      "after": fr["developed_asset_id"], "object_version": o.get("object_version")})
+    return [o["opportunity_id"]]
+
+
+def _stamp(b, task_id: str, actor: str):
+    """Activity entries written for a merge carry the task ID and say who acted, like EP_0001's."""
+    e = b.eid["activity_log"][-1]
+    e["task_id"] = task_id
+    e["actor"] = actor
+
+
+def build_merge(b, p: dict) -> str:
+    r = _merge_run(b.ep, runner.get(p.get("run_id") or ""), p)
+    task_id, comp = r["task_id"], r["component"]
+    c = combine(r)
+    if c["conflicts"]:
+        raise actions.ActionError("Two replies disagree, so nothing can be merged until this is sorted out:\n- " + "\n- ".join(c["conflicts"][:20]))
+    if c["unknown"]:
+        raise actions.ActionError("The replies hold parts the console can't merge yet: " +
+                                  ", ".join(f"{k} ({n})" for k, n in c["unknown"].items()) + ". Nothing was written. Ask Claude to add them.")
+    ids = [x["object_id"] for x in c["records"]]
+    rejected = {k: (v or "").strip() for k, v in (p.get("reject") or {}).items()}
+    if set(rejected) - set(ids):
+        raise actions.ActionError("You rejected records that are not in this task's replies: " + ", ".join(sorted(set(rejected) - set(ids))))
+    missing = [k for k, v in rejected.items() if not v]
+    if missing:
+        raise actions.ActionError("Write a reason for each record you reject: " + ", ".join(missing))
+    accept = [i for i in ids if i not in rejected]
+    old = json.loads(json.dumps(b.eid))
+    with tempfile.TemporaryDirectory(prefix="pb_merge_") as tmp:
+        tmp = Path(tmp)
+        prop = tmp / f"{task_id}_proposal.json"
+        prop.write_text(json.dumps(c["proposal"], ensure_ascii=False, indent=1), encoding="utf-8")
+        chk = proposal_check(b.ep, prop, comp, tmp)
+        b.extra = {"proposal_check": chk, "combined": c, "run_id": r["run_id"], "task_id": task_id}
+        if not chk["ok"]:
+            raise actions.ActionError("The proposal check found problems (rules 22, 28 or 44), so it can't be merged. "
+                                      "Return the work as a revision:\n" + "\n".join(
+                                          f"- rule {n}: {v['status']}" + "".join(f"; {e.get('object')}: {e.get('message')}" for e in v["findings"][:5])
+                                          for n, v in chk["rules"].items()))
+        cur = tmp / "current.json"
+        cur.write_text(json.dumps(b.eid, ensure_ascii=False), encoding="utf-8")
+        cand = tmp / "merged.json"
+        if accept:
+            mr = actions._run([actions._tk("workspace.py"), "merge", str(cur), str(prop), "--accept", ",".join(accept), "--out", str(cand)])
+            if mr["exit_code"] != 0 or "Not merged" in mr["output"]:
+                raise actions.ActionError("workspace.py merge refused part of the proposal, so nothing was merged:\n" + mr["output"][-1500:])
+            merged = json.loads(cand.read_text(encoding="utf-8"))
+        else:
+            merged = json.loads(json.dumps(b.eid))
+    merged["eid_version"] = old["eid_version"]  # actions._build sets the new number once
+    b.eid = merged
+    b.extra["merge_output"] = re.sub(r"\S*pb_merge_[^/\s]*/merged\.json", "the candidate", mr["output"]) if accept else "No records accepted."
+    actor = f"Operator Console (Orchestration Layer), confirmed by {actions.EDITOR}"
+
+    # object_version: the component proposes an UPDATE on the version it read; the operator increments at synchronisation (Doc 08 §10.3)
+    by_kind: dict[str, list] = {}
+    for oid in accept:
+        pre = oid.split("_")[0]
+        new_rec = _locate(b.eid, oid)
+        old_rec = _locate(old, oid)
+        kind = "UPDATE" if old_rec else "NEW"
+        if kind == "UPDATE" and new_rec is not None and new_rec.get("object_version") == old_rec.get("object_version"):
+            new_rec["object_version"] = (old_rec.get("object_version") or 0) + 1
+        b.changes.append({"object_id": oid, "object_type": PREFIX_TYPE.get(pre, pre),
+                          "field": "(new record)" if kind == "NEW" else "(updated record)", "before": None,
+                          "after": f"{kind} v{new_rec.get('object_version') if new_rec else '?'}",
+                          "object_version": new_rec.get("object_version") if new_rec else None})
+        by_kind.setdefault((kind, pre), []).append((oid, new_rec.get("object_version") if new_rec else None))
+
+    b.activity("HANDOFF_RECORDED", (b.eid.get("episode") or {}).get("episode_id"), "EPISODE", None, None,
+               f"{len(c['files'])} reply file(s): {', '.join(c['files'])}", f"{task_id} {comp} handoff received", "authorised editor")
+    _stamp(b, task_id, actor)
+    for (kind, pre), recs in by_kind.items():
+        act = "OBJECT_CREATED" if kind == "NEW" else "OBJECT_UPDATED"
+        if len(recs) > BATCH_OVER:
+            b.activity(act, recs[0][0], PREFIX_TYPE.get(pre, pre), recs[0][1], None, None,
+                       f"Accepted from {task_id}: {len(recs)} {PREFIX_TYPE.get(pre, pre).lower().replace('_', ' ')} records "
+                       f"{recs[0][0]}–{recs[-1][0]} in one batch", "authorised editor")
+            _stamp(b, task_id, actor)
+        else:
+            for oid, ver in recs:
+                b.activity(act, oid, PREFIX_TYPE.get(pre, pre), ver, None, None, f"Accepted from {task_id}", "authorised editor")
+                _stamp(b, task_id, actor)
+    for oid, why in rejected.items():
+        b.activity("UPDATE_REJECTED", oid, PREFIX_TYPE.get(oid.split("_")[0], ""), None, None, None, why, "authorised editor")
+        _stamp(b, task_id, actor)
+
+    # link requests, only those the editor ticked
+    applied, left = [], []
+    for k, label in REQUESTS.items():
+        req = c["proposal"].get(k)
+        if not req:
+            continue
+        if k in APPLIED_REQUESTS and k in (p.get("apply_requests") or []):
+            touched = _apply_transcript_links(b, req, task_id) if k == "transcript_link_request" else _apply_opportunity_link(b, req)
+            b.activity("OBJECT_UPDATED", touched[0] if touched else "", PREFIX_TYPE.get((touched or ["_"])[0].split("_")[0], ""), None, None,
+                       f"{k} applied to {len(touched)} record(s) (no version increment for link fields, G-24 convention)",
+                       f"{task_id}: {label}", "authorised editor")
+            _stamp(b, task_id, f"{actions.EDITOR} as human editor via Operator Console")
+            applied.append(k)
+        else:
+            left.append(k)
+    b.extra.update(applied=applied, left=left)
+
+    # Orchestration status write after registration (Doc 04 §2.6)
+    ep_rec = b.eid.get("episode") or {}
+    if comp == "Input Manager" and ep_rec.get("processing_status") is None and "EP_" in " ".join(accept):
+        ep_rec["processing_status"] = "INGESTED"
+        b.changes.append({"object_id": ep_rec["episode_id"], "object_type": "EPISODE", "field": "processing_status",
+                          "before": None, "after": "INGESTED", "object_version": ep_rec.get("object_version")})
+        b.activity("STATUS_CHANGED_BY_RULE", ep_rec["episode_id"], "EPISODE", ep_rec.get("object_version"), "processing_status: null",
+                   "processing_status: INGESTED", "Source material registered (Doc 04 §2.6: processing_status set by the Orchestration Layer)",
+                   "Orchestration Layer")
+        _stamp(b, task_id, actor)
+
+    summary = (f"Merge {task_id} {comp}: {len(accept)} record(s) accepted" + (f", {len(rejected)} rejected" if rejected else "") +
+               (f"; applied {', '.join(applied)}" if applied else "") + (f"; left for later: {', '.join(left)}" if left else ""))
+    b.decision(summary, ", ".join(accept[:12]) + (" …" if len(accept) > 12 else ""),
+               (p.get("reason") or "").strip() or f"Proposal check rules 22/28/44 PASS; editor reviewed the handoff",
+               f"{task_id}; {', '.join(c['files'])}")
+    return summary
+
+
+def _locate(eid: dict, oid: str) -> dict | None:
+    if (eid.get("episode") or {}).get("episode_id") == oid:
+        return eid["episode"]
+    m = eid.get("conversation_map") or {}
+    if m.get("conversation_map_id") == oid:
+        return m
+    for k, v in eid.items():
+        if isinstance(v, list):
+            for x in v:
+                if isinstance(x, dict) and _id_of(x) == oid:
+                    return x
+    return None
+
+
+def after_confirm(ep: str, params: dict, b, ver: int) -> list[dict]:
+    """Inside the write lock, before the checkpoint: close the task's reservations and write its folder records."""
+    r = runner.get(params["run_id"])
+    steps = []
+    lib = library()
+    eid = store.load_eid(ep)
+    present = set()
+    _collect_ids(eid, present)
+    last_used = {}
+    for pre, rng in (r.get("reservations") or {}).items():
+        a, z = rng.split("–")
+        lo, hi = int(a.split("_")[1]), int(z.split("_")[1])
+        used = sorted(int(i.split("_")[1]) for i in present if i.startswith(pre + "_") and lo <= int(i.split("_")[1]) <= hi)
+        last = r["task_id"] if pre == "TSK" else (f"{pre}_{used[-1]:04d}" if used else "none")
+        last_used[pre] = last
+        res = actions._run([actions._tk("workspace.py"), "close", str(lib), "--task", r["task_id"], "--prefix", pre, "--last", last])
+        steps.append({"step": f"close {r['task_id']} {pre}", "ok": res["exit_code"] == 0, **res})
+    td = task_dir(r)
+    ex = getattr(b, "extra", {})
+    c = ex.get("combined") or combine(r)
+    if len(c["files"]) > 1:
+        (td / "IN" / "combined_proposal.json").write_text(json.dumps(c["proposal"], ensure_ascii=False, indent=1), encoding="utf-8")
+    chk = ex.get("proposal_check")
+    if chk:
+        (td / f"{r['task_id']}_proposal_report.md").write_text(chk["markdown"], encoding="utf-8")
+    rep = store.run_validator(ep)["report"]
+    counts = actions._counts(rep)
+    rej = params.get("reject") or {}
+    sync = [f"# SYNC — {r['task_id']} · {r['component']} · {ep}",
+            f"- Transfer: {r['task_id']}-OUT · run in the Operator Console as a worker session (Kit F) · model {r.get('model') or 'plan default'}",
+            f"- Replies received: {len(c['files'])} ({', '.join(c['files'])})" + ("; any stale: yes" if any(x.get('stale') for x in r.get('replies', [])) else ", none stale"),
+            "- Proposal check: rules 22 / 28 / 44 → " + (" / ".join(chk["rules"][n]["status"] for n in ("22", "28", "44")) if chk else "not run"),
+            f"- Decision (editor in the Operator Console, {actions.EDITOR}): " + ("ACCEPTED IN FULL" if not rej else "ACCEPTED IN PART"),
+            f"- Accepted records: {len(c['records']) - len(rej)}",
+            "- Rejected: " + ("; ".join(f"{k} ({v})" for k, v in rej.items()) if rej else "none"),
+            "- Requests applied: " + (", ".join(ex.get("applied") or []) or "none") + " · left for later: " + (", ".join(ex.get("left") or []) or "none"),
+            f"- Validation of the new EID: base {counts['base_errors']} · prototype {counts['prototype_errors']} · cross-record {counts['errors']} · "
+            f"warnings {counts['warnings']} · unresolved {counts['unresolved']}",
+            "- Reservations closed: " + ", ".join(f"{k} last {v}" for k, v in last_used.items()),
+            f"- Usage: {r['usage']['calls']} call(s) to Claude; {r['usage']['input_tokens'] + r['usage']['cache_creation_input_tokens'] + r['usage']['cache_read_input_tokens']} tokens read, {r['usage']['output_tokens']} written",
+            f"- Result: EID v{ver:04d}"]
+    (td / "SYNC.md").write_text("\n".join(sync) + "\n", encoding="utf-8")
+    steps.append({"step": "task folder: SYNC.md, proposal report", "ok": True, "output": f"{td.name}/SYNC.md"})
+    runner.mark_merged(r["run_id"], ver)
+    return steps
+
+
+def _collect_ids(x, out: set):
+    if isinstance(x, dict):
+        for v in x.values():
+            _collect_ids(v, out)
+    elif isinstance(x, list):
+        for v in x:
+            _collect_ids(v, out)
+    elif isinstance(x, str) and re.fullmatch(r"[A-Z]{2,4}_\d{4}", x):
+        out.add(x)
+
+
+def info(ep: str, run_id: str) -> dict:
+    """What the editor needs before choosing: records, requests, and whether a versioning convention must be chosen first."""
+    r = _merge_run(ep, runner.get(run_id), {})
+    c = combine(r)
+    reqs = []
+    for k, label in REQUESTS.items():
+        v = c["proposal"].get(k)
+        if v:
+            n = sum(len(x) for x in v.values() if isinstance(x, list)) or 1
+            reqs.append({"key": k, "label": label, "items": n, "can_apply": k in APPLIED_REQUESTS})
+    return {"run_id": run_id, "task_id": r["task_id"], "component": r["component"], "files": c["files"],
+            "records": c["records"], "conflicts": c["conflicts"], "unknown": c["unknown"], "requests": reqs,
+            "convention": actions.convention_of(ep)}

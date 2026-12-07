@@ -12,7 +12,9 @@ from fastapi.staticfiles import StaticFiles
 
 from . import actions, derive, drive, search, store
 from . import episodes as new_episode
-from .engine import dryrun as engine_dryrun, plan as engine_plan, runner as engine_runner
+from .engine import dryrun as engine_dryrun, merge as engine_merge, plan as engine_plan, runner as engine_runner
+
+actions.register("merge_task", engine_merge.build_merge, engine_merge.after_confirm)
 from .config import ROOT, workspace_root
 
 app = FastAPI(title="Podcast Brain Operator Console", docs_url="/api/docs", openapi_url="/api/openapi.json")
@@ -184,6 +186,15 @@ def engine_run_get(run_id: str):
     if not r:
         raise HTTPException(404, "No such run.")
     return r
+
+
+@app.get("/api/episodes/{ep}/engine/runs/{run_id}/merge-info")
+def engine_merge_info(ep: str, run_id: str):
+    """Records, requests and the versioning question for a finished task, before the merge preview."""
+    try:
+        return engine_merge.info(_ep(ep), run_id)
+    except actions.ActionError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.post("/api/runs/{run_id}/resume")

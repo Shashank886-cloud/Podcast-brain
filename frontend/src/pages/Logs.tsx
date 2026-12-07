@@ -4,6 +4,7 @@ import { useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { CheckCircle2, CircleAlert } from 'lucide-react'
 import { useDecisionLog, useDefects, useEid, useWorkspaceHistory, type R } from '../api'
 import { Card, Collapse, ErrorBox, IdChip, Loading, Markdown, PageHeader, Status, Tabs, Verbatim } from '../ui'
+import { plain } from '../labels'
 
 function dispositionStatus(d: string) {
   return (d || '').split(/[\s—-]/)[0].toUpperCase() || 'UNKNOWN'
@@ -41,7 +42,7 @@ function Defects({ ep }: { ep: string }) {
             <Card key={r.defect_id} id={r.defect_id} className={clsx('scroll-mt-6 p-4', loc.hash === `#${r.defect_id}` && 'ring-2 ring-accent')}>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono text-[13px] font-semibold">{r.defect_id}</span>
-                <Status value={st} tone={st === 'FIXED' || st === 'CLOSED' ? 'ok' : st === 'OPEN' ? 'warn' : st === 'ACCEPTED' ? 'info' : 'none'} label={st === 'ACCEPTED' ? 'ACCEPTED AS KNOWN ERROR' : st} />
+                <Status value={st} tone={st === 'FIXED' || st === 'CLOSED' ? 'ok' : st === 'OPEN' ? 'warn' : st === 'ACCEPTED' ? 'info' : 'none'} label={st === 'ACCEPTED' ? 'Accepted known error' : plain(st)} />
                 <Status value={r.severity} />
                 <span className="text-[12.5px] text-muted">{r.date} · stage {r.stage} · {r.task}</span>
               </div>
@@ -80,7 +81,7 @@ function Activity({ ep }: { ep: string }) {
     <>
       <div className="mb-3 flex items-center gap-3 text-[13px]">
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by action, object, actor or task" aria-label="Filter activity log" className="w-96 rounded-lg border border-line bg-surface px-3 py-1.5" />
-        <span className="text-muted">{shown.length} of {rows.length} entries in EID v{String(eid.data?.eid_version).padStart(4, '0')}, newest first. Entries are immutable.</span>
+        <span className="text-muted">{shown.length} of {rows.length} entries, newest first. Entries are never edited.</span>
       </div>
       <Card className="p-0">
         <table className="w-full text-[12.5px]">
@@ -92,7 +93,7 @@ function Activity({ ep }: { ep: string }) {
               <tr key={r.activity_id} className="border-b border-line align-top last:border-0">
                 <td className="px-3 py-2"><IdChip id={r.activity_id} link={false} />{r.task_id && <div className="mt-1"><IdChip id={r.task_id} link={false} /></div>}</td>
                 <td className="whitespace-nowrap px-3 py-2 font-mono text-[11.5px]">{r.timestamp}</td>
-                <td className="px-3 py-2 font-semibold">{r.action}{r.failure_category && <div><Status value="FAIL" label={r.failure_category} /></div>}</td>
+                <td className="px-3 py-2 font-semibold"><span title={`Stored as ${r.action}`}>{plain(r.action)}</span>{r.failure_category && <div><Status value="FAIL" label={r.failure_category} /></div>}</td>
                 <td className="px-3 py-2"><IdChip id={r.object_id} />{r.object_version != null && <span className="ml-1 text-muted">v{r.object_version}</span>}{r.new_value_reference && <div className="mt-1 text-muted">→ <Verbatim text={String(r.new_value_reference)} /></div>}</td>
                 <td className="px-3 py-2">{r.actor}</td>
                 <td className="px-3 py-2"><Verbatim text={r.reason} />{r.notes && <div className="mt-1 text-muted"><Verbatim text={r.notes} /></div>}</td>

@@ -2,10 +2,11 @@ import { useParams } from 'react-router-dom'
 import { useEid, useInbox, type R } from '../api'
 import { ApprovalAction, FlagReviewAction, ShortlistAction } from '../actionForms'
 import { Card, Empty, ErrorBox, IdList, LinkIds, Loading, PageHeader, Status } from '../ui'
+import { plain } from '../labels'
 
 const KIND_LABEL: Record<string, string> = {
-  TRANSCRIPT: 'Transcript', SHORTLIST: 'Shortlist', FLAG_REVIEW: 'Flag review', FACTUAL_VERIFICATION: 'Factual verification',
-  APPROVAL: 'Missing approval', VALIDATOR_ERROR: 'Validator error',
+  TRANSCRIPT: 'Transcript', SHORTLIST: 'Shortlist', FLAG_REVIEW: 'Flag review', FACTUAL_VERIFICATION: 'Fact-check sign-off',
+  APPROVAL: 'Approvals needed', VALIDATOR_ERROR: 'Validation errors',
 }
 const ORDER = ['VALIDATOR_ERROR', 'TRANSCRIPT', 'FLAG_REVIEW', 'FACTUAL_VERIFICATION', 'SHORTLIST', 'APPROVAL']
 
@@ -36,15 +37,15 @@ export default function InboxPage() {
                   </div>
                   <p className="mt-1.5 text-[13.5px]">{i.reason}</p>
                   <div className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]">
-                    <span className="text-muted">Rule</span><span>{i.rule}</span>
+                    <span className="text-muted">Why</span><span>{i.rule}</span>
                     <span className="text-muted">Records</span><span><IdList ids={i.objects.slice(0, 20)} />{i.objects.length > 20 && <span className="text-muted"> and {i.objects.length - 20} more</span>}</span>
                   </div>
                   {i.note && <div className="mt-2 rounded-lg bg-surface-2 px-3 py-1.5 text-[12.5px] text-muted"><LinkIds text={i.note} /></div>}
                   <div className="mt-3 flex flex-wrap gap-2">
                     {i.kind === 'SHORTLIST' && <ShortlistAction ep={ep} label="Decide shortlist…" />}
                     {i.kind === 'FLAG_REVIEW' && eid.data && <FlagReviewAction ep={ep} flag={(eid.data.sensitivity_flags as R[]).find((f) => f.flag_id === i.objects[0])!} />}
-                    {i.kind === 'APPROVAL' && (i.title.match(/PRODUCTION|PUBLICATION|EDITORIAL/g) || []).map((k: string) => (
-                      <ApprovalAction key={k} ep={ep} objectId={i.objects[0]} type={k as 'PRODUCTION'} label={`Grant ${k}…`} />
+                    {i.kind === 'APPROVAL' && (i.approval_kinds || []).map((k: string) => (
+                      <ApprovalAction key={k} ep={ep} objectId={i.objects[0]} type={k as 'PRODUCTION'} label={`Give ${plain(k).toLowerCase()} approval…`} />
                     ))}
                     {(i.kind === 'FACTUAL_VERIFICATION' || i.kind === 'VALIDATOR_ERROR') && <span className="text-[12px] text-muted">No console action for this yet.</span>}
                   </div>

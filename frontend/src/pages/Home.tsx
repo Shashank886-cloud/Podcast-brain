@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { ArrowRight, CheckCircle2, CircleAlert, Layers, Plus, Users } from 'lucide-react'
 import { useEpisodes, type EpisodeSummary } from '../api'
 import { Card, Empty, ErrorBox, IdChip, Loading, Status } from '../ui'
+import { plain } from '../labels'
 
 function greeting() {
   const h = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Asia/Kolkata' }).format(new Date()))
@@ -47,15 +48,15 @@ function EpisodeCard({ e }: { e: EpisodeSummary }) {
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <IdChip id={e.episode_id} link={false} />
-            <Status value={e.processing_status} title="processing_status as recorded in the EID" />
+            <Status value={e.processing_status} title="Episode status as recorded in the dossier" />
           </div>
           <h3 className="mt-2 font-display text-[20px] font-bold tracking-tight">
-            {e.title || <span>{speakers} <span className="text-[13px] font-medium text-muted">(the EID has no episode_title)</span></span>}
+            {e.title || <span>{speakers} <span className="text-[13px] font-medium text-muted">(no episode title recorded)</span></span>}
           </h3>
           <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13.5px] text-muted">
-            <span className="inline-flex items-center gap-1.5"><Users size={14} aria-hidden />{e.speakers.map((s) => `${s.display_name} (${(s.role || '').toLowerCase()})`).join(' · ')}</span>
-            <span>{e.original_language}{e.languages_present?.length ? ` (${e.languages_present.join(', ')})` : ''}</span>
-            <span>Source: {e.source_type}</span>
+            <span className="inline-flex items-center gap-1.5"><Users size={14} aria-hidden />{e.speakers.map((s) => `${s.display_name} (${plain(s.role)})`).join(' · ')}</span>
+            <span>{plain(e.original_language)}{e.languages_present?.length ? ` (${e.languages_present.map(plain).join(', ')})` : ''}</span>
+            <span>{plain(e.source_type)}</span>
           </div>
         </div>
         <Link to={`/ep/${e.episode_id}`} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-accent-strong px-3.5 py-2 text-[13.5px] font-semibold text-white hover:opacity-90">
@@ -65,7 +66,7 @@ function EpisodeCard({ e }: { e: EpisodeSummary }) {
 
       <div className="mt-5 grid grid-cols-[auto_1fr] gap-10">
         <div>
-          <div className="mb-2 text-[11.5px] font-semibold uppercase tracking-wider text-muted">Validator · EID v{String(e.eid_version).padStart(4, '0')}</div>
+          <div className="mb-2 text-[11.5px] font-semibold uppercase tracking-wider text-muted">Validation · dossier version {e.eid_version}</div>
           {e.validation_error ? <div className="text-bad-fg">Validator failed: {e.validation_error}</div> : (
             <div className="flex flex-wrap gap-2">
               <Count n={errors} label="Errors" tone="bad" />
@@ -75,14 +76,14 @@ function EpisodeCard({ e }: { e: EpisodeSummary }) {
           )}
           {e.known_errors.length > 0 && (
             <div className="mt-2 text-[12.5px] text-muted">
-              Includes {e.known_errors.length} accepted known error{e.known_errors.length > 1 ? 's' : ''}: {e.known_errors.map((d) => <IdChip key={d} id={d} />)}
+              Includes {e.known_errors.length} known error you accepted{e.known_errors.length > 1 ? 's' : ''}: {e.known_errors.map((d) => <IdChip key={d} id={d} />)}
             </div>
           )}
         </div>
         <div className="grid grid-cols-2 gap-x-8 gap-y-3 text-[13.5px]">
           <div>
             <div className="text-[11.5px] font-semibold uppercase tracking-wider text-muted">Open tasks</div>
-            <div className="mt-0.5">{e.open_tasks.length ? e.open_tasks.join(', ') : `None (${e.task_count} tasks received)`}</div>
+            <div className="mt-0.5">{e.open_tasks.length ? e.open_tasks.join(', ') : `None (${e.task_count} tasks finished)`}</div>
           </div>
           <div>
             <div className="text-[11.5px] font-semibold uppercase tracking-wider text-muted">Waiting on you</div>
@@ -98,9 +99,9 @@ function EpisodeCard({ e }: { e: EpisodeSummary }) {
             </div>
           </div>
           <div>
-            <div className="text-[11.5px] font-semibold uppercase tracking-wider text-muted">Pieces</div>
+            <div className="text-[11.5px] font-semibold uppercase tracking-wider text-muted">Pieces made</div>
             <div className="mt-0.5 inline-flex items-center gap-1.5"><Layers size={14} aria-hidden />
-              {e.asset_counts.REEL} reel · {e.asset_counts.CAROUSEL} carousel · {e.asset_counts.COMPILATION} compilation · {e.asset_counts.QUOTE_VERSION} quote versions
+              {e.asset_counts.REEL} reel · {e.asset_counts.CAROUSEL} carousel · {e.asset_counts.COMPILATION} compilation · {e.asset_counts.QUOTE_VERSION} quote cards
             </div>
             <div className="text-[12.5px] text-muted">{e.accepted_assets.length} accepted</div>
           </div>

@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom'
 import { CheckCircle2, CircleAlert, RefreshCw } from 'lucide-react'
 import { post, useValidation, type R } from '../api'
 import { Card, Collapse, ErrorBox, H2, IdChip, Loading, Markdown, PageHeader, Status } from '../ui'
+import { plain } from '../labels'
 
 function Table({ rows, kind }: { rows: R[]; kind: 'error' | 'warning' | 'unresolved' | 'schema' }) {
   if (!rows.length) return <div className="rounded-xl bg-surface-2 px-4 py-3 text-[13px] text-muted">None.</div>
@@ -20,7 +21,7 @@ function Table({ rows, kind }: { rows: R[]; kind: 'error' | 'warning' | 'unresol
               <td className="px-3 py-2">
                 {r.message ?? JSON.stringify(r)}
                 {kind === 'error' && r.accepted_known_error && (
-                  <div className="mt-1.5 flex items-center gap-2"><Status value="WARNING" label="Accepted known error" title="The editor chose to store the EID with this error; see the defect row." /> <IdChip id={r.accepted_known_error} /></div>
+                  <div className="mt-1.5 flex items-center gap-2"><Status value="WARNING" label="Accepted known error" title="You chose to keep the dossier with this error; see the defect row." /> <IdChip id={r.accepted_known_error} /></div>
                 )}
               </td>
             </tr>
@@ -50,7 +51,7 @@ export default function Validation() {
       <PageHeader
         eyebrow={<span><span className="font-mono">{ep}</span> › Validation</span>}
         title="Validation"
-        sub={<>validate_eid.py on <span className="font-mono">{v.eid_file}</span>{v.previous_file && <> with --previous <span className="font-mono">{v.previous_file}</span></>}. Runs in a temporary folder and never writes to the workspace.</>}
+        sub={<>validate_eid.py on <span className="font-mono">{v.eid_file}</span>{v.previous_file && <> with --previous <span className="font-mono">{v.previous_file}</span></>}. The check runs in a temporary folder and never changes your files.</>}
         right={
           <button onClick={() => rerun.mutate()} disabled={rerun.isPending} className="inline-flex items-center gap-2 rounded-lg bg-accent-strong px-3.5 py-2 text-[13.5px] font-semibold text-white hover:opacity-90 disabled:opacity-60">
             <RefreshCw size={15} className={rerun.isPending ? 'animate-spin' : ''} aria-hidden /> {rerun.isPending ? 'Running…' : 'Re-run validation'}
@@ -92,7 +93,7 @@ export default function Validation() {
             <div key={rule} className="flex items-center gap-2 border-b border-r border-line px-3 py-1.5 text-[12.5px]">
               <span className="w-7 font-mono font-semibold">{rule}</span>
               <Status value={s.status} />
-              <span className="text-muted">{s.classification} · {s.mode}{s.findings ? ` · ${s.findings} finding${s.findings > 1 ? 's' : ''}` : ''}</span>
+              <span className="text-muted">{plain(s.classification)} · {plain(s.mode)}{s.findings ? ` · ${s.findings} finding${s.findings > 1 ? 's' : ''}` : ''}</span>
             </div>
           ))}
         </div>

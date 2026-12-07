@@ -4,10 +4,24 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 PORT="${PB_PORT:-8765}"
 cd "$ROOT"
+# Tools installed in the user's own folder (no admin) live in ~/.local/bin; a double-clicked
+# .command file doesn't always see them, so add that folder to PATH here.
+export PATH="$HOME/.local/bin:$PATH"
+
+# Use the newest Python that is 3.11 or later (macOS ships an older python3).
+PY=""
+for cand in python3.13 python3.12 python3.11 python3; do
+  if command -v "$cand" >/dev/null && "$cand" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
+    PY="$cand"; break
+  fi
+done
+if [ -z "$PY" ]; then
+  echo "Python 3.11 or newer is needed. Ask Claude to install it for you."; exit 1
+fi
 
 if [ ! -x .venv/bin/python ]; then
   echo "First run: setting up Python…"
-  python3 -m venv .venv
+  "$PY" -m venv .venv
 fi
 if [ ! -f .venv/.installed ] || [ backend/requirements.txt -nt .venv/.installed ]; then
   echo "Installing Python packages…"

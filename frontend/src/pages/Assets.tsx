@@ -8,6 +8,7 @@ import {
   Verbatim, currentAuthoritative, speakerName,
 } from '../ui'
 import { ApprovalRow } from './Opportunities'
+import { ApprovalAction } from '../actionForms'
 
 type Kind = 'REEL' | 'CAROUSEL' | 'COMPILATION' | 'QUOTE_VERSION'
 const KINDS: { kind: Kind; coll: string; idf: string; label: string }[] = [
@@ -115,7 +116,7 @@ export function AssetDetail() {
 
       <ScoreBreakdown r={r} />
       <ClaimPresentations eid={d} list={r.claim_presentations || []} />
-      <H2>Approvals</H2>
+      <H2 right={<span className="no-print"><ApprovalAction ep={ep} objectId={id} /></span>}>Approvals</H2>
       {(d.approvals as R[]).filter((x) => x.object_id === id).length
         ? <div className="space-y-2">{(d.approvals as R[]).filter((x) => x.object_id === id).map((x) => <ApprovalRow key={x.approval_id} a={x} />)}</div>
         : <Empty title="No approvals recorded for this piece." />}

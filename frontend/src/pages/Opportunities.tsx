@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useParams } from 'react-router-dom'
 import { useEid, useValidation, type R } from '../api'
+import { ShortlistAction } from '../actionForms'
 import { Card, Collapse, ErrorBox, Field, IdChip, IdList, Loading, PageHeader, Status, Tabs, currentAuthoritative, scoreOf } from '../ui'
 
 const ASSET_COLL: Record<string, [string, string]> = {
@@ -118,7 +119,8 @@ export default function Opportunities() {
   return (
     <div>
       <PageHeader eyebrow={<span><span className="font-mono">{ep}</span> › Opportunities</span>} title="Opportunities"
-        sub="Ranked by best preliminary score. Selected opportunities show their approval record." />
+        sub="Ranked by best preliminary score. Selected opportunities show their approval record."
+        right={<ShortlistAction ep={ep} label="Shortlist decision…" />} />
       <Tabs value={tab} onChange={setTab} tabs={[
         { key: 'all', label: `All (${ranked.length})` }, { key: 'ACCEPTED', label: `Accepted (${n('ACCEPTED')})` },
         { key: 'UNDER_REVIEW', label: `Under review (${n('UNDER_REVIEW')})` }, { key: 'DRAFT', label: `Draft (${n('DRAFT')})` },

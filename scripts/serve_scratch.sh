@@ -12,5 +12,10 @@ MOCK_PORT=$((PORT + 1))
 "$ROOT/.venv/bin/python" "$ROOT/backend/tests/mock_drive.py" "$MOCK_PORT" &
 trap 'kill $! 2>/dev/null' EXIT
 export PB_DRIVE_BASE="http://127.0.0.1:$MOCK_PORT"
+# a stand-in for Claude Code, so browser tests never use a real Claude plan
+export PB_CLAUDE_BIN="$ROOT/backend/tests/fake_claude.py"
+export FAKE_CLAUDE_LOG="$(dirname "$SCRATCH")/fake_claude_calls.jsonl"
+export PB_RUNS_DIR="$(dirname "$SCRATCH")/runs"
+unset ANTHROPIC_API_KEY
 cd "$ROOT/backend"
 "$ROOT/.venv/bin/uvicorn" app.main:app --host 127.0.0.1 --port "$PORT"

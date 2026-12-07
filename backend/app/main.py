@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import actions, derive, drive, search, store
 from . import episodes as new_episode
-from .engine import dryrun as engine_dryrun, plan as engine_plan
+from .engine import dryrun as engine_dryrun, plan as engine_plan, runner as engine_runner
 from .config import ROOT, workspace_root
 
 app = FastAPI(title="Podcast Brain Operator Console", docs_url="/api/docs", openapi_url="/api/openapi.json")
@@ -156,6 +156,42 @@ def engine_next(ep: str):
 def engine_dry_run(ep: str, body: dict = Body(default={})):
     """Build and check the next task's package on a throwaway copy. No Claude usage; the workspace is unchanged."""
     return engine_dryrun.dry_run(_ep(ep), body.get("step"))
+
+
+@app.get("/api/engine/claude")
+def engine_claude():
+    """Is Claude Code installed on this computer? Runs use the editor's Claude plan through it."""
+    return engine_runner.claude_status()
+
+
+@app.post("/api/episodes/{ep}/engine/run")
+def engine_run(ep: str, body: dict = Body(default={})):
+    """Run one task with Claude: reserve, transfer, talk to the worker, store each reply. Merging is separate."""
+    try:
+        return engine_runner.start(_ep(ep), body.get("step"), model=body.get("model") or None)
+    except engine_runner.RunProblem as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/episodes/{ep}/engine/runs")
+def engine_runs(ep: str):
+    return engine_runner.runs_for(_ep(ep))
+
+
+@app.get("/api/runs/{run_id}")
+def engine_run_get(run_id: str):
+    r = engine_runner.get(run_id)
+    if not r:
+        raise HTTPException(404, "No such run.")
+    return r
+
+
+@app.post("/api/runs/{run_id}/resume")
+def engine_run_resume(run_id: str):
+    try:
+        return engine_runner.resume(run_id)
+    except engine_runner.RunProblem as e:
+        raise HTTPException(400, str(e))
 
 
 @app.get("/api/search")

@@ -1,6 +1,6 @@
 # Podcast Brain console
 
-The console is a window onto your Podcast Brain workspace. It shows each episode's transcript, the ideas found in it, the reels, carousels and quote cards made from it, the fact-checks, and everything waiting for your decision. It runs only on your own computer and never sends anything to the internet.
+The console is a window onto your Podcast Brain workspace. It shows each episode's transcript, the ideas found in it, the reels, carousels and quote cards made from it, the fact-checks, and everything waiting for your decision. It runs only on your own computer. It goes online only when you ask it to: to download a file from a Google Drive link, or to run a task with Claude.
 
 ## Opening it
 
@@ -66,9 +66,20 @@ If the validator finds a new error, nothing is saved and the console tells you w
 
 Hover over any label in the console to see the exact code stored in the file.
 
+## Running a task with Claude
+
+Open an episode and go to **Run**. It shows the next task and anything waiting for your decision.
+
+- **Dry run** builds exactly what Claude would get, on a throwaway copy. It uses no Claude and changes nothing.
+- **Run with Claude** does the task for real, after you confirm. It uses your own Claude plan through Claude Code, so there is no separate bill. Claude can only read the task's files; it cannot change your workspace. Each reply is saved in the task's IN folder.
+- One task runs at a time. If your plan's usage limit is reached, the task pauses and says when the limit resets. Press **Resume** after that; nothing is lost.
+- Merging a task's replies into the dossier is a separate step that you confirm.
+
+Claude Code must be installed on this computer and signed in with your Claude account. If it isn't, the Run page says so. Ask Claude to set it up for you.
+
 ## What is not built yet
 
-The engine that runs the steps for a new episode is not built yet. That covers importing from Google Drive, a dry run, single tasks, auto-run and production. It comes in Milestone 4. Before it makes its first paid AI call, it will show you the estimated cost and wait for your OK.
+Merging a task's replies into the dossier from the console, running a whole stage automatically, and production (cutting the video) are still being built in Milestone 4.
 
 ---
 Developer notes: [docs/DEVELOPERS.md](docs/DEVELOPERS.md)

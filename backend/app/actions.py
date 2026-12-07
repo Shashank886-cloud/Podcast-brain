@@ -52,7 +52,9 @@ def now_ist() -> str:
 
 
 def _run(args: list[str], cwd: Path | None = None) -> dict:
-    p = subprocess.run([sys.executable, *args], capture_output=True, text=True, timeout=300, cwd=cwd)
+    # the toolkit stamps times with the local clock; pin it to India time whatever the computer's setting
+    env = {**os.environ, "TZ": "Asia/Kolkata"}
+    p = subprocess.run([sys.executable, *args], capture_output=True, text=True, timeout=300, cwd=cwd, env=env)
     return {"command": " ".join(Path(a).name if i == 0 else a for i, a in enumerate(args)),
             "exit_code": p.returncode, "output": (p.stdout + p.stderr).strip()[-6000:]}
 

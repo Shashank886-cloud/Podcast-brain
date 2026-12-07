@@ -10,7 +10,8 @@ from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import actions, derive, search, store
+from . import actions, derive, drive, search, store
+from . import episodes as new_episode
 from .config import ROOT, workspace_root
 
 app = FastAPI(title="Podcast Brain Operator Console", docs_url="/api/docs", openapi_url="/api/openapi.json")
@@ -102,6 +103,46 @@ def action_confirm(ep: str, body: dict = Body(...)):
         return actions.confirm(_ep(ep), body.get("preview_id", ""))
     except actions.ActionError as e:
         raise HTTPException(400, str(e))
+
+
+@app.post("/api/new-episode/preview")
+def new_episode_preview(body: dict = Body(...)):
+    try:
+        return new_episode.preview(body.get("title", ""), body.get("podcast", ""))
+    except actions.ActionError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/new-episode/confirm")
+def new_episode_confirm(body: dict = Body(...)):
+    try:
+        return new_episode.confirm(body.get("preview_id", ""))
+    except actions.ActionError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/episodes/{ep}/imports")
+def import_start(ep: str, body: dict = Body(...)):
+    """Start a Google Drive import. Returns at once; poll the job for progress."""
+    try:
+        return drive.start(_ep(ep), body.get("url", ""), body.get("kind", ""))
+    except drive.ImportProblem as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/episodes/{ep}/imports")
+def import_list(ep: str):
+    files = drive.folder_files(_ep(ep))
+    return {"jobs": drive.jobs_for(ep), "files": files,
+            "has_transcript": any(f["folder"] == "Original Transcript" for f in files)}
+
+
+@app.get("/api/imports/{job_id}")
+def import_job(job_id: str):
+    j = drive.job(job_id)
+    if not j:
+        raise HTTPException(404, "No such import.")
+    return j
 
 
 @app.get("/api/search")

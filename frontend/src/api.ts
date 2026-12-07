@@ -14,9 +14,13 @@ async function get<T>(url: string): Promise<T> {
   return (ct.includes('application/json') ? res.json() : res.text()) as Promise<T>
 }
 
-export async function post<T>(url: string): Promise<T> {
-  const res = await fetch(url, { method: 'POST' })
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
+export async function post<T>(url: string, body?: unknown): Promise<T> {
+  const res = await fetch(url, { method: 'POST', ...(body !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) })
+  if (!res.ok) {
+    let detail = ''
+    try { detail = (await res.json()).detail } catch { /* not JSON */ }
+    throw new Error(detail || `${res.status} ${res.statusText}`)
+  }
   return res.json()
 }
 
@@ -55,6 +59,11 @@ export const useDefects = (ep: string) => useQuery({ queryKey: ['defects', ep], 
 export const useWorkspaceHistory = () => useQuery({ queryKey: ['wshistory'], queryFn: () => get<R>('/api/workspace/history'), ...long })
 export const useSearch = (q: string) =>
   useQuery({ queryKey: ['search', q], queryFn: () => get<R>(`/api/search?q=${encodeURIComponent(q)}`), enabled: q.trim().length > 0, ...long })
+export const useImports = (ep: string) =>
+  useQuery({
+    queryKey: ['imports', ep], queryFn: () => get<R>(`/api/episodes/${ep}/imports`),
+    refetchInterval: (q) => ((q.state.data?.jobs as R[] | undefined)?.some((j) => j.status === 'downloading' || j.status === 'checking') ? 700 : false),
+  })
 export const useObjectHistory = (ep: string, id: string) =>
   useQuery({ queryKey: ['objhist', ep, id], queryFn: () => get<R[]>(`/api/episodes/${ep}/objects/${id}/history`), ...long })
 

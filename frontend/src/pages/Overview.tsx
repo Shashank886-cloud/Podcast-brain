@@ -47,8 +47,8 @@ export default function Overview() {
     <div>
       <PageHeader
         eyebrow={<span>Episodes › <span className="font-mono">{ep}</span></span>}
-        title={<span className="flex items-center gap-3">{e?.title || `${ep} · ${e?.speakers.map((s) => s.display_name).join(' with ')}`} <Status value={p.processing_status} title="Episode status as recorded in the dossier" /></span>}
-        sub={<>{speakers} · {plain(e?.original_language)} · dossier version {e?.eid_version}{!e?.title && <> · <span className="italic">no episode title recorded</span></>}</>}
+        title={<span className="flex items-center gap-3">{e?.title || `${ep} · ${e?.speakers.map((s) => s.display_name).join(' with ')}`} {p.processing_status && <Status value={p.processing_status} title="Episode status as recorded in the dossier" />}</span>}
+        sub={<>{[speakers || 'No speakers recorded yet', e?.original_language && plain(e.original_language), `dossier version ${e?.eid_version}`].filter(Boolean).join(' · ')}{!e?.title && <> · <span className="italic">no episode title recorded</span></>}</>}
       />
 
       <Card className="mb-6 px-4 py-6"><Tracker stages={p.stages} /></Card>

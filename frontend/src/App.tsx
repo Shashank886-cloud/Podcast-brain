@@ -2,7 +2,7 @@ import { clsx } from 'clsx'
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, Navigate, Outlet, Route, Routes, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  BookOpenText, CheckCheck, CloudDownload, ClipboardList, FileSearch, Home as HomeIcon, Inbox, Layers, Moon, ScrollText, Search,
+  BookOpenText, CheckCheck, CloudDownload, ClipboardList, FileSearch, Home as HomeIcon, Inbox, Layers, Moon, ScrollText, Search, Play,
   ShieldCheck, Sparkles, Sun, Workflow,
 } from 'lucide-react'
 import { useEpisodes, useInbox } from './api'
@@ -20,6 +20,7 @@ import SearchPage from './pages/Search'
 import ReviewPack from './pages/ReviewPack'
 import Sources from './pages/Sources'
 import NewEpisode from './pages/NewEpisode'
+import RunPage from './pages/Run'
 
 function Logo() {
   return (
@@ -52,6 +53,7 @@ function EpisodeNav({ ep }: { ep: string }) {
   return (
     <div className="mt-1 space-y-0.5 border-l border-line pl-2 ml-3">
       <NavItem to={base} end icon={Workflow}>Pipeline</NavItem>
+      <NavItem to={`${base}/run`} icon={Play}>Run</NavItem>
       <NavItem to={`${base}/sources`} icon={CloudDownload}>Sources</NavItem>
       <NavItem to={`${base}/transcript`} icon={BookOpenText}>Transcript</NavItem>
       <NavItem to={`${base}/opportunities`} icon={Sparkles}>Opportunities</NavItem>
@@ -152,6 +154,7 @@ export default function App() {
           <Route path="opportunities" element={<Opportunities />} />
           <Route path="assets" element={<Assets />} />
           <Route path="assets/:id" element={<AssetDetail />} />
+          <Route path="run" element={<RunPage />} />
           <Route path="sources" element={<Sources />} />
           <Route path="review-pack" element={<ReviewPack />} />
           <Route path="claims" element={<Claims />} />

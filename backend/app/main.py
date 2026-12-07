@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import actions, derive, drive, search, store
 from . import episodes as new_episode
+from .engine import dryrun as engine_dryrun, plan as engine_plan
 from .config import ROOT, workspace_root
 
 app = FastAPI(title="Podcast Brain Operator Console", docs_url="/api/docs", openapi_url="/api/openapi.json")
@@ -143,6 +144,18 @@ def import_job(job_id: str):
     if not j:
         raise HTTPException(404, "No such import.")
     return j
+
+
+@app.get("/api/episodes/{ep}/engine/plan")
+def engine_next(ep: str):
+    """What the engine would do next, and which of your decisions hold it back. Read-only."""
+    return engine_plan.plan(_ep(ep))
+
+
+@app.post("/api/episodes/{ep}/engine/dry-run")
+def engine_dry_run(ep: str, body: dict = Body(default={})):
+    """Build and check the next task's package on a throwaway copy. No Claude usage; the workspace is unchanged."""
+    return engine_dryrun.dry_run(_ep(ep), body.get("step"))
 
 
 @app.get("/api/search")

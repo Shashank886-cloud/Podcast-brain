@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import actions, derive, drive, search, store
 from . import episodes as new_episode
+from . import transcript_accept
 from .engine import dryrun as engine_dryrun, merge as engine_merge, plan as engine_plan, runner as engine_runner
 
 actions.register("merge_task", engine_merge.build_merge, engine_merge.after_confirm)
@@ -158,6 +159,12 @@ def engine_next(ep: str):
 def engine_dry_run(ep: str, body: dict = Body(default={})):
     """Build and check the next task's package on a throwaway copy. No Claude usage; the workspace is unchanged."""
     return engine_dryrun.dry_run(_ep(ep), body.get("step"))
+
+
+@app.get("/api/episodes/{ep}/transcript-acceptance")
+def transcript_acceptance_info(ep: str):
+    """The draft transcript, its speakers and the change request, before the acceptance preview."""
+    return transcript_accept.info(_ep(ep))
 
 
 @app.get("/api/engine/claude")

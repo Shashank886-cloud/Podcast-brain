@@ -118,3 +118,52 @@ export function FlagReviewAction({ ep, flag }: { ep: string; flag: R }) {
     </>
   )
 }
+
+// ---------------------------------------------------------------- transcript acceptance
+
+export function TranscriptAcceptAction({ ep }: { ep: string }) {
+  const [open, setOpen] = useState(false)
+  const [info, setInfo] = useState<R | null>(null)
+  const [reason, setReason] = useState('')
+  const [applyCr, setApplyCr] = useState(true)
+  const [names, setNames] = useState<Record<string, string>>({})
+  const load = async () => {
+    const d = await fetch(`/api/episodes/${ep}/transcript-acceptance`).then((r) => r.json())
+    setInfo(d); setReason(''); setApplyCr(!!d.change_request); setNames({}); setOpen(true)
+  }
+  const trv = info?.drafts?.[0]
+  const cr = info?.change_request
+  return (
+    <>
+      <button className={btn + ' mt-3'} onClick={load}>Accept the transcript…</button>
+      <ActionDialog ep={ep} action="transcript_acceptance" title="Accept the transcript and confirm the speakers" open={open} onClose={() => setOpen(false)}
+        valid={!!trv && !!reason.trim()}
+        params={{ transcript_version_id: trv?.transcript_version_id, reason, apply_change_request: applyCr && !!cr,
+          speakers: Object.entries(names).map(([speaker_id, display_name]) => ({ speaker_id, display_name })) }}>
+        {!trv ? <p className="text-[13.5px]">There is no draft transcript waiting.</p> : (
+          <div className="space-y-4 text-[13.5px]">
+            <p>Transcript <IdChip id={trv.transcript_version_id} link={false} /> has {trv.segments} segments. <a className="text-accent-strong underline" href={`/ep/${ep}/transcript`} target="_blank" rel="noreferrer">Read it on the Transcript page</a> before accepting.
+              {info!.unattributed_speech_segments > 0 && <> {info!.unattributed_speech_segments} speech segments have no speaker; they stay that way.</>}</p>
+            <Lines label="Why you accept it (goes into the decision log)" value={reason} onChange={setReason} placeholder="For example: read through; matches the supplied file" />
+            {cr && (
+              <label className="flex gap-2"><input type="checkbox" checked={applyCr} onChange={() => setApplyCr(!applyCr)} />
+                <span>Apply the transcript agent's episode change request: {Object.entries(cr.proposed as R).map(([k, v]) => `${plain(k) || k} → ${Array.isArray(v) ? v.join(', ') : v}`).join('; ')}</span></label>
+            )}
+            <section>
+              <h3 className="mb-1 font-semibold">Speakers</h3>
+              <p className="mb-2 text-[12.5px] text-muted">Type a name to confirm who the speaker is. Leave it empty to keep the speaker unconfirmed.</p>
+              {(info!.speakers as R[]).map((s) => (
+                <div key={s.speaker_id} className="mb-2 rounded-lg border border-line p-3">
+                  <div className="flex items-center gap-2"><IdChip id={s.speaker_id} link={false} /><span>{s.display_name}</span><Status value={s.identification_status} /><span className="text-[12px] text-muted">{plain(s.speaker_role) || s.speaker_role}</span></div>
+                  {s.notes && <div className="mt-1 text-[12.5px] text-muted"><Verbatim text={String(s.notes).slice(0, 300)} /></div>}
+                  <input aria-label={`Name for ${s.speaker_id}`} className={input + ' mt-2'} value={names[s.speaker_id] ?? ''} placeholder="Name (as it should be written)"
+                    onChange={(e) => setNames((n) => ({ ...n, [s.speaker_id]: e.target.value }))} />
+                </div>
+              ))}
+            </section>
+          </div>
+        )}
+      </ActionDialog>
+    </>
+  )
+}

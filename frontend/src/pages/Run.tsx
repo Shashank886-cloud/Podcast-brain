@@ -5,6 +5,7 @@ import { CheckCircle2, CircleAlert, FlaskConical, Hand, Loader2, PauseCircle, Pl
 import { post, type R } from '../api'
 import { Card, Collapse, Empty, ErrorBox, H2, IdChip, Loading, PageHeader } from '../ui'
 import { ActionDialog } from '../ActionDialog'
+import { TranscriptAcceptAction } from '../actionForms'
 import { fmtBytes } from './Sources'
 
 const fmtTok = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n))
@@ -303,6 +304,7 @@ export default function Run() {
                   <div className="flex gap-2 text-[14px] font-semibold"><Hand size={16} className="mt-0.5 shrink-0 text-warn-fg" aria-hidden />{g.title}</div>
                   <div className="mt-1 text-[12.5px] text-muted">{g.reason}</div>
                   <div className="mt-1 text-[12px] text-muted">Holds back: {g.blocks}</div>
+                  {g.kind === 'TRANSCRIPT_ACCEPTANCE' && <TranscriptAcceptAction ep={ep} />}
                 </Card>
               ))}</div>
             )}

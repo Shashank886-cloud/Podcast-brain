@@ -64,6 +64,11 @@ export const useImports = (ep: string) =>
     queryKey: ['imports', ep], queryFn: () => get<R>(`/api/episodes/${ep}/imports`),
     refetchInterval: (q) => ((q.state.data?.jobs as R[] | undefined)?.some((j) => j.status === 'downloading' || j.status === 'checking') ? 700 : false),
   })
+export const useTranscriptions = (ep: string) =>
+  useQuery({
+    queryKey: ['transcriptions', ep], queryFn: () => get<R>(`/api/episodes/${ep}/transcriptions`),
+    refetchInterval: (q) => ((q.state.data?.jobs as R[] | undefined)?.some((j) => j.status === 'waiting' || j.status === 'running') ? 1500 : false),
+  })
 export const useObjectHistory = (ep: string, id: string) =>
   useQuery({ queryKey: ['objhist', ep, id], queryFn: () => get<R[]>(`/api/episodes/${ep}/objects/${id}/history`), ...long })
 

@@ -345,7 +345,7 @@ def _check_transcript(p: Path, name: str):
         raise ImportProblem("This transcript is empty.")
 
 
-def _check_and_store(j: dict, part: Path, name: str, via: str = "Google Drive import") -> dict:
+def _check_and_store(j: dict, part: Path, name: str, via: str = "Google Drive import", extra: dict | None = None) -> dict:
     ep, kind = j["episode_id"], j["kind"]
     size = part.stat().st_size
     if size == 0:
@@ -394,6 +394,7 @@ def _check_and_store(j: dict, part: Path, name: str, via: str = "Google Drive im
         "source_location": j["link"], "drive_file_id": j["file_id"], "sha256": digest, "size_bytes": size,
         "technical_metadata": tech, "imported_at": _now(), "imported_by": f"Operator Console ({via})",
         "registration": "Not registered yet. The Input Manager task registers it as a source asset (Doc 09).",
+        **(extra or {}),
     }
     (folder / f"{dest.name}.import.json").write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
     if tech:
@@ -404,6 +405,12 @@ def _check_and_store(j: dict, part: Path, name: str, via: str = "Google Drive im
                    "--note", f"{ep}: imported {dest.name} ({KINDS[kind]}) by {via}"])
     record["checkpoint"] = cp["output"]
     record["message"] = f"Imported {dest.name} and checked it."
+    if kind in ("VIDEO", "AUDIO"):
+        from . import transcribe  # transcribe it now if Settings say so and there is no transcript yet
+        t = transcribe.after_import(ep, kind, dest.name)
+        if t:
+            record["transcription_job"] = t["job_id"]
+            record["message"] += " Transcribing it on this computer now."
     return record
 
 

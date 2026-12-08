@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .. import store, timing
+from .. import store, timing, transcribe
 from . import kit
 from .plan import FORMAT_COMPONENT, Step
 
@@ -286,6 +286,22 @@ def _project_config(ep):
     return "\n".join(lines)
 
 
+def _machine_note(ep, asset) -> str | None:
+    """How the console's own Whisper transcription made this transcript, with the parts Whisper was unsure of."""
+    loc = asset.get("file_location") or ""
+    t = transcribe.transcription_note(ep, Path(loc).name) if loc else None
+    if not t:
+        return None
+    unsure = "; ".join(f"{transcribe._ts(u['start'])}–{transcribe._ts(u['end'])}" for u in t.get("unsure_parts") or [])
+    return (f"{Path(loc).name} was made by {t['engine']} ({t['model']}) on the editor's computer from {t['media_file']}, "
+            f"told the speech is Hindi and to write English words in Devanagari. It is a machine transcript that no person "
+            f"has checked, so every speaker label, name and English phrase is unverified; there are no speaker labels at all. "
+            f"Each line is [start – end] text, timed against the source media. "
+            + (f"Whisper was least sure of these parts: {unsure}. " if unsure else "")
+            + f"{t.get('dropped_parts') or 0} part(s) Whisper marked as silence or repeated were left out. "
+            "Treat it as Pathway A3 external transcription output.")
+
+
 def _ti(ep, step, eid):
     sa = eid.get("source_assets") or []
     tr = [a for a in sa if "TRANSCRIPT" in str(a.get("asset_type"))]
@@ -301,6 +317,7 @@ def _ti(ep, step, eid):
             raw = p.read_bytes()
             atts[p.name] = raw
             lines_total = max(lines_total, raw.decode("utf-8", "replace").count("\n") + 1)
+    machine = [n for n in (_machine_note(ep, a) for a in tr) if n]
     parts = max(1, -(-lines_total // TI_LINES_PER_PART))
     seg_per_part = TI_LINES_PER_PART * 2 - 10
     part_text = "SINGLE" if parts == 1 else ("All parts in this conversation, then ASSEMBLY. Split by line ranges; apply Section 15A rule 6 at every boundary.\n"
@@ -310,7 +327,8 @@ def _ti(ep, step, eid):
          "CURRENT EID VERSION": f"{ep}_eid_v{eid.get('eid_version'):04d}.json (eid_version {eid.get('eid_version')}), attached",
          "CURRENT EPISODE OBJECT VERSION": str(e.get("object_version")), "INPUT MANIFEST": "\n".join(manifest),
          "EXISTING TRANSCRIPT VERSIONS": "NONE", "EXISTING SPEAKER RECORDS": _speakers_summary(eid),
-         "EXISTING CONVERSATION MAP": "NONE", "TRANSCRIPTION METHOD": "Supplied transcript",
+         "EXISTING CONVERSATION MAP": "NONE",
+         "TRANSCRIPTION METHOD": "Other approved service: " + " ".join(machine) if machine else "Supplied transcript",
          "SOURCE MEDIA AVAILABLE": "YES" if media else "NO", "OPERATOR MEDIA CHECKS": "NONE",
          "PART": part_text, "EXTERNAL PROCESSING OUTPUT": "NONE",
          "OPERATOR-SUPPLIED TECHNICAL METADATA": "See the source asset records in the attached EID (their notes hold the technical metadata).",

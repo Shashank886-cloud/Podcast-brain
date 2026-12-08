@@ -1,6 +1,6 @@
 # Podcast Brain console
 
-The console is a window onto your Podcast Brain workspace. It shows each episode's transcript, the ideas found in it, the reels, carousels and quote cards made from it, the fact-checks, and everything waiting for your decision. It runs only on your own computer. It goes online only when you ask it to: to download a file from a Google Drive link, or to run a task with Claude.
+The console is a window onto your Podcast Brain workspace. It shows each episode's transcript, the ideas found in it, the reels, carousels and quote cards made from it, the fact-checks, and everything waiting for your decision. It runs only on your own computer. It goes online only when you ask it to: to download a file from a Google Drive link, or to run a task with Claude. The one exception is automatic transcription, which downloads its speech model once, the first time it runs.
 
 ## Opening it
 
@@ -93,3 +93,15 @@ Known limits: the console needs Claude Code installed and signed in; production 
 
 ---
 Developer notes: [docs/DEVELOPERS.md](docs/DEVELOPERS.md)
+
+## Version 2: automatic transcription
+
+When you add an episode's video or audio (from Google Drive or by uploading it) and the episode has no transcript yet, the console writes a first draft of the transcript itself, on your computer. On a Mac with an Apple chip it uses MLX Whisper on the graphics chip; anywhere else it uses faster-whisper. It costs nothing, needs no API key, uses none of your Claude plan, and the audio never leaves the computer.
+
+- **The first time** it downloads the speech model once from the internet (about 3 GB for *Best accuracy*, about 1.6 GB for *Faster*). After that it works offline. Setting it up adds a few minutes to the first start.
+- **Hinglish.** It is told the speech is Hindi and to write English words in Hindi letters, the same way your supplied transcripts are written. It can still get names, brand names, jargon and people talking over each other wrong, and occasionally turns an English sentence into Hindi.
+- **Progress** shows on the **Sources** page in plain words ("Writing down what is said: 12 of 58 minutes done, about 20 minutes left"). You can stop it there. Hover over it for the engine and model.
+- **The result** is saved in Original Transcript as "<file name> - automatic transcript.txt", one line per part with its start and end time. Its card says it was written automatically and is not checked by a person yet, and lists the parts Whisper itself was least sure of. Silence that Whisper filled in, and the same line repeated over and over, are left out.
+- **Nothing uses it unchecked.** The Input Manager registers it, Transcript Intelligence is told it is a machine transcript and which parts were unclear, and you accept the transcript on the Run page before anything is analysed.
+- **Settings → Automatic transcription:** switch off starting by itself (then press **Transcribe** next to a file), choose *Best accuracy* or *Faster*, and list names and words it should know (the host, guests, your brand) so it spells them right more often.
+- **How long:** on an Apple-chip MacBook Air, very roughly 15 to 30 minutes for an hour of audio with *Faster*, and longer with *Best accuracy*. The page shows its own estimate once it has started.

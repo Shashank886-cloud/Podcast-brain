@@ -1,3 +1,4 @@
+import { useExpert } from '../mode'
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useParams } from 'react-router-dom'
 import { useEid, useTimings, useValidation, type R, type TimeSpanData } from '../api'
@@ -108,6 +109,7 @@ function OppCard({ o, rank, eid, warnings, span }: { o: R; rank: number; eid: R;
 }
 
 export default function Opportunities() {
+  const expert = useExpert()
   const { ep = '' } = useParams()
   const eid = useEid(ep)
   const times = useTimings(ep).data || {}
@@ -122,7 +124,7 @@ export default function Opportunities() {
   const n = (s: string) => ranked.filter((o) => o.recommendation_status === s).length
   return (
     <div>
-      <PageHeader eyebrow={<span><span className="font-mono">{ep}</span> › Opportunities</span>} title="Opportunities"
+      <PageHeader eyebrow={expert ? <span><span className="font-mono">{ep}</span> › Opportunities</span> : undefined} title={expert ? 'Opportunities' : 'Ideas'}
         sub="Ideas found in the episode, best first-score first. The ones you selected show your approval."
         right={<ShortlistAction ep={ep} label="Shortlist decision…" />} />
       <Tabs value={tab} onChange={setTab} tabs={[

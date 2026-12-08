@@ -78,6 +78,8 @@ def _wrapped_up(ep) -> str | None:
     if p.exists():
         for line in p.read_text(encoding="utf-8").splitlines():
             cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if len(cells) > 2 and cells[1].startswith("Change request:"):
+                return None   # newer than any wrap-up (rows are newest first): the editor reopened the episode
             if len(cells) > 2 and cells[1].lower().startswith("wrap up"):
                 return f"{cells[0][:16].replace('T', ' ')}: “{cells[1]}”"
     return None
@@ -144,6 +146,8 @@ def plan(ep: str, eid: dict | None = None) -> dict:
     gates: list[Gate] = []
 
     def result():
+        # Changes the editor asked for go first: they are the newest, most specific request.
+        steps.sort(key=lambda s: not s.targets.get("change_request"))
         return {"episode_id": ep, "eid_version": eid.get("eid_version"),
                 "next": steps[0].to_dict() if steps else None,
                 "steps": [s.to_dict() for s in steps], "gates": [g.to_dict() for g in gates]}
@@ -251,11 +255,19 @@ def plan(ep: str, eid: dict | None = None) -> dict:
                               f"Selected at HUMAN_SHORTLIST; {comp} develops it", {"opportunity_id": oid, "format": f, "task_type": ttype}))
 
     picks = {} if historic else quote_picks(ep)
+    from .. import change_request
+    asked = {} if historic else change_request.open_for(ep, eid)
     # 5. Per developed piece: verification of the claims it uses, status write, QC, revision
     for coll, (idf, otype, comp) in ASSET_COLLS.items():
         for a in eid.get(coll) or []:
             aid, v = a[idf], a.get("object_version")
             cur_sum, last_sum = _latest_qc(eid, aid, v)
+            if aid in asked:
+                # The editor asked for changes to this version (decision log): revise it with their words.
+                steps.append(Step("REVISION", comp, f"Revise {aid}: make the changes you asked for",
+                                  "You asked for changes (decision log)",
+                                  {"object_id": aid, "object_type": otype, "change_request": asked[aid]}))
+                continue
             if otype == "QUOTE_VERSION" and not last_sum and picks.get(aid) is False:
                 continue
             if otype == "QUOTE_VERSION" and not last_sum and aid not in picks:

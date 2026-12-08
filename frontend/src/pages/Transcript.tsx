@@ -3,9 +3,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { useEid, type R } from '../api'
+import { useExpert } from '../mode'
+import { plain } from '../labels'
 import { Card, ErrorBox, IdChip, Loading, PageHeader, Status, Verbatim, fmtMs, speakerName } from '../ui'
 
 export default function Transcript() {
+  const expert = useExpert()
   const { ep = '' } = useParams()
   const eid = useEid(ep)
   const loc = useLocation()
@@ -92,7 +95,7 @@ export default function Transcript() {
                       {(s.factual_claim_ids || []).map((c: string) => <IdChip key={c} id={c} className="!border-info-fg/30 !bg-info-bg !text-info-fg" />)}
                       {(s.sensitivity_flag_ids || []).map((f: string) => {
                         const flag = (d!.sensitivity_flags as R[]).find((x) => x.flag_id === f)
-                        return <span key={f} title={flag?.description} className="inline-flex items-center gap-1 rounded-md bg-warn-bg px-1.5 py-px font-mono text-[11px] text-warn-fg">{f} · {flag?.severity}</span>
+                        return <span key={f} title={flag?.description} className="inline-flex items-center gap-1 rounded-md bg-warn-bg px-1.5 py-px font-mono text-[11px] text-warn-fg">{expert ? `${f} · ${flag?.severity}` : `Sensitive · ${plain(flag?.severity)}`}</span>
                       })}
                     </div>
                   )}

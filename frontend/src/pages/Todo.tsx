@@ -1,7 +1,8 @@
 import { clsx } from 'clsx'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowRight, Check } from 'lucide-react'
+import { ArrowRight, Check, Loader2 } from 'lucide-react'
+import AskForChanges from '../AskForChanges'
 import { useEid, useTodo, type R } from '../api'
 import { ApprovalAction, FlagReviewAction, QuotePickAction, TranscriptAcceptAction } from '../actionForms'
 import { useExpert } from '../mode'
@@ -18,13 +19,18 @@ const primary = 'pb-press inline-flex min-h-11 items-center gap-1.5 rounded-xl b
 function Action({ ep, job, eid }: { ep: string; job: R; eid?: R }) {
   const a = job.action
   if (a.type === 'link') return <Link to={`/ep/${ep}/${a.to}`} className={primary}>{a.label}<ArrowRight size={16} aria-hidden /></Link>
-  if (a.type === 'approve') return <>{a.buttons.map((b: R) => <ApprovalAction key={b.kind} ep={ep} objectId={a.object_id} type={b.kind} label={b.label} />)}</>
+  if (a.type === 'approve') return (
+    <>
+      <Link to={`/ep/${ep}/review/${a.object_id}`} className={primary}>Review<ArrowRight size={16} aria-hidden /></Link>
+      {a.buttons.map((b: R) => <ApprovalAction key={b.kind} ep={ep} objectId={a.object_id} type={b.kind} label={b.label} />)}
+    </>
+  )
   if (a.type === 'transcript') return <TranscriptAcceptAction ep={ep} />
   if (a.type === 'flag') {
     const flag = (eid?.sensitivity_flags as R[] | undefined)?.find((f) => f.flag_id === a.flag_id)
     return flag ? <FlagReviewAction ep={ep} flag={flag} label="Review it" /> : null
   }
-  if (a.type === 'quote_pick') return <Link to={`/ep/${ep}/assets`} className={primary}>See the versions<ArrowRight size={16} aria-hidden /></Link>
+  if (a.type === 'quote_pick') return <Link to={`/ep/${ep}/review/${a.review_id}`} className={primary}>See the versions<ArrowRight size={16} aria-hidden /></Link>
   return null
 }
 
@@ -43,6 +49,7 @@ function JobCard({ ep, job, eid, n }: { ep: string; job: R; eid?: R; n: number }
           </div>
           <p className="mt-1 text-[14.5px] leading-relaxed text-muted">{job.why}</p>
           {job.action.type === 'quote_pick' && <QuotePickAction ep={ep} />}
+          {job.action.type === 'approve' && <div className="mt-3"><AskForChanges ep={ep} objectId={job.action.object_id} name={job.title.replace(/^Approve /, '').replace(/ for .*$/, '')} /></div>}
           {open && <p className="pb-rise mt-3 rounded-xl bg-surface-2 px-3.5 py-2.5 font-mono text-[12.5px] leading-relaxed text-muted ring-1 ring-line">{job.details}</p>}
         </div>
         <div className="flex flex-[1_1_240px] flex-wrap items-center justify-end gap-2">
@@ -67,6 +74,7 @@ function Tile({ n, label, dot, pulse }: { n: number; label: string; dot: string;
 
 export default function Todo() {
   const { ep = '' } = useParams()
+  const expert = useExpert()
   const todo = useTodo(ep)
   const eid = useEid(ep)
   if (todo.isLoading) return <Loading what="Working out what needs you" />
@@ -102,6 +110,15 @@ export default function Todo() {
           : <ol className="space-y-3">{t.jobs.map((j: R, n: number) => <JobCard key={j.id} ep={ep} job={j} eid={eid.data} n={n} />)}</ol>}
       </section>
 
+      {t.working.length > 0 && (
+        <section className="pb-rise rounded-2xl border border-line bg-surface px-5 py-4" data-testid="todo-working">
+          <h2 className="font-display text-[17px] font-bold">Claude is working on</h2>
+          <ul className="mt-2 space-y-1.5 text-[14.5px]">
+            {t.working.map((w: R) => <li key={w.id} className="flex items-start gap-2"><Loader2 size={16} className="mt-0.5 shrink-0 animate-spin text-accent-strong motion-reduce:animate-none" aria-hidden /><span className="deva">{w.text}</span></li>)}
+          </ul>
+        </section>
+      )}
+
       {t.done.length > 0 && (
         <section className="pb-rise rounded-2xl border border-line bg-surface px-5 py-4">
           <h2 className="font-display text-[17px] font-bold">Already done</h2>
@@ -109,6 +126,13 @@ export default function Todo() {
             {t.done.map((d: string) => <li key={d} className="flex items-center gap-2"><Check size={16} className="shrink-0 text-go" aria-hidden />{d}</li>)}
           </ul>
         </section>
+      )}
+
+      {t.problems.total > 0 && (
+        <p className="pb-rise text-[14px] text-muted" data-testid="todo-problems">
+          The engine’s problem log has {t.problems.total} notes: {t.problems.fixed} fixed, {t.problems.accepted} accepted as they are, and {t.problems.open} still open for Claude and the editor. None of them need the team.
+          {' '}{expert ? <Link to={`/ep/${ep}/logs?tab=defects`} className="font-semibold text-accent-strong underline underline-offset-4">Open the log</Link> : 'Switch to Expert to read them.'}
+        </p>
       )}
     </div>
   )

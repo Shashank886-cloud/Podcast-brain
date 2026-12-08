@@ -1,0 +1,106 @@
+import { clsx } from 'clsx'
+import { Link, useParams } from 'react-router-dom'
+import { ArrowLeft, ArrowRight, Check, Film } from 'lucide-react'
+import { useReview, type R } from '../api'
+import { ApprovalAction } from '../actionForms'
+import AskForChanges from '../AskForChanges'
+import { useExpert } from '../mode'
+import { ErrorBox, Loading } from '../ui'
+
+const DOT: Record<string, string> = { red: 'bg-stop', amber: 'bg-wait', green: 'bg-go' }
+const BADGE: Record<string, [string, string]> = {
+  red: ['bg-bad-bg text-bad-fg', 'Look carefully'], amber: ['bg-warn-bg text-warn-fg', 'Needs your OK'], green: ['bg-ok-bg text-ok-fg', 'Ready'],
+}
+const KIND: Record<string, string> = { REEL: 'Reel', CAROUSEL: 'Carousel', COMPILATION: 'Compilation', QUOTE_VERSION: 'Quote card' }
+
+function Preview({ p }: { p: R }) {
+  const head = p.kind === 'QUOTE_VERSION' ? p.quote : p.kind === 'CAROUSEL' ? p.slides[0]?.headline : p.hook
+  return (
+    <div className="flex flex-col items-center gap-4">
+      <div className={clsx('pb-rise relative flex w-[280px] max-w-full flex-col justify-between overflow-hidden rounded-[22px] bg-gradient-to-br from-[#3A3363] to-[#1F1B38] p-5 text-white shadow-[0_24px_60px_rgba(0,0,0,.45)]',
+        p.kind === 'CAROUSEL' || p.kind === 'QUOTE_VERSION' ? 'aspect-[4/5]' : 'aspect-[9/16]')}>
+        <span className="self-start rounded-full bg-white/15 px-2.5 py-0.5 text-[12.5px] font-semibold">{KIND[p.kind]}{p.seconds ? ` · about ${p.seconds} s` : ''}</span>
+        <Film size={40} className="self-center opacity-30" aria-hidden />
+        <span className="deva font-display text-[19px] font-extrabold leading-snug [text-wrap:balance]">{head}</span>
+      </div>
+      {p.when && <p className="text-[13.5px] text-[#C9C5E6]">From the episode at {p.when}</p>}
+      {p.kind === 'CAROUSEL' && p.slides.length > 0 && (
+        <ol className="w-[280px] max-w-full space-y-1.5 text-[13px] text-[#D7D3F0]">
+          {p.slides.map((s: R, i: number) => <li key={s.id} className="deva"><span className="font-semibold text-white">{i + 1}.</span> {s.headline}</li>)}
+        </ol>
+      )}
+    </div>
+  )
+}
+
+export default function Review() {
+  const { ep = '', id = 'first' } = useParams()
+  const expert = useExpert()
+  const q = useReview(ep, id)
+  if (q.isLoading) return <Loading what="Opening the piece" />
+  if (q.error) return <ErrorBox error={q.error} what="this piece" />
+  const p = q.data!
+  const [badgeCls, badgeText] = BADGE[p.tone]
+  return (
+    <div className="-mx-10 -mb-10" data-testid="review">
+      <nav aria-label="Pieces" className="mx-10 mb-4 flex flex-wrap gap-2">
+        {p.all.map((x: R) => (
+          <Link key={x.id} to={`/ep/${ep}/review/${x.id}`} aria-current={x.id === p.id ? 'page' : undefined}
+            className={clsx('rounded-full px-3.5 py-1.5 text-[13.5px] font-semibold ring-1 ring-line', x.id === p.id ? 'bg-accent-strong text-on-accent ring-accent-strong' : 'bg-surface hover:ring-accent')}>{x.name}</Link>
+        ))}
+      </nav>
+      <div className="flex flex-wrap overflow-hidden border-t border-line">
+        <div className="flex flex-[1_1_380px] justify-center bg-[#1B1830] px-6 py-10"><div className="sticky top-8 self-start"><Preview p={p} /></div></div>
+        <div className="flex-[999_1_480px] space-y-6 px-10 py-9">
+          <header className="pb-rise space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={clsx('rounded-full px-3 py-1 text-[13px] font-semibold', badgeCls)}>{badgeText}</span>
+              <span className="text-[14px] text-muted">{p.name}</span>
+              {expert && <span className="font-mono text-[12.5px] text-muted">{p.tech}</span>}
+            </div>
+            <h1 className="font-display text-[clamp(26px,3vw,38px)] font-extrabold leading-[1.1] tracking-tight [text-wrap:balance]">{p.title}</h1>
+            {p.summary && <p className="deva text-[16px] text-muted">{p.summary}</p>}
+            {p.caption && <p className="deva rounded-xl bg-surface-2 px-4 py-3 text-[14.5px] ring-1 ring-line"><span className="font-semibold">Caption: </span>{p.caption}</p>}
+          </header>
+
+          {p.asked && <p className="pb-pop rounded-xl bg-info-bg px-4 py-3 text-[14.5px] text-info-fg">You asked for changes: “{p.asked}”. Claude makes them on the next run, then it comes back here.</p>}
+
+          <section className="space-y-2.5">
+            <h2 className="font-display text-[18px] font-bold">What’s said in it</h2>
+            {p.claims.length === 0 && <p className="text-[14.5px] text-muted">No factual claims in this piece, so there is nothing to fact-check.</p>}
+            {p.claims.map((c: R, n: number) => (
+              <div key={c.id} className="pb-rise flex gap-3 rounded-2xl bg-surface p-4 ring-1 ring-line" style={{ animationDelay: `${0.08 * n}s` }} data-testid="review-claim">
+                <span aria-hidden className={clsx('mt-1.5 h-3 w-3 shrink-0 rounded-full', DOT[c.tone])} />
+                <div className="min-w-0 space-y-1">
+                  <p className="font-semibold">{c.verdict}</p>
+                  {c.backed && <p className="text-[14px] text-muted"><span className="font-semibold text-ink">Backed by research: </span>{c.backed}</p>}
+                  {c.not_backed && <p className="text-[14px] text-muted"><span className="font-semibold text-ink">Not backed: </span>{c.not_backed}</p>}
+                  <details className="text-[13.5px] text-muted">
+                    <summary className="cursor-pointer underline underline-offset-4">What {c.who} says, word for word</summary>
+                    <p className="deva mt-1" lang="hi">{c.said}</p>
+                    {expert && <p className="mt-1 font-mono text-[12px]">{c.tech}</p>}
+                  </details>
+                </div>
+              </div>
+            ))}
+          </section>
+
+          <section className="space-y-2">
+            <h2 className="font-display text-[18px] font-bold">Checks already done</h2>
+            <ul className="space-y-1.5">{p.checks.map((k: string) => <li key={k} className="flex items-start gap-2.5 text-[15px]"><Check size={18} className="mt-0.5 shrink-0 text-go" aria-hidden />{k}</li>)}</ul>
+          </section>
+
+          <div className="flex flex-wrap items-center gap-3 border-t border-line pt-5">
+            {p.needs.map((n: R) => <ApprovalAction key={n.kind} ep={ep} objectId={p.id} type={n.kind} label={n.label} />)}
+            {p.needs.length === 0 && <span className="pb-pop rounded-full bg-ok-bg px-4 py-2 font-semibold text-ok-fg">All approvals given</span>}
+            {!p.asked && <AskForChanges ep={ep} objectId={p.id} name={p.name} />}
+          </div>
+          <div className="flex justify-between text-[14px] font-semibold">
+            {p.prev ? <Link to={`/ep/${ep}/review/${p.prev}`} className="inline-flex items-center gap-1.5 text-accent-strong"><ArrowLeft size={16} aria-hidden />Previous piece</Link> : <span />}
+            {p.next ? <Link to={`/ep/${ep}/review/${p.next}`} className="inline-flex items-center gap-1.5 text-accent-strong">Next piece<ArrowRight size={16} aria-hidden /></Link> : <span />}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

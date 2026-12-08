@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from . import derive, store, timing
+from . import change_request, derive, store, timing
 
 PIECE = {"REL": "Reel", "CAR": "Carousel", "CMP": "Compilation", "QTV": "Quote card"}
 FLAG_TEXT = {
@@ -79,7 +79,9 @@ class Namer:
         s = s or ""
         for sid, name in self.people.items():
             s = s.replace(sid, name)
-        return ID_RE.sub(lambda m: self.piece(m.group(0)), s)
+        s = ID_RE.sub(lambda m: self.piece(m.group(0)).lower(), s)
+        s = re.sub(r"\bOPP_\d{4}'s\b", "this idea's", s)
+        return re.sub(r"\bOPP_\d{4}\b", "this idea", s)
 
 
 def todo(ep: str) -> dict:
@@ -112,7 +114,10 @@ def todo(ep: str) -> dict:
             {"type": "link", "to": "sources", "label": "Add recording"},
             f"Production: {prod.get('summary')} ({prod.get('reason')})", prod.get("evidence") or [])
 
-    items = derive.inbox(ep)
+    asked = change_request.open_for(ep, eid)
+    working = [{"id": oid, "name": nm.piece(oid), "text": f"Making the changes you asked for on {nm.piece(oid).lower()}: “{t}”"}
+               for oid, t in asked.items()]
+    items = [i for i in derive.inbox(ep) if not (i["kind"] == "APPROVAL" and (i["objects"] or [""])[0] in asked)]
     claims = {c["claim_id"]: c for c in eid.get("factual_claims") or []}
     flags = {f["flag_id"]: f for f in eid.get("sensitivity_flags") or []}
 
@@ -159,7 +164,7 @@ def todo(ep: str) -> dict:
                      "It hasn't passed its checks yet.")
             why = " ".join(x for x in [f"“{title}”" if title else None, f"From {when}." if when else None, check] if x)
             add(f"approve-{oid}", "amber", f"Approve {nm.piece(oid).lower()} for {words}", why,
-                {"type": "approve", "object_id": oid,
+                {"type": "approve", "object_id": oid, "review": True,
                  "buttons": [{"kind": x, "label": APPROVAL_BUTTON.get(x, "Approve")} for x in kinds]}, tech, objs)
         elif k == "VALIDATOR_ERROR" and not i.get("note"):
             add(f"check-{objs[0]}", "red", f"A record check failed on {nm.piece(objs[0]).lower()}",
@@ -170,8 +175,16 @@ def todo(ep: str) -> dict:
         ids = [q["objects"][0] for q in quote_items]
         add("quotes", "amber", f"Pick and approve the quote card ({len(ids)} versions)",
             "Podcast Brain wrote several versions of the same quote. Choose which ones go on, then approve the one to post.",
-            {"type": "quote_pick", "object_ids": ids},
+            {"type": "quote_pick", "object_ids": ids, "review_id": ids[0]},
             " · ".join(f"{q['title']}" for q in quote_items), ids)
+
+    # The engine's problem log, summed up: none of it is the team's job, so Simple mode only counts it.
+    defects = store.defect_log(ep)
+    def state(d):
+        disp = (d.get("disposition") or "").upper()
+        return "fixed" if disp.startswith(("FIXED", "CLOSED")) else "accepted" if disp.startswith("ACCEPTED") else "open"
+    states = [state(d) for d in defects]
+    problems = {"total": len(defects), "fixed": states.count("fixed"), "accepted": states.count("accepted"), "open": states.count("open")}
 
     order = {"red": 0, "amber": 1, "green": 2}
     jobs.sort(key=lambda j: order[j["tone"]])
@@ -183,5 +196,5 @@ def todo(ep: str) -> dict:
         "episode_id": ep, "name": name,
         "counts": {"red": sum(j["tone"] == "red" for j in jobs), "amber": sum(j["tone"] == "amber" for j in jobs),
                    "done": len(done)},
-        "jobs": jobs, "done": done,
+        "jobs": jobs, "done": done, "working": working, "problems": problems,
     }

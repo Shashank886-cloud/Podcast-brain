@@ -43,3 +43,23 @@ test('home in Simple mode says how many things need you', async ({ page }) => {
   await expect(page.getByTestId('home-todo-line')).toContainText(/things need you · 2 stuck/)
   expect(await page.locator('main').innerText()).not.toMatch(CODE)
 })
+
+test('Pieces opens one piece at a time, with plain fact-check verdicts', async ({ page }) => {
+  await page.goto(`/ep/${EP}`)
+  await page.getByRole('navigation').getByText('Pieces').click()
+  await expect(page.getByTestId('review')).toContainText('Peak state on paper, old identity on action day')
+  await expect(page.getByTestId('review-claim')).toHaveCount(5)
+  await expect(page.getByTestId('review-claim').first()).toContainText("Fine to post as Ritu Agarwal's own view")
+  await expect(page.getByRole('button', { name: 'OK to make' })).toBeVisible()
+  await page.getByRole('link', { name: 'Next piece' }).click()
+  await expect(page.getByTestId('review')).toContainText('Teen cheezein move karo')
+  await page.getByRole('button', { name: 'Ask for changes' }).click()
+  await expect(page.getByTestId('ask-for-changes')).toContainText('What should change in carousel 1?')
+  await expect(page.getByRole('button', { name: 'Send to Claude' })).toBeDisabled()
+  expect(await page.locator('main').innerText()).not.toMatch(CODE)
+})
+
+test('the to-do list sums up the problem log instead of listing it', async ({ page }) => {
+  await page.goto(`/ep/${EP}/todo`)
+  await expect(page.getByTestId('todo-problems')).toContainText('None of them need the team')
+})

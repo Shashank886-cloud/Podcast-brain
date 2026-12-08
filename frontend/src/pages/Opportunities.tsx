@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useParams } from 'react-router-dom'
-import { useEid, useValidation, type R } from '../api'
+import { useEid, useTimings, useValidation, type R, type TimeSpanData } from '../api'
+import { TimeSpan } from '../timing'
 import { ShortlistAction } from '../actionForms'
 import { Card, Collapse, ErrorBox, Field, IdChip, IdList, Loading, PageHeader, Status, Tabs, currentAuthoritative, scoreOf } from '../ui'
 import { plain } from '../labels'
@@ -29,7 +30,7 @@ export function ApprovalRow({ a, warning }: { a: R; warning?: R }) {
   )
 }
 
-function OppCard({ o, rank, eid, warnings }: { o: R; rank: number; eid: R; warnings: R[] }) {
+function OppCard({ o, rank, eid, warnings, span }: { o: R; rank: number; eid: R; warnings: R[]; span?: TimeSpanData }) {
   const stories = (eid.stories as R[]).filter((s) => o.source_story_ids?.includes(s.story_id))
   const insights = (eid.insights as R[]).filter((s) => o.source_insight_ids?.includes(s.insight_id))
   const approvals = (eid.approvals as R[]).filter((a) => a.object_id === o.opportunity_id)
@@ -47,6 +48,7 @@ function OppCard({ o, rank, eid, warnings }: { o: R; rank: number; eid: R; warni
           </div>
           <h3 className="mt-1.5 font-display text-[17px] font-bold leading-snug">{o.working_title}</h3>
           <p className="mt-1 text-[13.5px] text-muted">{o.audience_question}</p>
+          <TimeSpan span={span} className="mt-1.5" />
         </div>
       </div>
 
@@ -108,6 +110,7 @@ function OppCard({ o, rank, eid, warnings }: { o: R; rank: number; eid: R; warni
 export default function Opportunities() {
   const { ep = '' } = useParams()
   const eid = useEid(ep)
+  const times = useTimings(ep).data || {}
   const val = useValidation(ep)
   const loc = useLocation()
   const [tab, setTab] = useState('all')
@@ -126,7 +129,7 @@ export default function Opportunities() {
         { key: 'all', label: `All (${ranked.length})` }, { key: 'ACCEPTED', label: `Selected (${n('ACCEPTED')})` },
         { key: 'UNDER_REVIEW', label: `Waiting for you (${n('UNDER_REVIEW')})` }, { key: 'DRAFT', label: `Draft (${n('DRAFT')})` },
       ]} />
-      <div className="space-y-4">{shown.map((o) => <OppCard key={o.opportunity_id} o={o} rank={ranked.indexOf(o) + 1} eid={eid.data!} warnings={val.data?.warnings || []} />)}</div>
+      <div className="space-y-4">{shown.map((o) => <OppCard key={o.opportunity_id} o={o} rank={ranked.indexOf(o) + 1} eid={eid.data!} warnings={val.data?.warnings || []} span={times[o.opportunity_id]} />)}</div>
     </div>
   )
 }

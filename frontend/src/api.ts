@@ -85,3 +85,13 @@ export function indexEid(eid: R) {
   for (const s of eid.conversation_map?.sections || []) idx.set(s.map_section_id, { coll: 'map_sections', rec: s })
   return idx
 }
+
+/** Where each piece, cut, slide and opportunity sits in the episode (start and end times). */
+export const useTimings = (ep: string) =>
+  useQuery({ queryKey: ['timings', ep], queryFn: () => get<Record<string, TimeSpanData>>(`/api/episodes/${ep}/timings`), ...long })
+
+export interface TimeRange { start_ms: number; end_ms: number | null; end_guessed: boolean; provisional: boolean; segment_ids: string[]; from: 'cut' | 'segments' }
+export interface TimeSpanData {
+  id: string; ranges: TimeRange[]; first_ms: number | null; last_ms: number | null; untimed_segment_ids: string[]
+  segment_ids: string[]; timed: boolean; approx: boolean; parts?: TimeSpanData[]
+}

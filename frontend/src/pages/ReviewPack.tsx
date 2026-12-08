@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Printer } from 'lucide-react'
-import { useEid, useEpisode, type R } from '../api'
+import { useEid, useEpisode, useTimings, type R } from '../api'
+import { TimeSpan } from '../timing'
 import { Card, Empty, ErrorBox, IdChip, Loading, Status, Verbatim } from '../ui'
 import { plain } from '../labels'
 import { AssetReview, allAssets, qcOutcomeOf } from './Assets'
@@ -16,6 +17,7 @@ export default function ReviewPack() {
   const [sp, setSp] = useSearchParams()
   const eid = useEid(ep)
   const summary = useEpisode(ep)
+  const times = useTimings(ep).data || {}
   const [made] = useState(nowIst)
   // selection lives in local state so a checkbox changes at once; the address bar follows it
   const [only, setOnly] = useState<string[] | null>(() => sp.get('only')?.split(',').filter(Boolean) ?? null)
@@ -93,13 +95,14 @@ export default function ReviewPack() {
           <Card className="p-0">
             <table className="w-full text-[13px]">
               <thead><tr className="border-b border-line text-left text-[11px] uppercase tracking-wider text-muted">
-                <th className="px-3 py-2">Piece</th><th className="px-3 py-2">Title</th><th className="px-3 py-2">Version</th><th className="px-3 py-2">QC</th><th className="px-3 py-2">Your approvals</th>
+                <th className="px-3 py-2">Piece</th><th className="px-3 py-2">Title</th><th className="px-3 py-2">In the episode</th><th className="px-3 py-2">Version</th><th className="px-3 py-2">QC</th><th className="px-3 py-2">Your approvals</th>
               </tr></thead>
               <tbody>
                 {chosen.map((a) => (
                   <tr key={a.id} className="border-b border-line align-top last:border-0">
                     <td className="px-3 py-2">{a.label} <IdChip id={a.id} link={false} /></td>
                     <td className="px-3 py-2">{a.kind === 'QUOTE_VERSION' ? <Verbatim text={a.rec.quote_text} /> : a.rec.working_title}</td>
+                    <td className="px-3 py-2"><TimeSpan span={times[a.id]} label={false} /></td>
                     <td className="px-3 py-2">v{a.rec.object_version}</td>
                     <td className="px-3 py-2"><Status value={a.rec.qc_outcome ?? qcOutcomeOf(d, a.id)} label={a.rec.qc_outcome ?? qcOutcomeOf(d, a.id) ? undefined : 'Not run'} /></td>
                     <td className="px-3 py-2">{approvalsOf(a.id).join(', ') || <span className="text-muted">none yet</span>}</td>
@@ -110,7 +113,8 @@ export default function ReviewPack() {
           </Card>
         )}
         <p className="mt-4 text-[12px] text-muted">
-          Quotes, transcript text and validator messages are printed exactly as stored. Codes are shown in plain words; the stored code is on the piece's page in the console.
+          Times are minutes:seconds from the start of the episode. “About” means the transcript gives only a start time for that line, so the end is where the next line starts; times from captions should be checked against the video before cutting.
+          {' '}Quotes, transcript text and validator messages are printed exactly as stored. Codes are shown in plain words; the stored code is on the piece's page in the console.
         </p>
       </section>
 

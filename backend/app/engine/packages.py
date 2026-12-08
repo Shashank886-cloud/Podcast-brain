@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .. import store, transcribe
+from .. import store, timing, transcribe
 from . import kit
 from .plan import FORMAT_COMPONENT, Step
 
@@ -584,6 +584,13 @@ def _production(ep, step, eid):
     for c in rec["cuts"]:
         seg |= set(c.get("source_segment_ids") or [])
     rec["source_segments_with_context"] = with_context(eid, seg)
+    # Where each cut sits in the episode, read from the cut record or its segments (an end marked
+    # end_is_a_guess is the next segment's start, because the captions carry start times only).
+    spans = timing.timings(eid)
+    rec["cut_times"] = [{"cut_id": c["cut_id"], "times": [
+        {"start_ms": r["start_ms"], "end_ms": r["end_ms"], "end_is_a_guess": r["end_guessed"], "text": timing.range_text(r)}
+        for r in spans[c["cut_id"]]["ranges"]], "segments_without_time": spans[c["cut_id"]]["untimed_segment_ids"]}
+        for c in rec["cuts"]]
     probes = {}
     d = store.episode_dir(ep)
     for a in rec["source_assets"]:
@@ -611,7 +618,7 @@ def _production(ep, step, eid):
          "TARGET ASSET": f"{prd['target_object_id']} ({prd['target_object_type']}), target_object_version {prd.get('target_object_version')}, "
                          f"current version {target.get('object_version')}",
          "TARGET ASSET RECORD": f"In {name} ({coll}).",
-         "CUT RECORDS AND SEGMENTS": f"In {name} (cuts, source_segments_with_context).",
+         "CUT RECORDS AND SEGMENTS": f"In {name} (cuts, source_segments_with_context; start and end of each cut in the episode under cut_times).",
          "SOURCE ASSETS": f"In {name} (source_assets, and ffprobe output under ffprobe)." + ("" if probes else " No ffprobe output was found for the media."),
          "APPROVALS": f"In {name} (approvals).",
          "PRE_PRODUCTION QC": "; ".join(f"{q.get('qc_evaluation_id')}: {q.get('qc_outcome')}" for q in pre) or "NONE",

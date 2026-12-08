@@ -1,8 +1,9 @@
 import { clsx } from 'clsx'
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, Clock, Printer } from 'lucide-react'
-import { useEid, useObjectHistory, useValidation, type R } from '../api'
+import { ArrowLeft, Clock, Download, Printer } from 'lucide-react'
+import { useEid, useObjectHistory, useTimings, useValidation, type R, type TimeSpanData } from '../api'
+import { TimeSpan } from '../timing'
 import {
   Card, Collapse, Emphasis, Empty, ErrorBox, Field, H2, IdChip, IdList, Loading, PageHeader, QC_ONLY_GATES, Status,
   Verbatim, currentAuthoritative, speakerName,
@@ -36,6 +37,7 @@ function editorialApproved(eid: R, id: string) {
 export default function Assets() {
   const { ep = '' } = useParams()
   const eid = useEid(ep)
+  const times = useTimings(ep).data || {}
   if (eid.isLoading) return <Loading what="Loading assets" />
   if (eid.error) return <ErrorBox error={eid.error} what="assets" />
   const list = allAssets(eid.data!)
@@ -43,7 +45,10 @@ export default function Assets() {
     <div>
       <PageHeader eyebrow={<span><span className="font-mono">{ep}</span> › Asset review</span>} title="Asset review"
         sub="Every developed piece, with its QC outcome and your approvals. Open one for the full review pack."
-        right={list.length > 0 && <Link to={`/ep/${ep}/review-pack`} className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-[13px] font-medium hover:border-accent"><Printer size={14} aria-hidden /> Review pack (PDF)</Link>} />
+        right={list.length > 0 && <div className="flex gap-2">
+          <a href={`/api/episodes/${ep}/timings.csv`} download title="One row per piece and per cut or slide: start and end in the episode, for the video editor" className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-[13px] font-medium hover:border-accent"><Download size={14} aria-hidden /> Timestamps (CSV)</a>
+          <Link to={`/ep/${ep}/review-pack`} className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-[13px] font-medium hover:border-accent"><Printer size={14} aria-hidden /> Review pack (PDF)</Link>
+        </div>} />
       {list.length === 0 && <Empty title="No pieces developed yet." next="Pieces appear after the Development stage." />}
       <div className="grid grid-cols-2 gap-4">
         {list.map((a) => {
@@ -60,6 +65,7 @@ export default function Assets() {
                 <div className={clsx('mt-2 font-display text-[16px] font-bold leading-snug', a.kind === 'QUOTE_VERSION' && 'text-[15px]')}>
                   {a.kind === 'QUOTE_VERSION' ? <Verbatim text={a.rec.quote_text} /> : title(a)}
                 </div>
+                <TimeSpan span={times[a.id]} className="mt-2" />
                 <div className="mt-3 flex flex-wrap items-center gap-2 text-[12.5px]">
                   {a.rec.recommendation_status && <><span className="text-muted">status</span><Status value={a.rec.recommendation_status} /></>}
                   {a.kind === 'QUOTE_VERSION' && <Status value={a.rec.version_type} />}
@@ -103,6 +109,7 @@ export function AssetReview({ ep, eid: d, a, pack = false }: { ep: string; eid: 
   const r = a.rec
   const qcOutcome = r.qc_outcome ?? qcOutcomeOf(d, id)
   const auth = currentAuthoritative(r)
+  const times = useTimings(ep).data || {}
   return (
     <div>
       <PageHeader
@@ -118,11 +125,12 @@ export function AssetReview({ ep, eid: d, a, pack = false }: { ep: string; eid: 
           <Field label="Authoritative score">{auth ? <span className="inline-flex items-center gap-2"><span className="font-mono text-[18px] font-semibold">{auth.total_score}</span><Status value={auth.selection_tier} label={`tier ${auth.selection_tier}`} /></span> : <Status value="UNTIERED" label="No score for this version" />}</Field>
           <Field label="Production">{r.production_status ? <Status value={r.production_status} /> : '—'}</Field>
         </div>
+        <div className="mt-4 border-t border-line pt-3"><Field label="Where in the episode"><TimeSpan span={times[id]} label={false} className="text-[14px]" /></Field></div>
       </Card>
 
-      {a.kind === 'REEL' && <ReelBody eid={d} r={r} />}
-      {a.kind === 'COMPILATION' && <CompilationBody eid={d} r={r} />}
-      {a.kind === 'CAROUSEL' && <CarouselBody eid={d} r={r} />}
+      {a.kind === 'REEL' && <ReelBody eid={d} r={r} times={times} />}
+      {a.kind === 'COMPILATION' && <CompilationBody eid={d} r={r} times={times} />}
+      {a.kind === 'CAROUSEL' && <CarouselBody eid={d} r={r} times={times} />}
       {a.kind === 'QUOTE_VERSION' && <QuoteBody eid={d} r={r} />}
 
       <ScoreBreakdown r={r} />
@@ -140,7 +148,9 @@ export function AssetReview({ ep, eid: d, a, pack = false }: { ep: string; eid: 
 
 // ---------------------------------------------------------------- reel / compilation
 
-function CutList({ eid, r }: { eid: R; r: R }) {
+type Times = Record<string, TimeSpanData>
+
+function CutList({ eid, r, times }: { eid: R; r: R; times: Times }) {
   const id = r.reel_id || r.compilation_id
   const all = (eid.cuts as R[]).filter((c) => c.parent_object_id === id)
   const listed = (r.cut_ids as string[]).map((cid) => all.find((c) => c.cut_id === cid)).filter(Boolean) as R[]
@@ -157,6 +167,7 @@ function CutList({ eid, r }: { eid: R; r: R }) {
         {isRemoved && <Status value="NOT_EVALUATED" label="Removed from this version" />}
         <Status value={c.timestamp_status} />
       </div>
+      <TimeSpan span={times[c.cut_id]} className="mt-1.5" />
       <div className="mt-2 space-y-2">
         {(c.source_segment_ids as string[]).map((sid) => {
           const s = segs.get(sid)
@@ -188,7 +199,7 @@ function CutList({ eid, r }: { eid: R; r: R }) {
   )
 }
 
-function ReelBody({ eid, r }: { eid: R; r: R }) {
+function ReelBody({ eid, r, times }: { eid: R; r: R; times: Times }) {
   return (
     <>
       <Card className="mb-2">
@@ -198,7 +209,7 @@ function ReelBody({ eid, r }: { eid: R; r: R }) {
         <ul className="mt-1 space-y-1">{(r.on_screen_text as R[]).map((t, i) => <li key={i} className="flex items-center gap-2 text-[14px]"><IdChip id={t.cut_id} link={false} /><Verbatim text={t.text} /> <span className="text-[11px] text-muted">{t.language}</span></li>)}</ul>
         {r.central_question && <div className="mt-4"><Field label="Central question"><Verbatim text={r.central_question} /></Field></div>}
       </Card>
-      <CutList eid={eid} r={r} />
+      <CutList eid={eid} r={r} times={times} />
       <Card className="mt-4 grid grid-cols-[1fr_200px] gap-6">
         <Field label="Caption"><Verbatim text={r.caption} /></Field>
         <Field label="Estimated duration"><span className="inline-flex items-center gap-1.5 font-mono"><Clock size={14} aria-hidden />{r.estimated_duration_seconds} s</span><div className="text-[12px] text-muted">{r.aspect_ratio}</div></Field>
@@ -208,7 +219,7 @@ function ReelBody({ eid, r }: { eid: R; r: R }) {
   )
 }
 
-function CompilationBody({ eid, r }: { eid: R; r: R }) {
+function CompilationBody({ eid, r, times }: { eid: R; r: R; times: Times }) {
   const np = r.narrative_progression || {}
   return (
     <>
@@ -217,7 +228,7 @@ function CompilationBody({ eid, r }: { eid: R; r: R }) {
         {np.spine_question && <div className="mt-3"><Field label="Spine question"><Verbatim text={np.spine_question} /></Field></div>}
         {np.viewer_promise && <div className="mt-3"><Field label="Viewer promise"><Verbatim text={np.viewer_promise} /></Field></div>}
       </Card>
-      <CutList eid={eid} r={r} />
+      <CutList eid={eid} r={r} times={times} />
       <Card className="mt-4 grid grid-cols-[1fr_200px] gap-6">
         <Field label="Structure"><Verbatim text={np.structure} /></Field>
         <Field label="Estimated duration"><span className="inline-flex items-center gap-1.5 font-mono"><Clock size={14} aria-hidden />{r.estimated_duration_seconds} s</span></Field>
@@ -229,7 +240,7 @@ function CompilationBody({ eid, r }: { eid: R; r: R }) {
 
 // ---------------------------------------------------------------- carousel
 
-function CarouselBody({ eid, r }: { eid: R; r: R }) {
+function CarouselBody({ eid, r, times }: { eid: R; r: R; times: Times }) {
   const slides = (r.slide_ids as string[]).map((sid) => (eid.slides as R[]).find((s) => s.slide_id === sid)).filter(Boolean) as R[]
   return (
     <>
@@ -247,6 +258,7 @@ function CarouselBody({ eid, r }: { eid: R; r: R }) {
             </div>
             <div className="mx-auto mt-2 max-w-[300px] space-y-1.5 text-[12.5px]">
               <div className="flex flex-wrap items-center gap-1"><IdChip id={s.slide_id} link={false} /><span className="text-muted">v{s.object_version}</span><IdList ids={s.claim_ids} empty="" /></div>
+              <TimeSpan span={times[s.slide_id]} label={false} />
               <Collapse summary="Visual direction"><div className="space-y-1 text-muted">{String(s.visual_direction || '').split(' | ').map((p: string, i: number) => <div key={i}>{p}</div>)}</div></Collapse>
             </div>
           </div>

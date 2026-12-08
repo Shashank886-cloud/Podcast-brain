@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import actions, derive, drive, search, store
 from . import episodes as new_episode
-from . import media, quote_pick, task_detail, transcribe, transcript_accept
+from . import media, quote_pick, task_detail, timing, transcribe, transcript_accept
 from .engine import auto as engine_auto, orchestration as engine_orch, production as engine_prod, settings as engine_settings
 from .engine import dryrun as engine_dryrun, merge as engine_merge, plan as engine_plan, runner as engine_runner
 
@@ -50,6 +50,18 @@ def episode(ep: str):
 @app.get("/api/episodes/{ep}/eid")
 def eid(ep: str):
     return store.load_eid(_ep(ep))
+
+
+@app.get("/api/episodes/{ep}/timings")
+def timings(ep: str):
+    """Where each piece, cut, slide and opportunity sits in the episode (start and end times)."""
+    return timing.timings(store.load_eid(_ep(ep)))
+
+
+@app.get("/api/episodes/{ep}/timings.csv")
+def timings_csv(ep: str):
+    return PlainTextResponse(timing.as_csv(store.load_eid(_ep(ep))), media_type="text/csv",
+                             headers={"Content-Disposition": f'attachment; filename="{ep}_timestamps.csv"'})
 
 
 @app.get("/api/episodes/{ep}/pipeline")

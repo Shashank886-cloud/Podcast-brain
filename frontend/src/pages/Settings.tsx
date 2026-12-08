@@ -100,7 +100,7 @@ export default function Settings() {
             </Card>
           </section>
           <div className="flex items-center gap-3">
-            <button onClick={save} className="rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-white">Save settings</button>
+            <button onClick={save} className="rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-on-accent">Save settings</button>
             {msg && <span role={msg.ok ? 'status' : 'alert'} className={`text-[13px] ${msg.ok ? 'text-ok-fg' : 'text-bad-fg'}`}>{msg.text}</span>}
           </div>
         </div>

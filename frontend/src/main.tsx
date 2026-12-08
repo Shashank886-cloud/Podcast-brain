@@ -14,6 +14,7 @@ import '@fontsource/noto-sans-devanagari/600.css'
 import '@fontsource/noto-sans/400.css'
 import './index.css'
 import App from './App'
+import { ModeProvider } from './mode'
 
 const qc = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } })
 
@@ -21,7 +22,9 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={qc}>
       <BrowserRouter>
-        <App />
+        <ModeProvider>
+          <App />
+        </ModeProvider>
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,

@@ -87,17 +87,17 @@ export function ActionDialog({ ep, action, title, open, onClose, children, param
       <div className="flex items-center justify-end gap-2 border-t border-line px-6 py-3">
         {stage === 'form' && <>
           <button onClick={onClose} className="rounded-lg px-3.5 py-2 text-[13.5px] font-medium text-muted hover:bg-surface-2">Cancel</button>
-          <button onClick={doPreview} disabled={!valid || busy} className="rounded-lg bg-accent-strong px-3.5 py-2 text-[13.5px] font-semibold text-white disabled:opacity-50">{busy ? 'Building preview…' : 'Preview the change'}</button>
+          <button onClick={doPreview} disabled={!valid || busy} className="rounded-lg bg-accent-strong px-3.5 py-2 text-[13.5px] font-semibold text-on-accent disabled:opacity-50">{busy ? 'Building preview…' : 'Preview the change'}</button>
         </>}
         {stage === 'preview' && preview && <>
           <span className="mr-auto text-[12.5px] text-muted">Nothing has been written yet.</span>
           <button onClick={() => setStage('form')} className="rounded-lg px-3.5 py-2 text-[13.5px] font-medium text-muted hover:bg-surface-2">Back</button>
-          <button onClick={doConfirm} disabled={!preview.can_confirm} className="rounded-lg bg-accent-strong px-3.5 py-2 text-[13.5px] font-semibold text-white disabled:opacity-50">
+          <button onClick={doConfirm} disabled={!preview.can_confirm} className="rounded-lg bg-accent-strong px-3.5 py-2 text-[13.5px] font-semibold text-on-accent disabled:opacity-50">
             Confirm and store EID v{String(preview.new_eid_version).padStart(4, '0')}
           </button>
         </>}
         {stage === 'running' && <span className="text-[13.5px] text-muted" role="status">Running the write sequence…</span>}
-        {stage === 'report' && <button onClick={onClose} className="rounded-lg bg-accent-strong px-3.5 py-2 text-[13.5px] font-semibold text-white">Done</button>}
+        {stage === 'report' && <button onClick={onClose} className="rounded-lg bg-accent-strong px-3.5 py-2 text-[13.5px] font-semibold text-on-accent">Done</button>}
       </div>
     </dialog>
   )

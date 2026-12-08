@@ -1,0 +1,187 @@
+"""The to-do list for Simple mode: what is waiting on a person, in plain sentences.
+
+Read-only. It re-words what the decisions inbox and the pipeline already say, so a
+team member who has never seen the dossier can act on it. Every job keeps the codes
+and rules it came from under `details`, for Expert mode.
+"""
+from __future__ import annotations
+
+import re
+
+from . import derive, store, timing
+
+PIECE = {"REL": "Reel", "CAR": "Carousel", "CMP": "Compilation", "QTV": "Quote card"}
+FLAG_TEXT = {
+    "PERSONAL_PRIVATE_INFORMATION": "private family details",
+    "NAMED_THIRD_PARTY": "a named person who isn't on the show",
+    "MEDICAL_HEALTH": "health advice",
+    "MENTAL_HEALTH": "mental health",
+    "POTENTIALLY_DEFAMATORY": "something that could harm someone's reputation",
+    "UNVERIFIED_SERIOUS_ALLEGATION": "a serious accusation that hasn't been checked",
+    "FINANCIAL_ADVICE": "money advice",
+}
+APPROVAL_WORDS = {"PRODUCTION": "making", "PUBLICATION": "posting", "EDITORIAL": "use"}
+APPROVAL_BUTTON = {"PRODUCTION": "OK to make", "PUBLICATION": "OK to post", "EDITORIAL": "Approve"}
+DONE_TEXT = {
+    "REGISTRATION": "Episode files registered",
+    "TRANSCRIPT": "Transcript written and accepted",
+    "DISCOVERY": "Post ideas found",
+    "SHORTLIST": "Ideas picked for making",
+    "DEVELOPMENT": "Pieces written",
+    "VERIFICATION": "Every claim in your pieces fact-checked",
+    "QC": "Pieces quality-checked",
+    "REVISION": "Pieces fixed and checked again",
+    "ACCEPTANCE": "Pieces accepted",
+    "PRODUCTION": "Video files made",
+    "DISTRIBUTION": "Posts written",
+    "PUBLICATION": "Cleared for posting",
+}
+ID_RE = re.compile(r"\b(?:REL|CAR|CMP|QTV)_\d{4}\b")
+
+
+def _first_sentence(text: str | None, limit: int = 200) -> str:
+    t = (text or "").strip()
+    m = re.match(r"(.+?[.!?])(\s|$)", t)
+    t = m.group(1) if m else t
+    return t if len(t) <= limit else t[: limit - 1].rstrip() + "…"
+
+
+class Namer:
+    """Plain names for pieces and people: 'Reel 1', 'Ritu Agarwal'."""
+
+    def __init__(self, eid: dict):
+        self.people = {s["speaker_id"]: s.get("display_name") or "the speaker" for s in eid.get("speakers") or []}
+        self.records: dict[str, dict] = {}
+        self.names: dict[str, str] = {}
+        for coll, idf, _ in derive.ASSET_COLLECTIONS:
+            for n, r in enumerate(eid.get(coll) or [], 1):
+                oid = r[idf]
+                self.records[oid] = r
+                self.names[oid] = f"{PIECE[oid[:3]]}{' version' if oid.startswith('QTV') else ''} {n}"
+        self.times = timing.timings(eid)
+
+    def piece(self, oid: str) -> str:
+        return self.names.get(oid, oid)
+
+    def title(self, oid: str) -> str | None:
+        return (self.records.get(oid) or {}).get("working_title")
+
+    def when(self, oid: str) -> str | None:
+        t = self.times.get(oid) or {}
+        rs = t.get("ranges") or []
+        if not rs:
+            return None
+        first, last = rs[0], rs[-1]
+        return timing.range_text({**first, "end_ms": last.get("end_ms"), "end_guessed": last.get("end_guessed")})
+
+    def text(self, s: str | None) -> str:
+        """Swap speaker and piece codes in free text for names."""
+        s = s or ""
+        for sid, name in self.people.items():
+            s = s.replace(sid, name)
+        return ID_RE.sub(lambda m: self.piece(m.group(0)), s)
+
+
+def todo(ep: str) -> dict:
+    eid = store.load_eid(ep)
+    nm = Namer(eid)
+    jobs: list[dict] = []
+
+    def add(jid, tone, title, why, action, details, codes):
+        jobs.append({"id": jid, "tone": tone, "title": title, "why": why, "action": action,
+                     "details": details, "codes": codes})
+
+    pipe = derive.pipeline(ep)
+    stages = {s["key"]: s for s in pipe["stages"]}
+
+    # Stuck stages first: these are red.
+    tr = stages.get("TRANSCRIPT", {})
+    if tr.get("status") == "BLOCKED":
+        if "accept" in (tr.get("reason") or "").lower():
+            add("transcript", "amber", "Accept the transcript",
+                "Read it through and confirm who is speaking. Nothing else can start until it is accepted.",
+                {"type": "transcript"}, tr.get("summary", ""), [])
+        else:
+            add("transcript", "red", "Add the transcript",
+                "Nothing can start without it. Add a file or a Google Drive link, or let Podcast Brain write it from the audio.",
+                {"type": "link", "to": "sources", "label": "Add transcript"}, tr.get("summary", ""), [])
+    prod = stages.get("PRODUCTION", {})
+    if prod.get("status") == "BLOCKED" and "audio" in (prod.get("reason") or "").lower():
+        add("audio", "red", "Add the episode audio or video",
+            "The reels and compilations can't be cut until the recording is here. Drop the file in, or pick it from Google Drive.",
+            {"type": "link", "to": "sources", "label": "Add recording"},
+            f"Production: {prod.get('summary')} ({prod.get('reason')})", prod.get("evidence") or [])
+
+    items = derive.inbox(ep)
+    claims = {c["claim_id"]: c for c in eid.get("factual_claims") or []}
+    flags = {f["flag_id"]: f for f in eid.get("sensitivity_flags") or []}
+
+    quote_items = [i for i in items if i["kind"] == "APPROVAL" and (i["objects"] or [""])[0].startswith("QTV")]
+    for i in items:
+        k, objs = i["kind"], i["objects"]
+        tech = f"{i['title']} · {i['reason']} · Rule: {i['rule']}"
+        if k == "TRANSCRIPT" and not any(j["id"] == "transcript" for j in jobs):
+            add("transcript", "amber", "Accept the transcript", "Read it through and confirm who is speaking.",
+                {"type": "transcript"}, tech, objs)
+        elif k == "SHORTLIST":
+            n = len(objs)
+            add("ideas", "amber", f"Say yes or no to {n} post idea{'s' if n != 1 else ''}",
+                "Podcast Brain found these in the conversation. Pick the ones worth making, and in which format.",
+                {"type": "link", "to": "opportunities", "label": "Start"}, tech, objs)
+        elif k == "FLAG_REVIEW":
+            f = flags.get(objs[0], {})
+            what = FLAG_TEXT.get(f.get("flag_category") or "", "a sensitive moment")
+            senior = i["decided_by"] == "Senior reviewer"
+            add(f"flag-{objs[0]}", "red" if f.get("severity") in ("HIGH", "CRITICAL") else "amber",
+                f"Check a sensitive moment: {what}",
+                nm.text(_first_sentence(f.get("description"))) + (" A senior reviewer has to decide this one." if senior else ""),
+                {"type": "flag", "flag_id": objs[0]}, tech, objs)
+        elif k == "FACTUAL_VERIFICATION":
+            c = claims.get(objs[0], {})
+            who = nm.people.get(c.get("speaker_id"), "The speaker")
+            ok = _first_sentence(c.get("supported_portion"), 110)
+            not_ok = _first_sentence(c.get("unsupported_portion"), 110)
+            why = f"{who} makes a claim that matters if it's wrong. Supported: {ok} Not supported: {not_ok}"
+            if i.get("note", "").startswith("Used in"):
+                why += " " + nm.text(i["note"]) + "."
+            add(f"claim-{objs[0]}", "amber", "Sign off a fact-check", why,
+                {"type": "link", "to": f"claims/{objs[0]}", "label": "Open the fact-check"}, tech, objs)
+        elif k == "APPROVAL" and not objs[0].startswith("QTV"):
+            oid = objs[0]
+            kinds = i.get("approval_kinds") or []
+            words = " and ".join(APPROVAL_WORDS.get(x, x.lower()) for x in kinds) or "use"
+            when = nm.when(oid)
+            title = nm.title(oid)
+            rec = nm.records.get(oid, {})
+            qc = rec.get("qc_outcome")
+            check = ("It passed its checks." if qc == "PASS" else
+                     "It passed its checks, with small notes." if qc == "PASS_WITH_NOTES" else
+                     "It hasn't passed its checks yet.")
+            why = " ".join(x for x in [f"“{title}”" if title else None, f"From {when}." if when else None, check] if x)
+            add(f"approve-{oid}", "amber", f"Approve {nm.piece(oid).lower()} for {words}", why,
+                {"type": "approve", "object_id": oid,
+                 "buttons": [{"kind": x, "label": APPROVAL_BUTTON.get(x, "Approve")} for x in kinds]}, tech, objs)
+        elif k == "VALIDATOR_ERROR" and not i.get("note"):
+            add(f"check-{objs[0]}", "red", f"A record check failed on {nm.piece(objs[0]).lower()}",
+                "Something in its record doesn't add up. Ask Claude to fix it before it is made.",
+                {"type": "link", "to": "validation", "label": "See the check"}, tech, objs)
+
+    if quote_items:
+        ids = [q["objects"][0] for q in quote_items]
+        add("quotes", "amber", f"Pick and approve the quote card ({len(ids)} versions)",
+            "Podcast Brain wrote several versions of the same quote. Choose which ones go on, then approve the one to post.",
+            {"type": "quote_pick", "object_ids": ids},
+            " · ".join(f"{q['title']}" for q in quote_items), ids)
+
+    order = {"red": 0, "amber": 1, "green": 2}
+    jobs.sort(key=lambda j: order[j["tone"]])
+    done = [DONE_TEXT[s["key"]] for s in pipe["stages"] if s["status"] == "DONE" and s["key"] in DONE_TEXT]
+    ep_rec = eid.get("episode") or {}
+    guests = [s.get("display_name") for s in eid.get("speakers") or [] if (s.get("speaker_role") or s.get("role") or "").upper() == "GUEST"]
+    name = ep_rec.get("episode_title") or (f"{' and '.join(g for g in guests if g)} episode" if guests else ep)
+    return {
+        "episode_id": ep, "name": name,
+        "counts": {"red": sum(j["tone"] == "red" for j in jobs), "amber": sum(j["tone"] == "amber" for j in jobs),
+                   "done": len(done)},
+        "jobs": jobs, "done": done,
+    }

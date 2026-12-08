@@ -112,7 +112,7 @@ function MergeAction({ ep, run, onOpen, onClose }: { ep: string; run: R; onOpen:
   const valid = !!d && !d.conflicts.length && !Object.keys(d.unknown).length && Object.values(reject).every((v) => v.trim()) && (!needsConv || conv === 'G24')
   return (
     <>
-      {run.status === 'replied' && <button onClick={() => { setReject({}); setApply(null); setConv(''); setOpen(true); onOpen() }} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-white">
+      {run.status === 'replied' && <button onClick={() => { setReject({}); setApply(null); setConv(''); setOpen(true); onOpen() }} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-on-accent">
         Review and merge…
       </button>}
       <ActionDialog ep={ep} action="merge_task" title={`Merge ${run.task_id} into the dossier`} open={open} onClose={() => { setOpen(false); onClose() }} valid={valid}
@@ -194,13 +194,13 @@ function RunCard({ r, onResume, onCorrect, onChanged, busy, onMerging }: { r: R;
       {(r.status === 'replied' || r.status === 'merged') && <MergeAction ep={r.episode_id} run={r} onOpen={() => onMerging(r.run_id)} onClose={() => onMerging(null)} />}
       <ProductionPanel r={r} onChanged={onChanged} />
       {r.status === 'no_json' && !r.corrections && (
-        <button onClick={onCorrect} disabled={busy} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-white disabled:opacity-40">
+        <button onClick={onCorrect} disabled={busy} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-on-accent disabled:opacity-40">
           Send the correction message
         </button>
       )}
       {r.defect_id && <p className="mt-2 text-[13px]">Logged as <b>{r.defect_id}</b> in the <Link className="text-accent-strong underline" to={`/ep/${r.episode_id}/logs`}>defect log</Link>.</p>}
       {canResume && (
-        <button onClick={onResume} disabled={busy} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-white disabled:opacity-40">
+        <button onClick={onResume} disabled={busy} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-on-accent disabled:opacity-40">
           <RotateCcw size={16} aria-hidden /> Resume
         </button>
       )}
@@ -258,7 +258,7 @@ export default function Run() {
                 <div className="mt-1 text-[13px] text-muted">Why now: {p.next.reason}</div>
                 {!p.next.needs_agent ? <StatusWriteAction ep={ep} title={p.next.title} /> : <>
                 <div className="mt-4 flex flex-wrap gap-2">
-                  <button onClick={() => runDry()} disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-white disabled:opacity-40">
+                  <button onClick={() => runDry()} disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-on-accent disabled:opacity-40">
                     <FlaskConical size={16} aria-hidden /> {busy ? 'Building the package…' : 'Dry run'}
                   </button>
                   <button onClick={() => setConfirming(true)} disabled={busy || !claude?.installed || confirming}
@@ -278,7 +278,7 @@ export default function Run() {
                       <li>Nothing is merged into the EID. Merging is a separate step you confirm.</li>
                     </ul>
                     <div className="mt-3 flex gap-2">
-                      <button onClick={() => act(`/api/episodes/${ep}/engine/run`, { step: p.next })} disabled={busy} className="rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-white disabled:opacity-40">{busy ? 'Starting…' : 'Start the run'}</button>
+                      <button onClick={() => act(`/api/episodes/${ep}/engine/run`, { step: p.next })} disabled={busy} className="rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-on-accent disabled:opacity-40">{busy ? 'Starting…' : 'Start the run'}</button>
                       <button onClick={() => setConfirming(false)} className="rounded-lg border border-line px-4 py-2 text-[13.5px]">Cancel</button>
                     </div>
                   </div>

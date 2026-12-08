@@ -17,6 +17,11 @@
   --color-accent-strong: var(--pb-accent-strong);
   --color-accent-soft: var(--pb-accent-soft);
   --color-fresh: var(--pb-fresh);
+  --color-track: var(--pb-track);
+  --color-on-accent: var(--pb-on-accent);
+  --color-go: var(--pb-go);
+  --color-wait: var(--pb-wait);
+  --color-stop: var(--pb-stop);
 
   --color-ok-bg: var(--pb-ok-bg);   --color-ok-fg: var(--pb-ok-fg);
   --color-warn-bg: var(--pb-warn-bg); --color-warn-fg: var(--pb-warn-fg);
@@ -29,6 +34,7 @@
   --pb-canvas: #F7F5F0; --pb-surface: #FFFFFF; --pb-surface-2: #FBFAF7;
   --pb-ink: #20212A; --pb-muted: #5F6068; --pb-line: #E7E4DC;
   --pb-accent: #7770E8; --pb-accent-strong: #5B53D6; --pb-accent-soft: #EEEDFC; --pb-fresh: #C8E8B2;
+  --pb-on-accent: #FFFFFF; --pb-track: #ECE9E2; --pb-go: #2E9D5B; --pb-wait: #E09A1A; --pb-stop: #E2483D;
   --pb-ok-bg: #E3F3D8; --pb-ok-fg: #2F6B1F;
   --pb-warn-bg: #FCEFD3; --pb-warn-fg: #8A5A00;
   --pb-bad-bg: #FBE1E1; --pb-bad-fg: #A12626;
@@ -38,14 +44,16 @@
 }
 @media screen {
 .dark {
-  --pb-canvas: #15161C; --pb-surface: #1E1F27; --pb-surface-2: #23242D;
-  --pb-ink: #ECEBF2; --pb-muted: #A3A4AE; --pb-line: #33343F;
-  --pb-accent: #8C86F0; --pb-accent-strong: #A9A4F6; --pb-accent-soft: #2A2840; --pb-fresh: #3F5A33;
-  --pb-ok-bg: #1F3320; --pb-ok-fg: #9FD88A;
+  /* Night studio */
+  --pb-canvas: #12101C; --pb-surface: #1D1A2E; --pb-surface-2: #181527;
+  --pb-ink: #F3F1FB; --pb-muted: #BDB8D6; --pb-line: #2E2A45;
+  --pb-accent: #9C93FF; --pb-accent-strong: #9C93FF; --pb-accent-soft: #2A2550; --pb-fresh: #3F5A33;
+  --pb-on-accent: #12101C; --pb-track: #26223A; --pb-go: #45C97B; --pb-wait: #F2B13B; --pb-stop: #FF6157;
+  --pb-ok-bg: #173A27; --pb-ok-fg: #7EE0A4;
   --pb-warn-bg: #3A2D12; --pb-warn-fg: #F2C66B;
-  --pb-bad-bg: #3D1E20; --pb-bad-fg: #F4A3A3;
-  --pb-none-bg: #2C2D35; --pb-none-fg: #C2C3CC;
-  --pb-info-bg: #2A2840; --pb-info-fg: #C3BFFA;
+  --pb-bad-bg: #3D1E20; --pb-bad-fg: #FF9A92;
+  --pb-none-bg: #26223A; --pb-none-fg: #C9C5E0;
+  --pb-info-bg: #2A2550; --pb-info-fg: #CFCAFF;
   color-scheme: dark;
 }
 }
@@ -55,6 +63,18 @@ body { background: var(--pb-canvas); color: var(--pb-ink); font-family: var(--fo
 .deva { font-family: var(--font-deva); line-height: 1.75; }
 :focus-visible { outline: 2px solid var(--pb-accent-strong); outline-offset: 2px; border-radius: 6px; }
 [data-noring]:focus-visible { outline: none; } /* the surrounding box shows focus instead */
+
+/* Motion: one gentle entrance, a pop for a finished job, a pulse for anything stuck. */
+@keyframes pb-rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes pb-pop { 0% { opacity: 0; transform: scale(.75); } 60% { transform: scale(1.06); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes pb-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--pb-stop) 55%, transparent); } 100% { box-shadow: 0 0 0 12px transparent; } }
+.pb-rise { animation: pb-rise .5s cubic-bezier(.2,.7,.2,1) both; }
+.pb-pop { animation: pb-pop .45s ease-out both; }
+.pb-pulse { animation: pb-pulse 1.8s ease-out infinite; }
+.pb-press { transition: transform .15s ease, box-shadow .25s ease, background-color .25s ease, opacity .2s; }
+.pb-press:hover { transform: translateY(-1px); }
+.pb-press:active { transform: scale(.97); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 @media print {
   @page { size: A4; margin: 14mm 12mm; }

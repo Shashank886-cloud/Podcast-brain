@@ -35,7 +35,7 @@ export default function NewEpisode() {
           <input id="ne-title" value={title} onChange={(e) => { setTitle(e.target.value); setPv(null) }} className="mt-1 w-full rounded-lg border border-line bg-canvas px-3 py-2 text-[14px]" />
           <label className="mt-3 block text-[12.5px] font-semibold" htmlFor="ne-podcast">Podcast name <span className="font-normal text-muted">(optional)</span></label>
           <input id="ne-podcast" value={podcast} onChange={(e) => { setPodcast(e.target.value); setPv(null) }} className="mt-1 w-full rounded-lg border border-line bg-canvas px-3 py-2 text-[14px]" />
-          {!pv && <button disabled={busy || !title.trim()} className="mt-4 rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-white disabled:opacity-40">Preview</button>}
+          {!pv && <button disabled={busy || !title.trim()} className="mt-4 rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-on-accent disabled:opacity-40">Preview</button>}
         </form>
         {pv && (
           <div className="mt-5 border-t border-line pt-4" aria-label="Preview">
@@ -44,7 +44,7 @@ export default function NewEpisode() {
             <ol className="mt-2 list-decimal space-y-1 pl-5 text-[13.5px]">{(pv.steps as string[]).map((s) => <li key={s}>{s}</li>)}</ol>
             <p className="mt-3 text-[12.5px] text-muted">{pv.note}</p>
             <div className="mt-4 flex gap-2">
-              <button onClick={confirm} disabled={busy} className="rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-white disabled:opacity-40">{busy ? 'Creating…' : `Create ${pv.episode_id}`}</button>
+              <button onClick={confirm} disabled={busy} className="rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-on-accent disabled:opacity-40">{busy ? 'Creating…' : `Create ${pv.episode_id}`}</button>
               <button onClick={() => setPv(null)} className="rounded-lg border border-line px-4 py-2 text-[13.5px]">Change</button>
             </div>
           </div>

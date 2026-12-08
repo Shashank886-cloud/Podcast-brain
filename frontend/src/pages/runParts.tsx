@@ -7,7 +7,7 @@ import { Card, Collapse } from '../ui'
 
 const fmtTok = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n))
 const fmtTime = (t?: string) => (t ? t.replace('T', ' ').slice(0, 16) : '')
-const btn = 'inline-flex items-center gap-2 rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-white disabled:opacity-40'
+const btn = 'inline-flex items-center gap-2 rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-on-accent disabled:opacity-40'
 
 function elapsed(s: number) {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60)

@@ -63,3 +63,12 @@ test('the to-do list sums up the problem log instead of listing it', async ({ pa
   await page.goto(`/ep/${EP}/todo`)
   await expect(page.getByTestId('todo-problems')).toContainText('None of them need the team')
 })
+
+test('a carousel offers ready-to-post images, and says the video is needed first', async ({ page }) => {
+  await page.goto(`/ep/${EP}/review/CAR_0001`)
+  const box = page.getByTestId('carousel-images')
+  await expect(box).toContainText('Ready-to-post images')
+  await expect(box).toContainText('Add the episode video under Media first')
+  await expect(page.getByRole('button', { name: 'Make the images' })).toBeDisabled()
+  expect(await page.locator('main').innerText()).not.toMatch(CODE)
+})

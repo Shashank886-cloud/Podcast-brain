@@ -32,6 +32,7 @@ from .engine import settings as engine_settings
 
 WORKER = Path(__file__).with_name("transcribe_worker.py")
 MEDIA_KINDS = ("VIDEO", "AUDIO")
+MEDIA_EXT = (".mp4", ".mov", ".m4v", ".webm", ".mkv", ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac")
 # Hindi, with English words written the way they sound in Devanagari, as in the supplied transcripts.
 STYLE_PROMPT = ("नमस्ते और वेलकम बैक टू द पॉडकास्ट। आज हम बात करेंगे करियर, फिटनेस, माइंडसेट और गोल्स के बारे में। "
                 "ये टॉपिक बहुत इंटरेस्टिंग है, तो चलिए स्टार्ट करते हैं।")
@@ -117,7 +118,7 @@ def _media_path(ep: str, file_name: str) -> Path:
     p = (store.episode_dir(ep) / "Source Media" / file_name).resolve()
     if p.parent != (store.episode_dir(ep) / "Source Media").resolve() or not p.is_file():
         raise TranscribeProblem("That file isn't one of this episode's video or audio files.")
-    if p.suffix.lower() not in (".mp4", ".mov", ".m4v", ".webm", ".mkv", ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"):
+    if p.suffix.lower() not in MEDIA_EXT:
         raise TranscribeProblem("Only video and audio files can be transcribed.")
     return p
 
@@ -172,9 +173,50 @@ def cancel(job_id: str) -> dict:
     return job(job_id)
 
 
+def choice(ep: str) -> str:
+    """How this episode gets its transcript: "auto" (the console writes it) or "own" (the editor adds one).
+    Episodes without a choice of their own follow the Settings switch."""
+    t = engine_settings.load()["transcription"]
+    return t["episodes"].get(ep) or ("auto" if t["auto"] else "own")
+
+
+def set_choice(ep: str, value: str) -> dict:
+    if value not in ("auto", "own"):
+        raise TranscribeProblem("Choose either: write it automatically, or I'll add a transcript myself.")
+    engine_settings.save({"transcription": {"episodes": {ep: value}}})
+    stopped = started = None
+    if value == "own":
+        stopped = stop_for(ep, "Stopped because you chose to add your own transcript. Nothing was saved.")
+    else:  # media already here and no transcript yet: start on it now
+        files = drive.folder_files(ep)
+        media = [f for f in files if f["folder"] == "Source Media" and Path(f["file_name"]).suffix.lower() in MEDIA_EXT]
+        if media and not any(f["folder"] == "Original Transcript" for f in files) and not active(ep) and status()["available"]:
+            try:
+                started = start(ep, media[-1]["file_name"])["job_id"]
+            except TranscribeProblem:
+                pass
+    return {"episode_id": ep, "choice": value, "stopped": stopped, "started": started}
+
+
+def stop_for(ep: str, why: str) -> str | None:
+    """Stop this episode's automatic transcription, if one is waiting or running."""
+    j = active(ep)
+    if not j:
+        return None
+    cancel(j["job_id"])
+    _update(j["job_id"], message=why)
+    return j["job_id"]
+
+
+def after_transcript_added(ep: str, file_name: str):
+    """The editor added their own transcript: an automatic one for the same episode is no longer wanted."""
+    return stop_for(ep, f"Stopped because you added your own transcript ({file_name}). Nothing was saved.")
+
+
 def after_import(ep: str, kind: str, file_name: str):
-    """Called when a video or audio import finishes: transcribe it if Settings say so and the episode has no transcript."""
-    if kind not in MEDIA_KINDS or not engine_settings.load()["transcription"]["auto"] or not status()["available"]:
+    """Called when a video or audio import finishes: transcribe it if this episode is set to "write it automatically"
+    and it has no transcript yet."""
+    if kind not in MEDIA_KINDS or choice(ep) != "auto" or not status()["available"]:
         return None
     has_transcript = any(f["folder"] == "Original Transcript" for f in drive.folder_files(ep))
     if has_transcript or active(ep):

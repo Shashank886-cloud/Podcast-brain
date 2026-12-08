@@ -119,7 +119,7 @@ def test_settings_switch_auto_off_and_pick_faster(tx):
     c = tx["c"]
     assert c.put("/api/settings", json={"transcription": {"quality": "medium"}}).status_code == 400
     s = c.put("/api/settings", json={"transcription": {"auto": False, "quality": "fast", "names": "Lavi, IMSuccess"}}).json()["settings"]
-    assert s["transcription"] == {"auto": False, "quality": "fast", "names": "Lavi, IMSuccess"}
+    assert s["transcription"] == {"auto": False, "quality": "fast", "names": "Lavi, IMSuccess", "episodes": {}}
     out = c.post("/api/episodes/EP_0003/media?name=talk.m4a&kind=AUDIO", content=tx["audio"].read_bytes()).json()
     assert "transcription_job" not in out
     assert c.get("/api/episodes/EP_0003/engine/plan").json()["gates"][0]["kind"] == "TRANSCRIPT"
@@ -140,3 +140,44 @@ def test_not_set_up_says_what_to_do(tx, monkeypatch):
     assert "transcription_job" not in out
     g = c.get("/api/episodes/EP_0003/engine/plan").json()["gates"][0]
     assert g["kind"] == "TRANSCRIPT" and "isn't set up" in g["reason"]
+
+
+def test_episode_choice_own_transcript_means_no_automatic_one(tx):
+    c = tx["c"]
+    assert c.get("/api/episodes/EP_0003/transcriptions").json()["choice"] == "auto"   # follows Settings
+    assert c.put("/api/episodes/EP_0003/transcription-choice", json={"choice": "maybe"}).status_code == 400
+    assert c.put("/api/episodes/EP_0003/transcription-choice", json={"choice": "own"}).json()["choice"] == "own"
+    out = c.post("/api/episodes/EP_0003/media?name=talk.m4a&kind=AUDIO", content=tx["audio"].read_bytes()).json()
+    assert "transcription_job" not in out
+    g = c.get("/api/episodes/EP_0003/engine/plan").json()["gates"][0]
+    assert g["kind"] == "TRANSCRIPT" and "chose to add" in g["reason"]
+    # other episodes still follow Settings
+    assert c.get("/api/episodes/EP_0002/transcriptions").json()["choice"] == "auto"
+    # changing your mind with the audio already there starts it at once
+    r = c.put("/api/episodes/EP_0003/transcription-choice", json={"choice": "auto"}).json()
+    assert r["started"]
+    [j] = wait(c)
+    assert j["status"] == "done"
+
+
+def test_your_own_transcript_stops_a_running_automatic_one(tx, monkeypatch, tmp_path):
+    monkeypatch.setenv("FAKE_WHISPER_SCENARIO", "slow")
+    c = tx["c"]
+    c.post("/api/episodes/EP_0003/media?name=talk.m4a&kind=AUDIO", content=tx["audio"].read_bytes())
+    time.sleep(1)
+    out = c.post("/api/episodes/EP_0003/media?name=mine.txt&kind=TRANSCRIPT", content="तो फाइनली।\n".encode()).json()
+    assert "automatic transcription was stopped" in out["message"]
+    [j] = wait(c)
+    assert j["status"] == "stopped" and "your own transcript (mine.txt)" in j["message"]
+    names = sorted(p.name for p in (tx["ws"] / EP3 / "Original Transcript").glob("*.txt"))
+    assert names == ["mine.txt"]
+
+
+def test_choosing_own_stops_a_running_one(tx, monkeypatch):
+    monkeypatch.setenv("FAKE_WHISPER_SCENARIO", "slow")
+    c = tx["c"]
+    c.post("/api/episodes/EP_0003/media?name=talk.m4a&kind=AUDIO", content=tx["audio"].read_bytes())
+    time.sleep(1)
+    assert c.put("/api/episodes/EP_0003/transcription-choice", json={"choice": "own"}).json()["stopped"]
+    [j] = wait(c)
+    assert j["status"] == "stopped" and "chose to add your own" in j["message"]

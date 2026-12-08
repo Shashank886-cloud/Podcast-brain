@@ -405,8 +405,12 @@ def _check_and_store(j: dict, part: Path, name: str, via: str = "Google Drive im
                    "--note", f"{ep}: imported {dest.name} ({KINDS[kind]}) by {via}"])
     record["checkpoint"] = cp["output"]
     record["message"] = f"Imported {dest.name} and checked it."
+    if kind == "TRANSCRIPT" and not (extra or {}).get("transcription"):
+        from . import transcribe  # the editor's own transcript wins over one still being written
+        if transcribe.after_transcript_added(ep, dest.name):
+            record["message"] += " The automatic transcription was stopped, since you added your own."
     if kind in ("VIDEO", "AUDIO"):
-        from . import transcribe  # transcribe it now if Settings say so and there is no transcript yet
+        from . import transcribe  # transcribe it now if this episode is set to that and there is no transcript yet
         t = transcribe.after_import(ep, kind, dest.name)
         if t:
             record["transcription_job"] = t["job_id"]

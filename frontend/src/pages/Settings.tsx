@@ -71,7 +71,7 @@ export default function Settings() {
                 ? <p className="mb-3 text-[13px] text-muted" title={`Engine: ${tx.engine} · Model: ${tx.model}`}>Ready. It runs on {tx.where}, offline, with no cost and none of your Claude plan. The first time, it downloads the speech model once ({tx.model_size}).</p>
                 : <p role="status" className="mb-3 text-[13px] text-warn-fg">Not ready on this computer. {tx.reason}</p>)}
               <label className="flex items-center justify-between gap-3 text-[13.5px]">
-                <span>Transcribe a new video or audio file by itself when the episode has no transcript</span>
+                <span>For new episodes, write the transcript automatically from the video or audio (each episode's Sources page can change this)</span>
                 <input type="checkbox" role="switch" aria-label="Transcribe by itself" checked={!!s.transcription.auto} onChange={() => setS({ ...s, transcription: { ...s.transcription, auto: !s.transcription.auto } })} className="h-4 w-4" />
               </label>
               <label className="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3 text-[13.5px]">

@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { CircleAlert, CloudDownload, FileAudio, FileText, FileVideo, ShieldAlert } from 'lucide-react'
-import { post, useImports, type R } from '../api'
+import { AudioLines, CircleAlert, CloudDownload, FileAudio, FileText, FileVideo, ShieldAlert, Square } from 'lucide-react'
+import { post, useImports, useTranscriptions, type R } from '../api'
 import { Card, Empty, ErrorBox, H2, Loading, PageHeader } from '../ui'
 
 export function fmtBytes(n?: number | null) {
@@ -94,11 +94,100 @@ function Job({ j }: { j: R }) {
   )
 }
 
+const fmtClock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+
+const TX_STATE: Record<string, string> = { waiting: 'Waiting its turn', running: 'Working', done: 'Done', failed: 'Stopped', stopped: 'Stopped by you' }
+
+/** One transcription: plain words on screen; engine, model and any error detail in the hover text. */
+function TxJob({ j }: { j: R }) {
+  const qc = useQueryClient()
+  const live = j.status === 'waiting' || j.status === 'running'
+  const pct = j.stage === 'listen' && j.total ? Math.min(100, Math.round((100 * j.done) / j.total)) : null
+  const stop = async () => { await post(`/api/transcriptions/${j.job_id}/stop`); qc.invalidateQueries({ queryKey: ['transcriptions', j.episode_id] }) }
+  const hover = [`Engine: ${j.engine}`, `Model: ${j.model}`, j.detail].filter(Boolean).join('\n')
+  return (
+    <div className="rounded-xl border border-line bg-surface px-4 py-3" data-testid={`transcribe-${j.status}`} title={hover}>
+      <div className="flex items-center justify-between gap-3 text-[13px]">
+        <span className="min-w-0 truncate font-semibold">Transcribing {j.file_name}</span>
+        <span className="flex shrink-0 items-center gap-2 text-muted">{TX_STATE[j.status] ?? j.status}
+          {live && <button onClick={stop} className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-0.5 text-[12px] hover:bg-canvas"><Square size={11} aria-hidden /> Stop</button>}
+        </span>
+      </div>
+      {j.status === 'running' && (
+        <div className="mt-2 h-2 overflow-hidden rounded-full bg-none-bg" role="progressbar" aria-label="Transcription progress" aria-valuenow={pct ?? undefined} aria-valuemin={0} aria-valuemax={100}>
+          <div className={`h-full bg-accent-strong transition-all ${pct == null ? 'w-1/3 animate-pulse' : ''}`} style={pct != null ? { width: `${pct}%` } : undefined} />
+        </div>
+      )}
+      <div className={`mt-2 text-[13px] ${j.status === 'failed' ? 'text-bad-fg' : 'text-muted'}`} aria-live="polite">{j.message}</div>
+    </div>
+  )
+}
+
+/** Automatic transcription: what this computer can do, and every transcription of this episode. */
+function TranscribePanel({ ep }: { ep: string }) {
+  const q = useTranscriptions(ep)
+  const st = q.data?.status as R | undefined
+  const jobs = ((q.data?.jobs || []) as R[]).slice().reverse()
+  if (!st) return null
+  return (
+    <Card className="mt-4">
+      <div className="mb-1 flex items-center gap-2 font-display text-[16px] font-bold"><AudioLines size={18} aria-hidden /> Automatic transcription</div>
+      {st.available ? (
+        <p className="text-[13px] text-muted" title={`Engine: ${st.engine} · Model: ${st.model}`}>
+          When you add the episode's video or audio and there is no transcript yet, the console writes a first draft of the transcript
+          on this computer, using {st.where}. Nothing is sent anywhere and it uses none of your Claude plan. It is told the speech is Hinglish and
+          writes it in Hindi letters, like your other transcripts. Names, jargon and people talking over each other can come out wrong,
+          so the draft is checked by the transcript step and accepted by you before anything uses it.
+          {!st.settings.auto && <b> Starting it by itself is switched off in Settings: press Transcribe next to a file.</b>}
+        </p>
+      ) : <p className="text-[13px] text-warn-fg">Automatic transcription isn't ready on this computer. {st.reason}</p>}
+      {jobs.length > 0 && <div className="mt-3 space-y-2">{jobs.map((j) => <TxJob key={j.job_id} j={j} />)}</div>}
+    </Card>
+  )
+}
+
+function TranscribeButton({ ep, file, done }: { ep: string; file: string; done?: string | null }) {
+  const qc = useQueryClient()
+  const [err, setErr] = useState<string | null>(null)
+  const go = async () => {
+    setErr(null)
+    try {
+      await post(`/api/episodes/${ep}/transcriptions`, { file_name: file, again: !!done })
+      qc.invalidateQueries({ queryKey: ['transcriptions', ep] })
+    } catch (x) { setErr((x as Error).message) }
+  }
+  return (
+    <div className="mt-2 text-[12.5px]">
+      {done && <div className="text-muted">Transcribed into {done}.</div>}
+      <button onClick={go} className="mt-1 inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1 font-semibold hover:bg-canvas">
+        <AudioLines size={14} aria-hidden /> {done ? 'Transcribe again' : 'Transcribe'}
+      </button>
+      {err && <div role="alert" className="mt-1 text-bad-fg">{err}</div>}
+    </div>
+  )
+}
+
+function MachineNote({ t }: { t: R }) {
+  const n = (t.unsure_parts || []).length
+  return (
+    <div className="mt-1 rounded-lg bg-warn-bg px-3 py-2 text-warn-fg" title={`${t.engine} · ${t.model}`}>
+      Written automatically from {t.media_file}. Not checked by a person yet.
+      {n > 0 && <details className="mt-1"><summary className="cursor-pointer">{n} part{n === 1 ? '' : 's'} sounded unclear</summary>
+        <ul className="mt-1 space-y-0.5">{(t.unsure_parts as R[]).map((u) => <li key={u.start}><span className="font-mono">{fmtClock(u.start)}–{fmtClock(u.end)}</span> <span lang="hi">{u.text}</span></li>)}</ul>
+      </details>}
+    </div>
+  )
+}
+
 export default function Sources() {
   const { ep = '' } = useParams()
   const q = useImports(ep)
   const jobs = ((q.data?.jobs || []) as R[]).slice().reverse()
   const files = (q.data?.files || []) as R[]
+  const tq = useTranscriptions(ep)
+  const tst = tq.data?.status as R | undefined
+  const txBusy = ((tq.data?.jobs || []) as R[]).some((j) => j.status === 'waiting' || j.status === 'running')
+  const txDone: Record<string, string | null> = Object.fromEntries(((tq.data?.media || []) as R[]).map((m) => [m.file_name, m.transcript]))
   return (
     <div>
       <PageHeader eyebrow={<span><span className="font-mono">{ep}</span> › Sources</span>} title="Sources"
@@ -106,13 +195,18 @@ export default function Sources() {
       {q.data && !q.data.has_transcript && (
         <div className="mb-5 flex gap-2 rounded-xl border border-warn-fg/30 bg-warn-bg px-4 py-3 text-[13.5px] text-warn-fg" role="status">
           <CircleAlert size={17} className="mt-0.5 shrink-0" aria-hidden />
-          <div><b>Waiting for a transcript.</b> Video or audio alone can't start the episode, because the console doesn't transcribe. Add the transcript as a file, for example through a Google Drive link.</div>
+          <div><b>Waiting for a transcript.</b> {txBusy
+            ? 'The console is writing one from the video or audio now; see Automatic transcription below.'
+            : tst?.available
+              ? 'Add the transcript as a file, or add the video or audio and the console writes a first draft of the transcript itself.'
+              : 'Add the transcript as a file, for example through a Google Drive link. Automatic transcription isn\'t ready on this computer yet.'}</div>
         </div>
       )}
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-6">
         <div>
           <DriveImport ep={ep} />
           {jobs.length > 0 && <div className="mt-4 space-y-2">{jobs.map((j) => <Job key={j.job_id} j={j} />)}</div>}
+          <TranscribePanel ep={ep} />
         </div>
         <div>
           <H2>Files in this episode</H2>
@@ -134,11 +228,13 @@ export default function Sources() {
                   </div>
                   {f.import ? (
                     <div className="mt-2 text-[12.5px]">
-                      <div>Imported from Google Drive on {new Date(f.import.imported_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}</div>
+                      <div>{f.import.transcription ? 'Made on this computer' : /upload/.test(f.import.imported_by) ? 'Uploaded from this computer' : 'Imported from Google Drive'} on {new Date(f.import.imported_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}</div>
+                      {f.import.transcription && <MachineNote t={f.import.transcription} />}
                       <div className="font-mono text-[11.5px] text-muted" title="sha256 checksum">sha256 {f.import.sha256.slice(0, 16)}…</div>
                       <div className="mt-1 text-muted">Not registered in the dossier yet: the Input Manager task does that when the engine runs.</div>
                     </div>
                   ) : <div className="mt-2 text-[12.5px] text-muted">Added to the folder directly.</div>}
+                  {f.folder === 'Source Media' && tst?.available && f.file_name in txDone && <TranscribeButton ep={ep} file={f.file_name} done={txDone[f.file_name]} />}
                 </Card>
               )
             })}

@@ -12,7 +12,10 @@ COMPONENTS = ["Input Manager", "Transcript Intelligence", "Content Intelligence"
               "Compilation Intelligence", "Verification Function", "Quality Control", "Production Engine"]
 MODELS = ["", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "opus", "sonnet", "haiku"]
 DEFAULTS = {"auto_run": {k: False for k in AUTO_KINDS}, "models": {c: "" for c in COMPONENTS},
-            "token_cap_per_episode": 0, "auto_resume_after_limit": True}
+            "token_cap_per_episode": 0, "auto_resume_after_limit": True,
+            # automatic transcription on this computer (app/transcribe.py)
+            "transcription": {"auto": True, "quality": "best", "names": ""}}
+TRANSCRIBE_QUALITY = ["best", "fast"]
 
 
 def path() -> Path:
@@ -50,6 +53,16 @@ def save(new: dict) -> dict:
             s[k] = max(0, int(v or 0))
         elif k == "auto_resume_after_limit":
             s[k] = bool(v)
+        elif k == "transcription" and isinstance(v, dict):
+            t = s["transcription"]
+            if "auto" in v:
+                t["auto"] = bool(v["auto"])
+            if "quality" in v:
+                if v["quality"] not in TRANSCRIBE_QUALITY:
+                    raise ValueError("Transcription quality is either best or fast.")
+                t["quality"] = v["quality"]
+            if "names" in v:
+                t["names"] = str(v["names"] or "")[:600]
     p = path()
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(s, indent=1), encoding="utf-8")

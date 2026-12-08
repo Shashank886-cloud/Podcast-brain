@@ -10,9 +10,9 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import actions, derive, drive, search, store
+from . import actions, change_request, derive, drive, search, store
 from . import episodes as new_episode
-from . import media, quote_pick, task_detail, timing, transcribe, todo, transcript_accept
+from . import media, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
 from .engine import auto as engine_auto, orchestration as engine_orch, production as engine_prod, settings as engine_settings
 from .engine import dryrun as engine_dryrun, merge as engine_merge, plan as engine_plan, runner as engine_runner
 
@@ -83,6 +83,22 @@ def validation_run(ep: str):
 @app.get("/api/episodes/{ep}/inbox")
 def inbox(ep: str):
     return derive.inbox(_ep(ep))
+
+
+@app.post("/api/episodes/{ep}/change-requests")
+def change_request_add(ep: str, body: dict = Body(...)):
+    try:
+        return change_request.record(_ep(ep), body.get("object_id") or "", body.get("text") or "")
+    except actions.ActionError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/episodes/{ep}/review/{object_id}")
+def review_view(ep: str, object_id: str):
+    try:
+        return review.view(_ep(ep), object_id)
+    except KeyError:
+        raise HTTPException(404, f"No piece called {object_id} in {ep}.")
 
 
 @app.get("/api/episodes/{ep}/todo")

@@ -466,7 +466,10 @@ def _develop(ep, step, eid):
     if revision:
         qc = [q for q in eid.get("qc_records") or [] if q.get("object_id") == aid and q.get("qc_evaluation_id") == t.get("qc_evaluation_id")]
         rec["qc_records_to_address"] = qc
-        qc_note = f"Revise {aid} (now v{asset.get('object_version')}) to address QC evaluation {t.get('qc_evaluation_id')} ({len(qc)} records in the records file). "
+        qc_note = (f"Revise {aid} (now v{asset.get('object_version')}) to make the changes the editor asked for, in the editor's own words: "
+                   f"«{t['change_request']}». Change only what this asks for and keep every other field as it is. "
+                   if t.get("change_request") else
+                   f"Revise {aid} (now v{asset.get('object_version')}) to address QC evaluation {t.get('qc_evaluation_id')} ({len(qc)} records in the records file). ")
     redact = None
     if fmt == "COMPILATION":
         rec, removed = redact_scores(rec, "COMPILATION")

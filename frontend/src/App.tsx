@@ -25,6 +25,7 @@ import SettingsPage from './pages/Settings'
 import TaskDetail from './pages/TaskDetail'
 import MediaPage from './pages/Media'
 import Todo from './pages/Todo'
+import Review from './pages/Review'
 import { episodeName } from './pages/Home'
 import { ModeSwitch, useExpert } from './mode'
 
@@ -61,7 +62,7 @@ function EpisodeNav({ ep }: { ep: string }) {
   if (!expert) return (
     <div className="mt-1 space-y-0.5 border-l border-line pl-2 ml-3">
       <NavItem to={base} end icon={ListChecks} badge={todo.data?.jobs.length}>To-do</NavItem>
-      <NavItem to={`${base}/assets`} icon={Layers}>Pieces</NavItem>
+      <NavItem to={`${base}/review`} icon={Layers}>Pieces</NavItem>
       <NavItem to={`${base}/opportunities`} icon={Sparkles}>Ideas</NavItem>
       <NavItem to={`${base}/transcript`} icon={BookOpenText}>Transcript</NavItem>
       <NavItem to={`${base}/sources`} icon={CloudDownload}>Files</NavItem>
@@ -180,6 +181,8 @@ export default function App() {
           <Route index element={<EpisodeStart />} />
           <Route path="pipeline" element={<Overview />} />
           <Route path="todo" element={<Todo />} />
+          <Route path="review" element={<Review />} />
+          <Route path="review/:id" element={<Review />} />
           <Route path="transcript" element={<Transcript />} />
           <Route path="opportunities" element={<Opportunities />} />
           <Route path="assets" element={<Assets />} />

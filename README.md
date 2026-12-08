@@ -21,7 +21,9 @@ The console reads the workspace folder at `workspace/Podcast_Brain_Workspace` in
 The switch at the top right of every page picks how much the console shows. Each browser remembers its choice.
 
 - **Simple** (the default) is for the team. An episode opens on its **To-do** list: one card per job in plain words, such as "Approve reel 1 for making and posting", with a green, amber or red light and the button that does it. Red means stuck, amber means it needs a look, green means done. Record codes stay hidden behind each card's **Details** link. The menu is short: To-do, Pieces, Ideas, Transcript, Files and Media.
-- **Expert** shows every page below, every record code and every log, as before. The To-do list is there too.
+- **Pieces** (Simple mode) shows one piece at a time: a preview, what is said in it with a plain verdict on each fact-check (for example "Fine to post as Ritu Agarwal's own view"), the checks already done, and the buttons **OK to make**, **OK to post** and **Ask for changes**.
+- **Ask for changes** takes your own words. They are written to the decision log as a change request on that version of the piece, and the next run revises the piece with them, checks it again and brings it back to the to-do list. A change request also reopens an episode you wrapped up.
+- **Expert** shows every page below, every record code and every log, as before. The To-do list and Pieces are there too.
 
 Dark mode follows the computer's setting until someone picks Light or Dark in the menu.
 

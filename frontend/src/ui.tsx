@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm'
 import { explain } from './glossary'
 import { plain } from './labels'
 import type { R } from './api'
+import { useExpert } from './mode'
 
 // ---------------------------------------------------------------- status colours
 
@@ -61,7 +62,8 @@ export const EpContext = createContext<string>('')
 
 export function IdChip({ id, link = true, className }: { id?: string | null; link?: boolean; className?: string }) {
   const ep = useContext(EpContext)
-  if (!id) return null
+  const expert = useExpert()
+  if (!id || !expert) return null   // Simple mode shows no record codes
   const cls = clsx('inline-flex items-center rounded-md border border-line bg-surface-2 px-1.5 py-px font-mono text-[11px] text-muted', className)
   const route = link && ep ? ID_ROUTES.find(([rx]) => rx.test(id)) : undefined
   if (route) return <Link to={route[1](ep, id)} className={clsx(cls, 'hover:border-accent hover:text-accent-strong')}>{id}</Link>
@@ -70,6 +72,8 @@ export function IdChip({ id, link = true, className }: { id?: string | null; lin
 
 export function IdList({ ids, empty = '—' }: { ids?: (string | null)[] | null; empty?: string }) {
   const list = (ids || []).filter(Boolean) as string[]
+  const expert = useExpert()
+  if (!expert && list.length) return null
   if (!list.length) return <span className="text-muted">{empty}</span>
   return <span className="inline-flex flex-wrap gap-1">{list.map((i) => <IdChip key={i} id={i} />)}</span>
 }

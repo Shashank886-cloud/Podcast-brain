@@ -1,3 +1,4 @@
+import { useExpert } from '../mode'
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
@@ -210,6 +211,7 @@ function TranscriptChoice({ ep, choice }: { ep: string; choice: string }) {
 }
 
 export default function Sources() {
+  const expert = useExpert()
   const { ep = '' } = useParams()
   const q = useImports(ep)
   const jobs = ((q.data?.jobs || []) as R[]).slice().reverse()
@@ -220,7 +222,7 @@ export default function Sources() {
   const txDone: Record<string, string | null> = Object.fromEntries(((tq.data?.media || []) as R[]).map((m) => [m.file_name, m.transcript]))
   return (
     <div>
-      <PageHeader eyebrow={<span><span className="font-mono">{ep}</span> › Sources</span>} title="Sources"
+      <PageHeader eyebrow={expert ? <span><span className="font-mono">{ep}</span> › Sources</span> : undefined} title={expert ? 'Sources' : 'Files'}
         sub="The episode's video, audio and transcript files. Files stay on this computer; they are never sent to Claude." />
       {q.data && !q.data.has_transcript && (
         <div className="mb-5 flex gap-2 rounded-xl border border-warn-fg/30 bg-warn-bg px-4 py-3 text-[13.5px] text-warn-fg" role="status">

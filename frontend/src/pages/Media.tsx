@@ -1,3 +1,4 @@
+import { useExpert } from '../mode'
 import { useEffect, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -31,6 +32,7 @@ function Player({ ep, item }: { ep: string; item: R }) {
 }
 
 export default function Media() {
+  const expert = useExpert()
   const { ep = '' } = useParams()
   const [sp, setSp] = useSearchParams()
   const q = useQuery({ queryKey: ['media', ep], queryFn: () => fetch(`/api/episodes/${ep}/media`).then((r) => r.json()) })
@@ -60,7 +62,7 @@ export default function Media() {
   const groups = [['Source Media', 'Episode media'], ['Final Deliverables', 'Rendered outputs and frame grabs']] as const
   return (
     <div>
-      <PageHeader eyebrow={<span><span className="font-mono">{ep}</span> › Media</span>} title="Media"
+      <PageHeader eyebrow={expert ? <span><span className="font-mono">{ep}</span> › Media</span> : undefined} title={expert ? 'Media' : 'Media'}
         sub="Upload the episode's video or audio, and watch the media and the rendered outputs. An upload goes into Source Media; the Input Manager registers it as a source asset in its next task." />
       <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,0.9fr)] gap-6">
         <div>

@@ -55,6 +55,7 @@ export const usePipeline = (ep: string) => useQuery({ queryKey: ['pipeline', ep]
 export const useValidation = (ep: string) => useQuery({ queryKey: ['validation', ep], queryFn: () => get<R>(`/api/episodes/${ep}/validation`), ...long })
 export const useInbox = (ep: string) => useQuery({ queryKey: ['inbox', ep], queryFn: () => get<R[]>(`/api/episodes/${ep}/inbox`), ...long })
 export const useTodo = (ep: string) => useQuery({ queryKey: ['todo', ep], queryFn: () => get<R>(`/api/episodes/${ep}/todo`), ...long })
+export const useReview = (ep: string, id: string) => useQuery({ queryKey: ['review', ep, id], queryFn: () => get<R>(`/api/episodes/${ep}/review/${id}`), ...long })
 export const useDecisionLog = (ep: string) => useQuery({ queryKey: ['decisions', ep], queryFn: () => get<string>(`/api/episodes/${ep}/logs/decisions`), ...long })
 export const useDefects = (ep: string) => useQuery({ queryKey: ['defects', ep], queryFn: () => get<R[]>(`/api/episodes/${ep}/logs/defects`), ...long })
 export const useWorkspaceHistory = () => useQuery({ queryKey: ['wshistory'], queryFn: () => get<R>('/api/workspace/history'), ...long })

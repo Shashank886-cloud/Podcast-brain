@@ -5,3 +5,4 @@ pillow==13.0.0
 pytest==9.2.0
 requests==2.34.2
 uvicorn==0.55.0
+tzdata==2026.6; sys_platform == "win32"

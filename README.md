@@ -8,6 +8,8 @@ The console is a window onto your Podcast Brain workspace. It shows each episode
 
 Leave the small Terminal window open while you use the console. Closing it closes the console.
 
+**On Windows:** double-click **Start Podcast Brain.cmd** in this folder (or the **Podcast Brain** shortcut on the Desktop or Start menu, if Claude added one). It works the same way: a few minutes the first time, then a few seconds, and the black window must stay open while you use the console. Production steps use the bash that comes with Git for Windows.
+
 **Anywhere else, or if something goes wrong:** ask Claude to start it for you.
 
 The first setup needs Python 3.11 or newer and Node.js 22 or newer on the computer. If one is missing, the window says so.

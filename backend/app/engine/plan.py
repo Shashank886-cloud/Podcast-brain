@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from dataclasses import asdict, dataclass, field
 
-from .. import store
+from .. import store, transcribe
 
 FORMAT_COMPONENT = {"REEL": ("Reel Intelligence", "REEL_DEVELOPMENT", "reels", "reel_id"),
                     "CAROUSEL": ("Carousel Intelligence", "CAROUSEL_DEVELOPMENT", "carousels", "carousel_id"),
@@ -42,6 +42,12 @@ class Gate:
 
     def to_dict(self):
         return asdict(self)
+
+
+def _no_transcript_hint() -> str:
+    if transcribe.status()["available"]:
+        return "Add the transcript on the Sources page, or press Transcribe there to make one from the video or audio."
+    return "Add the transcript on the Sources page. Automatic transcription isn't set up on this computer yet."
 
 
 def _source_files(ep):
@@ -158,8 +164,11 @@ def plan(ep: str, eid: dict | None = None) -> dict:
                               "Add the video or audio and the transcript on the Sources page."))
             return result()
         if not has_transcript_file and not eid.get("transcript_versions"):
-            gates.append(Gate("TRANSCRIPT", "Waiting for a transcript",
-                              "Video or audio alone can't start the pipeline: there is no transcription engine."))
+            busy = transcribe.active(ep)
+            if busy:  # register the media and the transcript together, once the transcript exists
+                gates.append(Gate("TRANSCRIBING", "Transcribing the episode on this computer", busy["message"]))
+                return result()
+            gates.append(Gate("TRANSCRIPT", "Waiting for a transcript", _no_transcript_hint()))
         steps.append(Step("IM", "Input Manager", "Register the episode's files",
                           "Doc 09: every supplied file is registered as a source asset before any analysis",
                           {"files": [f"{a}/{b}" for a, b in unregistered]}))
@@ -169,7 +178,9 @@ def plan(ep: str, eid: dict | None = None) -> dict:
     trvs = eid.get("transcript_versions") or []
     if not trvs:
         if not has_transcript_file:
-            gates.append(Gate("TRANSCRIPT", "Waiting for a transcript", "Add the transcript on the Sources page."))
+            busy = transcribe.active(ep)
+            gates.append(Gate("TRANSCRIBING", "Transcribing the episode on this computer", busy["message"]) if busy else
+                         Gate("TRANSCRIPT", "Waiting for a transcript", _no_transcript_hint()))
             return result()
         steps.append(Step("TI", "Transcript Intelligence", "Build the working transcript and speakers",
                           "Doc 10: the transcript stages come after registration"))

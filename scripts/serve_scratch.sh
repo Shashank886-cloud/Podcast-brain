@@ -18,6 +18,9 @@ export FAKE_CLAUDE_LOG="$(dirname "$SCRATCH")/fake_claude_calls.jsonl"
 export PB_RUNS_DIR="$(dirname "$SCRATCH")/runs"
 export PB_SETTINGS="$(dirname "$SCRATCH")/settings.json"
 export PB_AUTO_TICK=1
+# a stand-in for Whisper, so browser tests never download a speech model
+export PB_TRANSCRIBE_ENGINE=faster
+export PB_TRANSCRIBE_WORKER="$ROOT/backend/tests/fake_whisper.py"
 unset ANTHROPIC_API_KEY
 cd "$ROOT/backend"
 "$ROOT/.venv/bin/uvicorn" app.main:app --host 127.0.0.1 --port "$PORT"

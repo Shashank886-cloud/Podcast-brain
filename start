@@ -27,7 +27,15 @@ if [ ! -f .venv/.installed ] || [ backend/requirements.txt -nt .venv/.installed 
   echo "Installing Python packages…"
   .venv/bin/pip install -q -r backend/requirements.txt && touch .venv/.installed
 fi
-command -v ffprobe >/dev/null || echo "Note: FFmpeg isn't installed, so imported video and audio can't be checked yet."
+if [ "${PB_SKIP_TRANSCRIBE_SETUP:-}" != "1" ] && { [ ! -f .venv/.transcribe-installed ] || [ backend/requirements-transcribe.txt -nt .venv/.transcribe-installed ]; }; then
+  echo "Setting up automatic transcription (once; a few minutes)…"
+  if .venv/bin/pip install -q -r backend/requirements-transcribe.txt; then
+    touch .venv/.transcribe-installed
+  else
+    echo "Note: automatic transcription couldn't be set up. The console still works; add transcripts as files."
+  fi
+fi
+command -v ffprobe >/dev/null || echo "Note: FFmpeg isn't installed, so imported video and audio can't be checked or transcribed yet."
 if [ ! -d frontend/node_modules ]; then
   echo "First run: installing the interface…"
   (cd frontend && npm ci --silent)

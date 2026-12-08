@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import actions, derive, drive, search, store
 from . import episodes as new_episode
-from . import media, quote_pick, task_detail, transcript_accept
+from . import media, quote_pick, task_detail, transcribe, transcript_accept
 from .engine import auto as engine_auto, orchestration as engine_orch, production as engine_prod, settings as engine_settings
 from .engine import dryrun as engine_dryrun, merge as engine_merge, plan as engine_plan, runner as engine_runner
 
@@ -167,6 +167,37 @@ def engine_dry_run(ep: str, body: dict = Body(default={})):
 def transcript_acceptance_info(ep: str):
     """The draft transcript, its speakers and the change request, before the acceptance preview."""
     return transcript_accept.info(_ep(ep))
+
+
+@app.get("/api/transcription")
+def transcription_status():
+    """Whether this computer can transcribe, with which engine and model, and the transcription settings."""
+    return transcribe.status()
+
+
+@app.get("/api/episodes/{ep}/transcriptions")
+def transcription_list(ep: str):
+    done = transcribe.made_from(_ep(ep))
+    media = [{"file_name": f["file_name"], "transcript": (done.get(f["import"]["sha256"]) or {}).get("file_name") if f["import"] else None}
+             for f in drive.folder_files(ep) if f["folder"] == "Source Media"]
+    return {"jobs": transcribe.jobs_for(ep), "media": media, "status": transcribe.status()}
+
+
+@app.post("/api/episodes/{ep}/transcriptions")
+def transcription_start(ep: str, body: dict = Body(...)):
+    """Transcribe one of the episode's video or audio files. Returns at once; poll the list for progress."""
+    try:
+        return transcribe.start(_ep(ep), body.get("file_name", ""), again=bool(body.get("again")))
+    except transcribe.TranscribeProblem as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/transcriptions/{job_id}/stop")
+def transcription_stop(job_id: str):
+    try:
+        return transcribe.cancel(job_id)
+    except transcribe.TranscribeProblem as e:
+        raise HTTPException(400, str(e))
 
 
 @app.get("/api/engine/claude")

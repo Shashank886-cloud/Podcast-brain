@@ -16,6 +16,8 @@ export default function Settings() {
   const q = useQuery({ queryKey: ['settings'], queryFn: () => fetch('/api/settings').then((r) => r.json()) })
   const [s, setS] = useState<R | null>(null)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const tq = useQuery({ queryKey: ['transcription'], queryFn: () => fetch('/api/transcription').then((r) => r.json()) })
+  const tx = tq.data as R | undefined
   const d = q.data as R | undefined
   useEffect(() => { if (d && !s) setS(JSON.parse(JSON.stringify(d.settings))) }, [d, s])
   const save = async () => {
@@ -60,6 +62,31 @@ export default function Settings() {
                   </select>
                 </label>
               ))}</div>
+            </Card>
+          </section>
+          <section aria-label="Automatic transcription">
+            <H2>Automatic transcription</H2>
+            <Card>
+              {tx && (tx.available
+                ? <p className="mb-3 text-[13px] text-muted" title={`Engine: ${tx.engine} · Model: ${tx.model}`}>Ready. It runs on {tx.where}, offline, with no cost and none of your Claude plan. The first time, it downloads the speech model once ({tx.model_size}).</p>
+                : <p role="status" className="mb-3 text-[13px] text-warn-fg">Not ready on this computer. {tx.reason}</p>)}
+              <label className="flex items-center justify-between gap-3 text-[13.5px]">
+                <span>Transcribe a new video or audio file by itself when the episode has no transcript</span>
+                <input type="checkbox" role="switch" aria-label="Transcribe by itself" checked={!!s.transcription.auto} onChange={() => setS({ ...s, transcription: { ...s.transcription, auto: !s.transcription.auto } })} className="h-4 w-4" />
+              </label>
+              <label className="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3 text-[13.5px]">
+                <span>Accuracy or speed</span>
+                <select aria-label="Transcription accuracy" value={s.transcription.quality} onChange={(e) => setS({ ...s, transcription: { ...s.transcription, quality: e.target.value } })} className="rounded-lg border border-line bg-surface px-2 py-1.5 text-[13px]">
+                  <option value="best" title="Whisper large-v3">Best accuracy (slower)</option>
+                  <option value="fast" title="Whisper large-v3 turbo">Faster (a little less accurate)</option>
+                </select>
+              </label>
+              <label className="mt-3 block border-t border-line pt-3 text-[13.5px]">
+                <span>Names and words it should know</span>
+                <textarea aria-label="Names and words it should know" rows={2} value={s.transcription.names} onChange={(e) => setS({ ...s, transcription: { ...s.transcription, names: e.target.value } })}
+                  placeholder="For example: the host's and guests' names, your brand, words you often use" className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2 text-[13px]" />
+                <span className="text-[12.5px] text-muted">Write them the way they should appear in the transcript. This helps it spell names right; it can't guarantee it.</span>
+              </label>
             </Card>
           </section>
           <section aria-label="Cap">

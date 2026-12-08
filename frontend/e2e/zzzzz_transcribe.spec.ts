@@ -44,3 +44,30 @@ test('an uploaded audio file is transcribed by itself and marked as a draft', as
   await page.goto(`/ep/${ep}/run`)
   await expect(page.getByText(/Register the episode.s files/).first()).toBeVisible()
 })
+
+test('choosing your own transcript means nothing is transcribed until you change your mind', async ({ page }) => {
+  await page.goto('/new-episode')
+  await page.getByLabel('Working title').fill('Own transcript episode')
+  await page.getByRole('button', { name: 'Preview' }).click()
+  await page.getByRole('button', { name: /Create EP_/ }).click()
+  await expect(page).toHaveURL(/\/sources/)
+  const ep = page.url().match(/EP_\d+/)![0]
+  const choice = page.getByRole('group', { name: 'Where the transcript comes from' })
+  await choice.getByText("I'll add a transcript myself").click()
+  await expect(page.getByRole('status')).toContainText('You chose to add it yourself')
+
+  const dir = mkdtempSync(join(tmpdir(), 'pbaud-'))
+  const aud = join(dir, 'talk.m4a')
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=duration=2', aud])
+  await page.goto(`/ep/${ep}/media`)
+  await page.getByLabel('File to upload').setInputFiles(aud)
+  await page.getByText('Episode audio', { exact: true }).click()
+  await page.getByRole('button', { name: 'Upload and check' }).click()
+  await expect(page.getByRole('status')).toContainText('Imported talk.m4a', { timeout: 30000 })
+  await expect(page.getByRole('status')).not.toContainText('Transcribing')
+
+  await page.goto(`/ep/${ep}/sources`)
+  await expect(page.getByTestId(/transcribe-/)).toHaveCount(0)
+  await page.getByRole('group', { name: 'Where the transcript comes from' }).getByText('Write it automatically').click()
+  await expect(page.getByTestId('transcribe-done')).toContainText('Transcript ready', { timeout: 30000 })
+})

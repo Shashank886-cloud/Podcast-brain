@@ -138,7 +138,7 @@ function TranscribePanel({ ep }: { ep: string }) {
           on this computer, using {st.where}. Nothing is sent anywhere and it uses none of your Claude plan. It is told the speech is Hinglish and
           writes it in Hindi letters, like your other transcripts. Names, jargon and people talking over each other can come out wrong,
           so the draft is checked by the transcript step and accepted by you before anything uses it.
-          {!st.settings.auto && <b> Starting it by itself is switched off in Settings: press Transcribe next to a file.</b>}
+          {q.data?.choice === 'own' && <b> This episode is set to use your own transcript, so nothing starts by itself; you can still press Transcribe next to a file.</b>}
         </p>
       ) : <p className="text-[13px] text-warn-fg">Automatic transcription isn't ready on this computer. {st.reason}</p>}
       {jobs.length > 0 && <div className="mt-3 space-y-2">{jobs.map((j) => <TxJob key={j.job_id} j={j} />)}</div>}
@@ -179,6 +179,36 @@ function MachineNote({ t }: { t: R }) {
   )
 }
 
+/** Per episode: write the transcript automatically, or wait for the editor's own. */
+function TranscriptChoice({ ep, choice }: { ep: string; choice: string }) {
+  const qc = useQueryClient()
+  const [err, setErr] = useState<string | null>(null)
+  const pick = async (v: string) => {
+    setErr(null)
+    const res = await fetch(`/api/episodes/${ep}/transcription-choice`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ choice: v }) })
+    if (!res.ok) setErr((await res.json()).detail)
+    qc.invalidateQueries({ queryKey: ['transcriptions', ep] })
+    qc.invalidateQueries({ queryKey: ['imports', ep] })
+  }
+  const opts = [
+    { v: 'auto', label: 'Write it automatically', sub: 'From the video or audio, on this computer, as soon as it is added.' },
+    { v: 'own', label: "I'll add a transcript myself", sub: 'Upload it or add it from Google Drive. Nothing is transcribed.' },
+  ]
+  return (
+    <fieldset className="mb-5 rounded-xl border border-line bg-surface px-4 py-3" aria-label="Where the transcript comes from">
+      <legend className="px-1 text-[13.5px] font-semibold">Where does this episode's transcript come from?</legend>
+      <div className="mt-1 flex flex-wrap gap-2">{opts.map((o) => (
+        <label key={o.v} className={`flex max-w-[380px] cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-[13px] ${choice === o.v ? 'border-accent-strong bg-accent-soft' : 'border-line'}`}>
+          <input type="radio" name="tx-choice" value={o.v} checked={choice === o.v} onChange={() => pick(o.v)} className="mt-1" />
+          <span><b>{o.label}</b><br /><span className="text-muted">{o.sub}</span></span>
+        </label>
+      ))}</div>
+      <p className="mt-2 text-[12.5px] text-muted">If you add your own transcript while one is being written, the automatic one stops and yours is used.</p>
+      {err && <p role="alert" className="mt-1 text-[12.5px] text-bad-fg">{err}</p>}
+    </fieldset>
+  )
+}
+
 export default function Sources() {
   const { ep = '' } = useParams()
   const q = useImports(ep)
@@ -197,11 +227,14 @@ export default function Sources() {
           <CircleAlert size={17} className="mt-0.5 shrink-0" aria-hidden />
           <div><b>Waiting for a transcript.</b> {txBusy
             ? 'The console is writing one from the video or audio now; see Automatic transcription below.'
-            : tst?.available
-              ? 'Add the transcript as a file, or add the video or audio and the console writes a first draft of the transcript itself.'
+            : tq.data?.choice === 'own'
+              ? 'You chose to add it yourself: upload it, or add it from Google Drive.'
+              : tst?.available
+              ? 'Add the video or audio and the console writes a first draft of the transcript itself, or add your own transcript as a file.'
               : 'Add the transcript as a file, for example through a Google Drive link. Automatic transcription isn\'t ready on this computer yet.'}</div>
         </div>
       )}
+      {tst?.available && tq.data?.choice && <TranscriptChoice ep={ep} choice={tq.data.choice} />}
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-6">
         <div>
           <DriveImport ep={ep} />

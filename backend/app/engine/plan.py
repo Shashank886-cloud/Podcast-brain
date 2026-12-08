@@ -44,7 +44,9 @@ class Gate:
         return asdict(self)
 
 
-def _no_transcript_hint() -> str:
+def _no_transcript_hint(ep: str) -> str:
+    if transcribe.choice(ep) == "own":
+        return "You chose to add this episode's transcript yourself: add it on the Sources page."
     if transcribe.status()["available"]:
         return "Add the transcript on the Sources page, or press Transcribe there to make one from the video or audio."
     return "Add the transcript on the Sources page. Automatic transcription isn't set up on this computer yet."
@@ -168,7 +170,7 @@ def plan(ep: str, eid: dict | None = None) -> dict:
             if busy:  # register the media and the transcript together, once the transcript exists
                 gates.append(Gate("TRANSCRIBING", "Transcribing the episode on this computer", busy["message"]))
                 return result()
-            gates.append(Gate("TRANSCRIPT", "Waiting for a transcript", _no_transcript_hint()))
+            gates.append(Gate("TRANSCRIPT", "Waiting for a transcript", _no_transcript_hint(ep)))
         steps.append(Step("IM", "Input Manager", "Register the episode's files",
                           "Doc 09: every supplied file is registered as a source asset before any analysis",
                           {"files": [f"{a}/{b}" for a, b in unregistered]}))
@@ -180,7 +182,7 @@ def plan(ep: str, eid: dict | None = None) -> dict:
         if not has_transcript_file:
             busy = transcribe.active(ep)
             gates.append(Gate("TRANSCRIBING", "Transcribing the episode on this computer", busy["message"]) if busy else
-                         Gate("TRANSCRIPT", "Waiting for a transcript", _no_transcript_hint()))
+                         Gate("TRANSCRIPT", "Waiting for a transcript", _no_transcript_hint(ep)))
             return result()
         steps.append(Step("TI", "Transcript Intelligence", "Build the working transcript and speakers",
                           "Doc 10: the transcript stages come after registration"))

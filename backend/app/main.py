@@ -192,7 +192,16 @@ def transcription_list(ep: str):
     done = transcribe.made_from(_ep(ep))
     media = [{"file_name": f["file_name"], "transcript": (done.get(f["import"]["sha256"]) or {}).get("file_name") if f["import"] else None}
              for f in drive.folder_files(ep) if f["folder"] == "Source Media"]
-    return {"jobs": transcribe.jobs_for(ep), "media": media, "status": transcribe.status()}
+    return {"jobs": transcribe.jobs_for(ep), "media": media, "status": transcribe.status(), "choice": transcribe.choice(ep)}
+
+
+@app.put("/api/episodes/{ep}/transcription-choice")
+def transcription_choice(ep: str, body: dict = Body(...)):
+    """How this episode gets its transcript: "auto" (written on this computer) or "own" (the editor adds one)."""
+    try:
+        return transcribe.set_choice(_ep(ep), body.get("choice", ""))
+    except transcribe.TranscribeProblem as e:
+        raise HTTPException(400, str(e))
 
 
 @app.post("/api/episodes/{ep}/transcriptions")

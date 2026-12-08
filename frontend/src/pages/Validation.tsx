@@ -53,7 +53,7 @@ export default function Validation() {
         title="Validation"
         sub={<>validate_eid.py on <span className="font-mono">{v.eid_file}</span>{v.previous_file && <> with --previous <span className="font-mono">{v.previous_file}</span></>}. The check runs in a temporary folder and never changes your files.</>}
         right={
-          <button onClick={() => rerun.mutate()} disabled={rerun.isPending} className="inline-flex items-center gap-2 rounded-lg bg-accent-strong px-3.5 py-2 text-[13.5px] font-semibold text-white hover:opacity-90 disabled:opacity-60">
+          <button onClick={() => rerun.mutate()} disabled={rerun.isPending} className="inline-flex items-center gap-2 rounded-lg bg-accent-strong px-3.5 py-2 text-[13.5px] font-semibold text-on-accent hover:opacity-90 disabled:opacity-60">
             <RefreshCw size={15} className={rerun.isPending ? 'animate-spin' : ''} aria-hidden /> {rerun.isPending ? 'Running…' : 'Re-run validation'}
           </button>
         }

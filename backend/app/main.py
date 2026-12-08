@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import actions, derive, drive, search, store
 from . import episodes as new_episode
-from . import media, quote_pick, task_detail, timing, transcribe, transcript_accept
+from . import media, quote_pick, task_detail, timing, transcribe, todo, transcript_accept
 from .engine import auto as engine_auto, orchestration as engine_orch, production as engine_prod, settings as engine_settings
 from .engine import dryrun as engine_dryrun, merge as engine_merge, plan as engine_plan, runner as engine_runner
 
@@ -83,6 +83,11 @@ def validation_run(ep: str):
 @app.get("/api/episodes/{ep}/inbox")
 def inbox(ep: str):
     return derive.inbox(_ep(ep))
+
+
+@app.get("/api/episodes/{ep}/todo")
+def todo_list(ep: str):
+    return todo.todo(_ep(ep))
 
 
 @app.get("/api/episodes/{ep}/objects/{object_id}/history")

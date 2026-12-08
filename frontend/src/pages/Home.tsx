@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { ArrowRight, CheckCircle2, CircleAlert, Layers, Plus, Users } from 'lucide-react'
-import { useEpisodes, type EpisodeSummary } from '../api'
+import { useEpisodes, useTodo, type EpisodeSummary } from '../api'
+import { useExpert } from '../mode'
 import { Card, Empty, ErrorBox, IdChip, Loading, Status } from '../ui'
 import { plain } from '../labels'
 
@@ -38,7 +39,26 @@ function Count({ n, label, tone }: { n: number | null | undefined; label: string
   )
 }
 
+export function episodeName(e: EpisodeSummary) {
+  if (e.title) return e.title
+  const guests = e.speakers.filter((s) => (s.role || '').toUpperCase() === 'GUEST').map((s) => s.display_name).filter(Boolean)
+  return guests.length ? `${guests.join(' and ')} episode` : e.episode_id
+}
+
+function TodoLine({ ep }: { ep: string }) {
+  const t = useTodo(ep)
+  if (!t.data) return null
+  const n = t.data.jobs.length, red = t.data.counts.red
+  return (
+    <Link to={`/ep/${ep}/todo`} className="mt-4 inline-flex items-center gap-2 rounded-full bg-surface-2 px-3.5 py-1.5 text-[14px] font-semibold ring-1 ring-line hover:ring-accent" data-testid="home-todo-line">
+      <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${red ? 'bg-stop pb-pulse' : n ? 'bg-wait' : 'bg-go'}`} />
+      {n ? `${n} thing${n === 1 ? '' : 's'} need${n === 1 ? 's' : ''} you` : 'Nothing needs you'}{red ? ` · ${red} stuck` : ''}
+    </Link>
+  )
+}
+
 function EpisodeCard({ e }: { e: EpisodeSummary }) {
+  const expert = useExpert()
   const v = e.validation
   const errors = v ? v.base_errors + v.prototype_errors + v.errors : null
   const speakers = e.speakers.map((s) => s.display_name || s.speaker_id).join(' with ')
@@ -46,12 +66,14 @@ function EpisodeCard({ e }: { e: EpisodeSummary }) {
     <Card className="transition-shadow hover:shadow-md" data-testid={`episode-card-${e.episode_id}`}>
       <div className="flex items-start justify-between gap-6">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <IdChip id={e.episode_id} link={false} />
-            <Status value={e.processing_status} title="Episode status as recorded in the dossier" />
-          </div>
+          {expert && (
+            <div className="flex items-center gap-2">
+              <IdChip id={e.episode_id} link={false} />
+              <Status value={e.processing_status} title="Episode status as recorded in the dossier" />
+            </div>
+          )}
           <h3 className="mt-2 font-display text-[20px] font-bold tracking-tight">
-            {e.title || <span>{speakers} <span className="text-[13px] font-medium text-muted">(no episode title recorded)</span></span>}
+            {!expert ? episodeName(e) : e.title || <span>{speakers} <span className="text-[13px] font-medium text-muted">(no episode title recorded)</span></span>}
           </h3>
           <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13.5px] text-muted">
             <span className="inline-flex items-center gap-1.5"><Users size={14} aria-hidden />{e.speakers.map((s) => `${s.display_name} (${plain(s.role)})`).join(' · ')}</span>
@@ -59,12 +81,13 @@ function EpisodeCard({ e }: { e: EpisodeSummary }) {
             <span>{plain(e.source_type)}</span>
           </div>
         </div>
-        <Link to={`/ep/${e.episode_id}`} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-accent-strong px-3.5 py-2 text-[13.5px] font-semibold text-white hover:opacity-90">
+        <Link to={`/ep/${e.episode_id}`} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-accent-strong px-3.5 py-2 text-[13.5px] font-semibold text-on-accent hover:opacity-90">
           Open <ArrowRight size={15} aria-hidden />
         </Link>
       </div>
 
-      <div className="mt-5 grid grid-cols-[auto_1fr] gap-10">
+      {!expert && <TodoLine ep={e.episode_id} />}
+      {expert && <div className="mt-5 grid grid-cols-[auto_1fr] gap-10">
         <div>
           <div className="mb-2 text-[11.5px] font-semibold uppercase tracking-wider text-muted">Validation · dossier version {e.eid_version}</div>
           {e.validation_error ? <div className="text-bad-fg">Validator failed: {e.validation_error}</div> : (
@@ -106,13 +129,14 @@ function EpisodeCard({ e }: { e: EpisodeSummary }) {
             <div className="text-[12.5px] text-muted">{e.accepted_assets.length} accepted</div>
           </div>
         </div>
-      </div>
+      </div>}
     </Card>
   )
 }
 
 export default function Home() {
   const eps = useEpisodes()
+  const expert = useExpert()
   const first = eps.data?.[0]
   return (
     <div>
@@ -121,7 +145,7 @@ export default function Home() {
         <div className="relative max-w-[560px]">
           <div className="text-[14px] text-muted">{greeting()}, Shashank</div>
           <h1 className="mt-1 font-display text-[34px] font-extrabold leading-tight tracking-tight">What are we creating today?</h1>
-          <p className="mt-1.5 text-[14.5px] text-muted">Every number on these screens comes straight from the workspace and the toolkit.</p>
+          <p className="mt-1.5 text-[14.5px] text-muted">{expert ? 'Every number on these screens comes straight from the workspace and the toolkit.' : 'Open an episode to see what needs you, in plain words.'}</p>
           <div className="mt-6 grid gap-3">
             <Link to="/new-episode" className="flex items-center gap-3 rounded-2xl border border-line bg-surface-2 px-4 py-3 hover:border-accent">
               <span className="grid h-8 w-8 place-items-center rounded-full bg-accent-soft text-accent-strong"><Plus size={16} aria-hidden /></span>
@@ -129,9 +153,9 @@ export default function Home() {
               <ArrowRight size={16} aria-hidden />
             </Link>
             {first && (
-              <Link to={`/ep/${first.episode_id}/assets`} className="flex items-center gap-3 rounded-2xl bg-accent-strong px-4 py-3 text-white hover:opacity-95">
+              <Link to={expert ? `/ep/${first.episode_id}/assets` : `/ep/${first.episode_id}/todo`} className="flex items-center gap-3 rounded-2xl bg-accent-strong px-4 py-3 text-on-accent hover:opacity-95">
                 <span className="grid h-8 w-8 place-items-center rounded-full bg-white/20"><Layers size={16} aria-hidden /></span>
-                <div className="flex-1"><div className="text-[14px] font-semibold">Continue working</div><div className="text-[12.5px] opacity-90">{first.episode_id} · review the accepted pieces</div></div>
+                <div className="flex-1"><div className="text-[14px] font-semibold">Continue working</div><div className="text-[12.5px] opacity-90">{expert ? `${first.episode_id} · review the accepted pieces` : `${episodeName(first)} · your to-do list`}</div></div>
                 <ArrowRight size={16} aria-hidden />
               </Link>
             )}

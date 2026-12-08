@@ -16,6 +16,15 @@ The first setup needs Python 3.11 or newer and Node.js 22 or newer on the comput
 
 The console reads the workspace folder at `workspace/Podcast_Brain_Workspace` inside this folder. Unzip your latest workspace zip there. The workspace is never uploaded to GitHub; only the console's code is.
 
+## Simple mode and Expert mode
+
+The switch at the top right of every page picks how much the console shows. Each browser remembers its choice.
+
+- **Simple** (the default) is for the team. An episode opens on its **To-do** list: one card per job in plain words, such as "Approve reel 1 for making and posting", with a green, amber or red light and the button that does it. Red means stuck, amber means it needs a look, green means done. Record codes stay hidden behind each card's **Details** link. The menu is short: To-do, Pieces, Ideas, Transcript, Files and Media.
+- **Expert** shows every page below, every record code and every log, as before. The To-do list is there too.
+
+Dark mode follows the computer's setting until someone picks Light or Dark in the menu.
+
 ## What each screen is for
 
 | Screen | What you see | What you can do |

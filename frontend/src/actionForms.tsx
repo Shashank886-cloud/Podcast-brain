@@ -4,7 +4,7 @@ import { ActionDialog } from './ActionDialog'
 import { IdChip, Status, Verbatim } from './ui'
 import { plain } from './labels'
 
-const btn = 'inline-flex items-center gap-1.5 rounded-lg bg-accent-strong px-3 py-1.5 text-[13px] font-semibold text-white hover:opacity-90'
+const btn = 'pb-press inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-accent-strong px-4 py-1.5 text-[13.5px] font-semibold text-on-accent hover:opacity-90'
 const input = 'w-full rounded-lg border border-line bg-surface px-3 py-2 text-[13.5px]'
 
 function Lines({ label, value, onChange, placeholder }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
@@ -96,7 +96,7 @@ export function ApprovalAction({ ep, objectId, type, label }: { ep: string; obje
 
 // ---------------------------------------------------------------- flag review
 
-export function FlagReviewAction({ ep, flag }: { ep: string; flag: R }) {
+export function FlagReviewAction({ ep, flag, label = 'Review flag…' }: { ep: string; flag: R; label?: string }) {
   const senior = flag.severity === 'CRITICAL' || ['POTENTIALLY_DEFAMATORY', 'UNVERIFIED_SERIOUS_ALLEGATION'].includes(flag.flag_category)
   const [open, setOpen] = useState(false)
   const [status, setStatus] = useState('')
@@ -104,7 +104,7 @@ export function FlagReviewAction({ ep, flag }: { ep: string; flag: R }) {
   const options = ['APPROVED', 'APPROVED_WITH_MODIFICATIONS', 'REJECTED', ...(senior ? [] : ['ESCALATED'])]
   return (
     <>
-      <button className={btn} onClick={() => { setStatus(''); setNotes(''); setOpen(true) }}>Review flag…</button>
+      <button className={btn} onClick={() => { setStatus(''); setNotes(''); setOpen(true) }}>{label}</button>
       <ActionDialog ep={ep} action="flag_review" title={`Review ${flag.flag_id} as ${senior ? 'senior reviewer' : 'authorised editor'}`} open={open} onClose={() => setOpen(false)}
         params={{ flag_id: flag.flag_id, review_status: status, review_notes: notes, role: senior ? 'senior reviewer' : 'authorised editor' }} valid={!!status && !!notes.trim()}>
         <div className="space-y-3 text-[13.5px]">

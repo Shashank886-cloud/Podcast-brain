@@ -1,0 +1,48 @@
+"""Simple mode's to-do list: plain sentences, built only from what the inbox and pipeline say."""
+import re
+
+from conftest import tree_hashes
+
+EP = "EP_0001"
+CODE = re.compile(r"\b(?:REL|CAR|CMP|QTV|CLM|SFL|SPK|OPP|TSK)_\d{4}\b|\bDEF-\d+")
+
+
+def test_todo_lists_the_jobs_in_plain_words(client):
+    t = client.get(f"/api/episodes/{EP}/todo").json()
+    assert t["name"] == "Ritu Agarwal episode"
+    titles = [j["title"] for j in t["jobs"]]
+    assert titles[0] == "Add the episode audio or video"
+    assert "Approve reel 1 for making and posting" in titles
+    assert "Approve carousel 1 for posting" in titles
+    assert "Pick and approve the quote card (5 versions)" in titles
+    assert "Say yes or no to 15 post ideas" in titles
+    # red jobs come first
+    tones = [j["tone"] for j in t["jobs"]]
+    assert tones == sorted(tones, key=["red", "amber", "green"].index)
+    assert t["counts"] == {"red": tones.count("red"), "amber": tones.count("amber"), "done": len(t["done"])}
+
+
+def test_titles_and_reasons_carry_no_codes(client):
+    for j in client.get(f"/api/episodes/{EP}/todo").json()["jobs"]:
+        assert not CODE.search(j["title"]), j["title"]
+        assert not CODE.search(j["why"]), j["why"]
+
+
+def test_codes_stay_available_for_expert_mode(client):
+    jobs = {j["id"]: j for j in client.get(f"/api/episodes/{EP}/todo").json()["jobs"]}
+    reel = jobs["approve-REL_0001"]
+    assert reel["codes"] == ["REL_0001"]
+    assert "REL_0001" in reel["details"]
+    assert [b["kind"] for b in reel["action"]["buttons"]] == ["PRODUCTION", "PUBLICATION"]
+    assert "31:03" in reel["why"]
+
+
+def test_accepted_known_error_is_not_a_job(client):
+    ids = [j["id"] for j in client.get(f"/api/episodes/{EP}/todo").json()["jobs"]]
+    assert not any(i.startswith("check-") for i in ids)
+
+
+def test_todo_changes_nothing(client, scratch_ws):
+    before = tree_hashes(scratch_ws)
+    client.get(f"/api/episodes/{EP}/todo")
+    assert tree_hashes(scratch_ws) == before

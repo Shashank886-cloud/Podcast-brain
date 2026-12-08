@@ -3,9 +3,9 @@ import { useEffect, useRef, useState } from 'react'
 import { NavLink, Navigate, Outlet, Route, Routes, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   BookOpenText, CheckCheck, CloudDownload, ClipboardList, FileSearch, Home as HomeIcon, Inbox, Layers, Moon, ScrollText, Search, Play,
-  ShieldCheck, Sparkles, Sun, Workflow, Clapperboard, Settings as SettingsIcon,
+  ShieldCheck, Sparkles, Sun, Workflow, Clapperboard, Settings as SettingsIcon, ListChecks,
 } from 'lucide-react'
-import { useEpisodes, useInbox } from './api'
+import { useEpisodes, useInbox, useTodo } from './api'
 import { EpContext } from './ui'
 import Home from './pages/Home'
 import Overview from './pages/Overview'
@@ -24,6 +24,9 @@ import RunPage from './pages/Run'
 import SettingsPage from './pages/Settings'
 import TaskDetail from './pages/TaskDetail'
 import MediaPage from './pages/Media'
+import Todo from './pages/Todo'
+import { episodeName } from './pages/Home'
+import { ModeSwitch, useExpert } from './mode'
 
 function Logo() {
   return (
@@ -45,16 +48,29 @@ function NavItem({ to, icon: Icon, children, end, badge }: { to: string; icon: t
     >
       <Icon size={16} aria-hidden />
       <span className="flex-1">{children}</span>
-      {badge ? <span className="rounded-full bg-accent-strong px-1.5 text-[11px] font-semibold text-white">{badge}<span className="sr-only"> items</span></span> : null}
+      {badge ? <span className="rounded-full bg-accent-strong px-1.5 text-[11px] font-semibold text-on-accent">{badge}<span className="sr-only"> items</span></span> : null}
     </NavLink>
   )
 }
 
 function EpisodeNav({ ep }: { ep: string }) {
   const inbox = useInbox(ep)
+  const todo = useTodo(ep)
+  const expert = useExpert()
   const base = `/ep/${ep}`
+  if (!expert) return (
+    <div className="mt-1 space-y-0.5 border-l border-line pl-2 ml-3">
+      <NavItem to={base} end icon={ListChecks} badge={todo.data?.jobs.length}>To-do</NavItem>
+      <NavItem to={`${base}/assets`} icon={Layers}>Pieces</NavItem>
+      <NavItem to={`${base}/opportunities`} icon={Sparkles}>Ideas</NavItem>
+      <NavItem to={`${base}/transcript`} icon={BookOpenText}>Transcript</NavItem>
+      <NavItem to={`${base}/sources`} icon={CloudDownload}>Files</NavItem>
+      <NavItem to={`${base}/media`} icon={Clapperboard}>Media</NavItem>
+    </div>
+  )
   return (
     <div className="mt-1 space-y-0.5 border-l border-line pl-2 ml-3">
+      <NavItem to={`${base}/todo`} icon={ListChecks} badge={todo.data?.jobs.length}>To-do</NavItem>
       <NavItem to={base} end icon={Workflow}>Pipeline</NavItem>
       <NavItem to={`${base}/run`} icon={Play}>Run</NavItem>
       <NavItem to={`${base}/sources`} icon={CloudDownload}>Sources</NavItem>
@@ -98,7 +114,11 @@ function SearchBox() {
 }
 
 function useTheme() {
-  const [dark, setDark] = useState(() => localStorage.getItem('pb-theme') === 'dark')
+  // Follows the computer's light or dark setting until someone picks one here.
+  const [dark, setDark] = useState(() => {
+    const saved = localStorage.getItem('pb-theme')
+    return saved ? saved === 'dark' : window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false
+  })
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
     localStorage.setItem('pb-theme', dark ? 'dark' : 'light')
@@ -110,6 +130,7 @@ function Shell() {
   const ep = useMatch('/ep/:ep/*')?.params.ep
   const episodes = useEpisodes()
   const [dark, setDark] = useTheme()
+  const expert = useExpert()
   return (
     <div className="flex min-h-full">
       <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col border-r border-line bg-surface px-3 py-5" aria-label="Main navigation">
@@ -121,7 +142,7 @@ function Shell() {
           {episodes.data?.map((e) => (
             <div key={e.episode_id}>
               <NavItem to={`/ep/${e.episode_id}`} icon={ClipboardList}>
-                <span className="font-mono text-[12.5px]">{e.episode_id}</span>
+                {expert ? <span className="font-mono text-[12.5px]">{e.episode_id}</span> : episodeName(e)}
               </NavItem>
               {ep === e.episode_id && <EpisodeNav ep={ep} />}
             </div>
@@ -132,10 +153,11 @@ function Shell() {
           <button onClick={() => setDark(!dark)} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] font-medium text-muted hover:bg-surface-2 hover:text-ink">
             {dark ? <Sun size={16} aria-hidden /> : <Moon size={16} aria-hidden />} {dark ? 'Light theme' : 'Dark theme'}
           </button>
-          <div className="flex items-center gap-2 px-2.5 text-[12px] text-muted"><CheckCheck size={14} aria-hidden /> Changes need preview + confirm</div>
+          {expert && <div className="flex items-center gap-2 px-2.5 text-[12px] text-muted"><CheckCheck size={14} aria-hidden /> Changes need preview + confirm</div>}
         </div>
       </aside>
-      <main className="min-w-0 flex-1 px-10 py-8">
+      <main className="min-w-0 flex-1 px-10 pb-10 pt-5">
+        <div className="no-print mx-auto mb-4 flex max-w-[1200px] justify-end"><ModeSwitch /></div>
         <div className="mx-auto max-w-[1200px]">
           <EpContext.Provider value={ep || ''}>
             <Outlet />
@@ -155,7 +177,9 @@ export default function App() {
         <Route path="new-episode" element={<NewEpisode />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="ep/:ep" element={<Shell2 />}>
-          <Route index element={<Overview />} />
+          <Route index element={<EpisodeStart />} />
+          <Route path="pipeline" element={<Overview />} />
+          <Route path="todo" element={<Todo />} />
           <Route path="transcript" element={<Transcript />} />
           <Route path="opportunities" element={<Opportunities />} />
           <Route path="assets" element={<Assets />} />
@@ -175,6 +199,11 @@ export default function App() {
       </Route>
     </Routes>
   )
+}
+
+/** An episode opens on the to-do list in Simple mode and on the pipeline in Expert mode. */
+function EpisodeStart() {
+  return useExpert() ? <Overview /> : <Todo />
 }
 
 function Shell2() {

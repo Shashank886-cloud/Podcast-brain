@@ -73,7 +73,7 @@ export default function Media() {
             <input type="file" aria-label="File to upload" accept="video/*,audio/*,.srt,.vtt,.txt,.docx" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
             <div className="flex gap-4">{[['VIDEO', 'Episode video'], ['AUDIO', 'Episode audio'], ['TRANSCRIPT', 'Transcript']].map(([k, l]) => (
               <label key={k} className="flex items-center gap-1.5"><input type="radio" checked={kind === k} onChange={() => setKind(k)} />{l}</label>))}</div>
-            <button onClick={upload} disabled={!file || busy} className="inline-flex items-center gap-2 rounded-lg bg-accent-strong px-4 py-2 font-semibold text-white disabled:opacity-40"><Upload size={16} aria-hidden /> {busy ? `Uploading… ${pct}%` : 'Upload and check'}</button>
+            <button onClick={upload} disabled={!file || busy} className="inline-flex items-center gap-2 rounded-lg bg-accent-strong px-4 py-2 font-semibold text-on-accent disabled:opacity-40"><Upload size={16} aria-hidden /> {busy ? `Uploading… ${pct}%` : 'Upload and check'}</button>
             {msg && <p role={msg.ok ? 'status' : 'alert'} className={msg.ok ? 'text-ok-fg' : 'text-bad-fg'}>{msg.text}</p>}
             <p className="text-[12px] text-muted">The console checks the file with ffprobe and keeps its fingerprint. It does not send media anywhere.</p>
           </Card>

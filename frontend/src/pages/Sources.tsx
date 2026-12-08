@@ -63,7 +63,7 @@ export function DriveImport({ ep }: { ep: string }) {
           </div>
         </fieldset>
         {err && <div role="alert" className="mt-3 flex gap-2 rounded-lg bg-bad-bg px-3 py-2 text-[13px] text-bad-fg"><CircleAlert size={16} className="mt-0.5 shrink-0" aria-hidden />{err}</div>}
-        <button disabled={busy || !url.trim()} className="mt-4 rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-white hover:opacity-90 disabled:opacity-40">
+        <button disabled={busy || !url.trim()} className="mt-4 rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-on-accent hover:opacity-90 disabled:opacity-40">
           {busy ? 'Starting…' : 'Import'}
         </button>
       </form>

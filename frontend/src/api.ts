@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type R = Record<string, any>
 
-async function get<T>(url: string): Promise<T> {
+export async function get<T>(url: string): Promise<T> {
   const res = await fetch(url)
   if (!res.ok) {
     let detail = ''

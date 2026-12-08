@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import actions, change_request, derive, drive, search, store
 from . import episodes as new_episode
-from . import carousel_images, media, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
+from . import carousel_images, episode_delete, media, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
 from .engine import auto as engine_auto, orchestration as engine_orch, production as engine_prod, settings as engine_settings
 from .engine import dryrun as engine_dryrun, merge as engine_merge, plan as engine_plan, runner as engine_runner
 
@@ -40,6 +40,35 @@ def health():
 @app.get("/api/episodes")
 def episodes():
     return [derive.episode_summary(ep) for ep in store.episode_ids()]
+
+
+@app.post("/api/episodes/{ep}/delete")
+def episode_delete_one(ep: str):
+    try:
+        return episode_delete.delete(ep)
+    except actions.ActionError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/deleted-episodes")
+def deleted_episodes():
+    return episode_delete.listing()
+
+
+@app.post("/api/deleted-episodes/{ep}/restore")
+def deleted_episode_restore(ep: str):
+    try:
+        return episode_delete.restore(ep)
+    except actions.ActionError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/deleted-episodes/{ep}/erase")
+def deleted_episode_erase(ep: str, body: dict = Body(...)):
+    try:
+        return episode_delete.erase(ep, body.get("confirm") or "")
+    except actions.ActionError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.get("/api/episodes/{ep}")

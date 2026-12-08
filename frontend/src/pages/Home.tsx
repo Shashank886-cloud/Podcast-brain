@@ -1,9 +1,11 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, CheckCircle2, CircleAlert, Layers, Plus, Users } from 'lucide-react'
 import { useEpisodes, useTodo, type EpisodeSummary } from '../api'
 import { useExpert } from '../mode'
 import { Card, Empty, ErrorBox, IdChip, Loading, Status } from '../ui'
 import { plain } from '../labels'
+import { DeleteConfirm, DeleteEpisodeButton, DeletedNotice, RecentlyDeleted } from '../DeleteEpisode'
 
 function greeting() {
   const h = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Asia/Kolkata' }).format(new Date()))
@@ -57,8 +59,9 @@ function TodoLine({ ep }: { ep: string }) {
   )
 }
 
-function EpisodeCard({ e }: { e: EpisodeSummary }) {
+function EpisodeCard({ e, onDeleted }: { e: EpisodeSummary; onDeleted: (msg: string, ep: string) => void }) {
   const expert = useExpert()
+  const [asking, setAsking] = useState(false)
   const v = e.validation
   const errors = v ? v.base_errors + v.prototype_errors + v.errors : null
   const speakers = e.speakers.map((s) => s.display_name || s.speaker_id).join(' with ')
@@ -81,10 +84,14 @@ function EpisodeCard({ e }: { e: EpisodeSummary }) {
             <span>{plain(e.source_type)}</span>
           </div>
         </div>
-        <Link to={`/ep/${e.episode_id}`} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-accent-strong px-3.5 py-2 text-[13.5px] font-semibold text-on-accent hover:opacity-90">
-          Open <ArrowRight size={15} aria-hidden />
-        </Link>
+        <div className="flex shrink-0 items-center gap-2">
+          <Link to={`/ep/${e.episode_id}`} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-accent-strong px-3.5 py-2 text-[13.5px] font-semibold text-on-accent hover:opacity-90">
+            Open <ArrowRight size={15} aria-hidden />
+          </Link>
+          <DeleteEpisodeButton name={episodeName(e)} onClick={() => setAsking(true)} />
+        </div>
       </div>
+      {asking && <DeleteConfirm ep={e.episode_id} name={episodeName(e)} onCancel={() => setAsking(false)} onDone={onDeleted} />}
 
       {!expert && <TodoLine ep={e.episode_id} />}
       {expert && <div className="mt-5 grid grid-cols-[auto_1fr] gap-10">
@@ -138,6 +145,7 @@ export default function Home() {
   const eps = useEpisodes()
   const expert = useExpert()
   const first = eps.data?.[0]
+  const [notice, setNotice] = useState<{ msg: string; ep: string } | null>(null)
   return (
     <div>
       <section className="relative mb-8 overflow-hidden rounded-3xl border border-line bg-surface px-8 py-8">
@@ -164,10 +172,12 @@ export default function Home() {
       </section>
 
       <h2 className="mb-3 font-display text-[17px] font-bold">Episodes</h2>
+      {notice && <DeletedNotice msg={notice.msg} ep={notice.ep} onClose={() => setNotice(null)} />}
       {eps.isLoading && <Loading what="Reading the workspace and running the validator" />}
       {eps.error && <ErrorBox error={eps.error} what="episodes" />}
       {eps.data && eps.data.length === 0 && <Empty title="No episodes in this workspace yet." next="Episodes appear here once an episode workspace exists under Podcast Brain/Episode Workspaces." />}
-      <div className="grid gap-4">{eps.data?.map((e) => <EpisodeCard key={e.episode_id} e={e} />)}</div>
+      <div className="grid gap-4">{eps.data?.map((e) => <EpisodeCard key={e.episode_id} e={e} onDeleted={(msg, ep) => setNotice({ msg, ep })} />)}</div>
+      <RecentlyDeleted />
     </div>
   )
 }

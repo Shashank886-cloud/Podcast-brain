@@ -102,3 +102,7 @@ export interface TimeSpanData {
   id: string; ranges: TimeRange[]; first_ms: number | null; last_ms: number | null; untimed_segment_ids: string[]
   segment_ids: string[]; timed: boolean; approx: boolean; parts?: TimeSpanData[]
 }
+export const useCarouselImages = (ep: string, id: string, enabled = true) =>
+  useQuery({ queryKey: ['carousel-images', ep, id], queryFn: () => get<R>(`/api/episodes/${ep}/carousel-images/${id}`), enabled, ...long })
+export const mediaUrl = (ep: string, f: R) =>
+  `/api/episodes/${ep}/media-file?path=${encodeURIComponent(f.path)}${f.v ? `&v=${f.v}` : ''}`

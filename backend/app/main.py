@@ -7,12 +7,12 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import Body, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import actions, change_request, derive, drive, search, store
 from . import episodes as new_episode
-from . import media, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
+from . import carousel_images, media, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
 from .engine import auto as engine_auto, orchestration as engine_orch, production as engine_prod, settings as engine_settings
 from .engine import dryrun as engine_dryrun, merge as engine_merge, plan as engine_plan, runner as engine_runner
 
@@ -99,6 +99,43 @@ def review_view(ep: str, object_id: str):
         return review.view(_ep(ep), object_id)
     except KeyError:
         raise HTTPException(404, f"No piece called {object_id} in {ep}.")
+
+
+@app.get("/api/episodes/{ep}/carousel-images/{carousel_id}")
+def carousel_images_status(ep: str, carousel_id: str):
+    try:
+        return carousel_images.status(_ep(ep), carousel_id)
+    except KeyError:
+        raise HTTPException(404, f"No carousel called {carousel_id} in {ep}.")
+
+
+@app.post("/api/episodes/{ep}/carousel-images/{carousel_id}")
+def carousel_images_do(ep: str, carousel_id: str, body: dict = Body(...)):
+    """do = make (grab stills, draw every slide), pick (swap one slide's still) or style (the look to show)."""
+    try:
+        what = body.get("do")
+        if what == "make":
+            return carousel_images.make(_ep(ep), carousel_id, body.get("style"))
+        if what == "pick":
+            return carousel_images.pick(_ep(ep), carousel_id, body.get("slide_id") or "", int(body.get("still", -1)))
+        if what == "style":
+            return carousel_images.set_style(_ep(ep), carousel_id, body.get("style") or "")
+        raise HTTPException(400, "Say what to do: make, pick or style.")
+    except KeyError:
+        raise HTTPException(404, f"No carousel called {carousel_id} in {ep}.")
+    except (carousel_images.CarouselProblem, ValueError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/episodes/{ep}/carousel-images/{carousel_id}/zip")
+def carousel_images_zip(ep: str, carousel_id: str, style: str = "Bold"):
+    try:
+        data, name = carousel_images.zip_bytes(_ep(ep), carousel_id, style)
+    except KeyError:
+        raise HTTPException(404, f"No carousel called {carousel_id} in {ep}.")
+    except carousel_images.CarouselProblem as e:
+        raise HTTPException(400, str(e))
+    return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.get("/api/episodes/{ep}/todo")

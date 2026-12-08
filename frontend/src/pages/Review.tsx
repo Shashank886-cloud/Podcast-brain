@@ -1,9 +1,10 @@
 import { clsx } from 'clsx'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Check, Film } from 'lucide-react'
-import { useReview, type R } from '../api'
+import { mediaUrl, useCarouselImages, useReview, type R } from '../api'
 import { ApprovalAction } from '../actionForms'
 import AskForChanges from '../AskForChanges'
+import CarouselImages from '../CarouselImages'
 import { useExpert } from '../mode'
 import { ErrorBox, Loading } from '../ui'
 
@@ -13,16 +14,19 @@ const BADGE: Record<string, [string, string]> = {
 }
 const KIND: Record<string, string> = { REEL: 'Reel', CAROUSEL: 'Carousel', COMPILATION: 'Compilation', QUOTE_VERSION: 'Quote card' }
 
-function Preview({ p }: { p: R }) {
+function Preview({ p, ep }: { p: R; ep: string }) {
+  const imgs = useCarouselImages(ep, p.id, p.kind === 'CAROUSEL').data
+  const first = imgs?.made ? imgs.slides[0]?.images?.[imgs.style] : null
   const head = p.kind === 'QUOTE_VERSION' ? p.quote : p.kind === 'CAROUSEL' ? p.slides[0]?.headline : p.hook
   return (
     <div className="flex flex-col items-center gap-4">
+      {first ? <img src={mediaUrl(ep, first)} alt="Slide 1 as it will be posted" className="pb-rise w-[280px] max-w-full rounded-[22px] shadow-[0_24px_60px_rgba(0,0,0,.45)]" /> :
       <div className={clsx('pb-rise relative flex w-[280px] max-w-full flex-col justify-between overflow-hidden rounded-[22px] bg-gradient-to-br from-[#3A3363] to-[#1F1B38] p-5 text-white shadow-[0_24px_60px_rgba(0,0,0,.45)]',
         p.kind === 'CAROUSEL' || p.kind === 'QUOTE_VERSION' ? 'aspect-[4/5]' : 'aspect-[9/16]')}>
         <span className="self-start rounded-full bg-white/15 px-2.5 py-0.5 text-[12.5px] font-semibold">{KIND[p.kind]}{p.seconds ? ` · about ${p.seconds} s` : ''}</span>
         <Film size={40} className="self-center opacity-30" aria-hidden />
         <span className="deva font-display text-[19px] font-extrabold leading-snug [text-wrap:balance]">{head}</span>
-      </div>
+      </div>}
       {p.when && <p className="text-[13.5px] text-[#C9C5E6]">From the episode at {p.when}</p>}
       {p.kind === 'CAROUSEL' && p.slides.length > 0 && (
         <ol className="w-[280px] max-w-full space-y-1.5 text-[13px] text-[#D7D3F0]">
@@ -50,7 +54,7 @@ export default function Review() {
         ))}
       </nav>
       <div className="flex flex-wrap overflow-hidden border-t border-line">
-        <div className="flex flex-[1_1_380px] justify-center bg-[#1B1830] px-6 py-10"><div className="sticky top-8 self-start"><Preview p={p} /></div></div>
+        <div className="flex flex-[1_1_380px] justify-center bg-[#1B1830] px-6 py-10"><div className="sticky top-8 self-start"><Preview p={p} ep={ep} /></div></div>
         <div className="flex-[999_1_480px] space-y-6 px-10 py-9">
           <header className="pb-rise space-y-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -64,6 +68,8 @@ export default function Review() {
           </header>
 
           {p.asked && <p className="pb-pop rounded-xl bg-info-bg px-4 py-3 text-[14.5px] text-info-fg">You asked for changes: “{p.asked}”. Claude makes them on the next run, then it comes back here.</p>}
+
+          {p.kind === 'CAROUSEL' && <CarouselImages ep={ep} id={p.id} />}
 
           <section className="space-y-2.5">
             <h2 className="font-display text-[18px] font-bold">What’s said in it</h2>

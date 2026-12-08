@@ -61,7 +61,7 @@ def listing(ep: str) -> dict:
         if not d.is_dir():
             continue
         for p in sorted(d.rglob("*")):
-            if not p.is_file() or p.suffix.lower() not in PLAYABLE + IMAGES + SUBTITLES:
+            if not p.is_file() or p.suffix.lower() not in PLAYABLE + IMAGES + SUBTITLES or "_stills" in p.parts:
                 continue
             rel = str(p.relative_to(base))
             probe = p.parent / (p.name + ".ffprobe.json")

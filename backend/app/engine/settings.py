@@ -14,8 +14,18 @@ MODELS = ["", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "opus"
 DEFAULTS = {"auto_run": {k: False for k in AUTO_KINDS}, "models": {c: "" for c in COMPONENTS},
             "token_cap_per_episode": 0, "auto_resume_after_limit": True,
             # automatic transcription on this computer (app/transcribe.py)
-            "transcription": {"auto": True, "quality": "best", "names": "", "episodes": {}}}
+            "transcription": {"auto": True, "quality": "best", "names": "", "episodes": {}},
+            # how much Claude makes per episode: 0 means no limit (pieces_for)
+            "pieces": {"episodes": {}}}
 TRANSCRIBE_QUALITY = ["best", "fast"]
+PIECE_KEYS = ["ideas", "REEL", "CAROUSEL", "COMPILATION", "QUOTE"]
+PIECE_MAX = 50
+
+
+def pieces_for(ep: str) -> dict[str, int]:
+    """The editor's limits for one episode: ideas to find, and pieces to make per format. 0 = no limit."""
+    saved = (load().get("pieces") or {}).get("episodes", {}).get(ep) or {}
+    return {k: int(saved.get(k) or 0) for k in PIECE_KEYS}
 
 
 def path() -> Path:
@@ -68,6 +78,22 @@ def save(new: dict) -> dict:
                     if choice not in ("auto", "own"):
                         raise ValueError("The transcript choice is either auto or own.")
                     t["episodes"][str(ep)] = choice
+        elif k == "pieces" and isinstance(v, dict) and isinstance(v.get("episodes"), dict):
+            for ep, lim in v["episodes"].items():
+                if not isinstance(lim, dict):
+                    raise ValueError("Piece limits are a number for each kind of piece.")
+                clean = {}
+                for kk, n in lim.items():
+                    if kk not in PIECE_KEYS:
+                        raise ValueError(f"{kk} is not a kind of piece.")
+                    try:
+                        n = int(n or 0)
+                    except (TypeError, ValueError):
+                        raise ValueError("Each limit is a whole number (0 for no limit).")
+                    if not 0 <= n <= PIECE_MAX:
+                        raise ValueError(f"Each limit is between 0 (no limit) and {PIECE_MAX}.")
+                    clean[kk] = n
+                s["pieces"]["episodes"][str(ep)] = {**s["pieces"]["episodes"].get(str(ep), {}), **clean}
     p = path()
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(s, indent=1), encoding="utf-8")

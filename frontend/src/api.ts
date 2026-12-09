@@ -24,6 +24,16 @@ export async function post<T>(url: string, body?: unknown): Promise<T> {
   return res.json()
 }
 
+export async function put<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  if (!res.ok) {
+    let detail = ''
+    try { detail = (await res.json()).detail } catch { /* not JSON */ }
+    throw new Error(detail || `${res.status} ${res.statusText}`)
+  }
+  return res.json()
+}
+
 export interface EpisodeSummary {
   episode_id: string
   title: string | null
@@ -54,6 +64,7 @@ export const useEid = (ep: string) => useQuery({ queryKey: ['eid', ep], queryFn:
 export const usePipeline = (ep: string) => useQuery({ queryKey: ['pipeline', ep], queryFn: () => get<R>(`/api/episodes/${ep}/pipeline`), ...long })
 export const useValidation = (ep: string) => useQuery({ queryKey: ['validation', ep], queryFn: () => get<R>(`/api/episodes/${ep}/validation`), ...long })
 export const useInbox = (ep: string) => useQuery({ queryKey: ['inbox', ep], queryFn: () => get<R[]>(`/api/episodes/${ep}/inbox`), ...long })
+export const usePieces = (ep: string) => useQuery({ queryKey: ['pieces', ep], queryFn: () => get<R>(`/api/episodes/${ep}/pieces`), ...long })
 export const useTodo = (ep: string) => useQuery({ queryKey: ['todo', ep], queryFn: () => get<R>(`/api/episodes/${ep}/todo`), ...long })
 export const useReview = (ep: string, id: string) => useQuery({ queryKey: ['review', ep, id], queryFn: () => get<R>(`/api/episodes/${ep}/review/${id}`), ...long })
 export const useDecisionLog = (ep: string) => useQuery({ queryKey: ['decisions', ep], queryFn: () => get<string>(`/api/episodes/${ep}/logs/decisions`), ...long })

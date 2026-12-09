@@ -162,11 +162,36 @@ def _clean_list(items) -> list[str]:
     return [str(x).strip() for x in (items or []) if str(x).strip()]
 
 
+PIECE_WORDS = {"REEL": ("reel", "reels"), "CAROUSEL": ("carousel", "carousels"),
+               "COMPILATION": ("compilation", "compilations"), "QUOTE": ("quote card", "quote cards")}
+
+
+def _check_piece_limits(b: Builder, items: list[dict]):
+    """The editor's per-episode limits (Settings > pieces): count what is already chosen plus this pick."""
+    from .engine import plan as engine_plan, settings as engine_settings
+    lim = engine_settings.pieces_for(b.ep)
+    picked: dict[str, int] = {}
+    for fmts in engine_plan.selected_formats(b.eid).values():
+        for f in fmts:
+            picked[f] = picked.get(f, 0) + 1
+    for it in items:
+        if it.get("decision") == "SELECT":
+            for f in _clean_list(it.get("formats")):
+                picked[f] = picked.get(f, 0) + 1
+    for f, n in picked.items():
+        cap = lim.get(f) or 0
+        if cap and n > cap:
+            one, many = PIECE_WORDS.get(f, (f.lower(), f.lower() + "s"))
+            raise ActionError(f"This episode is set to make at most {cap} {one if cap == 1 else many}, and this choice "
+                              f"would make {n}. Untick some, or raise the number under \"How much to make\".")
+
+
 def build_shortlist(b: Builder, p: dict) -> str:
     """Select or decline opportunities at HUMAN_SHORTLIST (Doc 04 §2.7). One EDITORIAL approval per opportunity."""
     items = p.get("items") or []
     if not items:
         raise ActionError("Pick at least one opportunity.")
+    _check_piece_limits(b, items)
     lines = []
     for it in items:
         oid, decision = it.get("opportunity_id"), it.get("decision")

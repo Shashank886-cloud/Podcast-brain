@@ -151,6 +151,12 @@ def todo(ep: str) -> dict:
             progress = f" (message {m.group(1)} of {m.group(2)})" if m else ""
             working.append({"id": f"run-{r['run_id']}", "name": "Claude",
                             "text": f"Claude is {what}{progress}. You don't need to do anything yet."})
+        elif r.get("status") == "replied":
+            add(f"run-{r['run_id']}", "amber", "Check Claude's work and add it to the episode",
+                f"Claude has finished {what}. Open Run, press Review and merge, look through what it made, then confirm. "
+                "Nothing goes into the episode until you do.",
+                {"type": "link", "to": "run", "label": "Open Run"},
+                f"{r.get('component')} · {r.get('task_id')} · {r.get('message') or ''}", [])
         elif r.get("status") == "interrupted":
             add(f"run-{r['run_id']}", "amber", "Resume Claude where it stopped",
                 f"Claude stopped while {what}, because the console was closed. Nothing is lost: "

@@ -73,3 +73,12 @@ def test_a_run_stopped_by_closing_the_console_asks_for_resume(client, monkeypatc
     assert now["paused"] is True and now["title"].startswith("Stopped while")
     jobs = {j["id"]: j for j in client.get(f"/api/episodes/{EP}/todo").json()["jobs"]}
     assert jobs["run-r1"]["title"] == "Resume Claude where it stopped"
+
+
+def test_a_finished_run_asks_you_to_review_and_merge(client, monkeypatch):
+    from app import todo
+    monkeypatch.setattr(todo.runner, "runs_for", lambda ep: [_run(status="replied")])
+    jobs = {j["id"]: j for j in client.get(f"/api/episodes/{EP}/todo").json()["jobs"]}
+    job = jobs["run-r1"]
+    assert job["title"] == "Check Claude's work and add it to the episode"
+    assert "Review and merge" in job["why"] and job["action"]["to"] == "run"

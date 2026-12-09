@@ -367,6 +367,21 @@ def settings_put(body: dict = Body(...)):
         raise HTTPException(400, str(e))
 
 
+@app.get("/api/episodes/{ep}/pieces")
+def pieces_get(ep: str):
+    """How much Claude makes for this episode: ideas to find and pieces per format (0 = no limit)."""
+    return {"episode_id": ep, "limits": engine_settings.pieces_for(_ep(ep)), "max": engine_settings.PIECE_MAX}
+
+
+@app.put("/api/episodes/{ep}/pieces")
+def pieces_put(ep: str, body: dict = Body(...)):
+    try:
+        engine_settings.save({"pieces": {"episodes": {_ep(ep): body.get("limits") or {}}}})
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, str(e))
+    return pieces_get(ep)
+
+
 @app.get("/api/episodes/{ep}/engine/auto")
 def auto_get(ep: str):
     s = engine_auto.state(_ep(ep))

@@ -108,6 +108,11 @@ def todo(ep: str) -> dict:
     jobs: list[dict] = []
 
     def add(jid, tone, title, why, action, details, codes):
+        same = next((j for j in jobs if j["id"] == jid), None)
+        if same:  # one item per piece: several record checks on the same piece become one job
+            if details and details not in same["details"]:
+                same["details"] += " · " + details
+            return
         jobs.append({"id": jid, "tone": tone, "title": title, "why": why, "action": action,
                      "details": details, "codes": codes})
 
@@ -238,6 +243,8 @@ def todo(ep: str) -> dict:
             title = nm.title(oid)
             rec = nm.records.get(oid, {})
             qc = rec.get("qc_outcome")
+            if qc not in ("PASS", "PASS_WITH_NOTES"):
+                continue  # still with Claude (quality check or revision): nothing for the editor to approve yet
             check = ("It passed its checks." if qc == "PASS" else
                      "It passed its checks, with small notes." if qc == "PASS_WITH_NOTES" else
                      "It hasn't passed its checks yet.")

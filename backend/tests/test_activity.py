@@ -80,5 +80,6 @@ def test_a_finished_run_asks_you_to_review_and_merge(client, monkeypatch):
     monkeypatch.setattr(todo.runner, "runs_for", lambda ep: [_run(status="replied")])
     jobs = {j["id"]: j for j in client.get(f"/api/episodes/{EP}/todo").json()["jobs"]}
     job = jobs["run-r1"]
-    assert job["title"] == "Check Claude's work and add it to the episode"
-    assert "Review and merge" in job["why"] and job["action"]["to"] == "run"
+    assert job["title"] == "Claude's work hasn't gone into the episode yet"
+    assert job["action"]["type"] == "expert_link"  # Simple mode shows no merge-screen button
+    assert "merge screen" in job["why"] and job["action"]["to"] == "run"

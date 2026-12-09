@@ -22,6 +22,7 @@ const primary = 'pb-press inline-flex min-h-11 items-center gap-1.5 rounded-xl b
 function Action({ ep, job, eid }: { ep: string; job: R; eid?: R }) {
   const expert = useExpert()
   const a = job.action
+  if (a.type === 'expert_link') return expert ? <Link to={`/ep/${ep}/${a.to}`} className={primary}>{a.label}<ArrowRight size={16} aria-hidden /></Link> : null
   if (a.type === 'link') return <Link to={`/ep/${ep}/${a.to}`} className={primary}>{a.label}<ArrowRight size={16} aria-hidden /></Link>
   if (a.type === 'approve') return (
     <>

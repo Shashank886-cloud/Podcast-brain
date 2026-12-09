@@ -55,3 +55,25 @@ def test_rejecting_a_record_needs_a_reason(env):
     assert res.status_code == 400 and "reason" in res.json()["detail"]
     pv = _merge(env, run_id=r["run_id"], convention="G24", reject={ast: "Wrong file"}).json()
     assert pv["can_confirm"] or pv["validation"]["new_problems"]  # validator decides; the console does not hide it
+
+
+def test_a_record_restated_later_with_a_higher_version_replaces_the_earlier_one(tmp_path):
+    """Transcript Intelligence's final assembly restates its speakers as v2: not a disagreement."""
+    import json as _json
+    from app.engine import merge
+    task = tmp_path / "TSK_9999"
+    (task / "IN").mkdir(parents=True)
+    (task / "OUT").mkdir()
+    sp1 = {"speaker_id": "SPK_0901", "object_version": 1, "speaker_role": "UNKNOWN"}
+    sp2 = {"speaker_id": "SPK_0901", "object_version": 2, "speaker_role": "HOST"}
+    (task / "IN" / "reply_01_output.json").write_text(_json.dumps({"speakers": [sp1]}))
+    (task / "IN" / "reply_02_output.json").write_text(_json.dumps({"speakers": [sp2]}))
+    c = merge.combine({"task_id": "TSK_9999", "out_dir": str(task / "OUT")})
+    assert c["conflicts"] == []
+    assert c["proposal"]["speakers"] == [sp2]
+    assert c["records"] == [{"object_id": "SPK_0901", "object_type": "SPEAKER", "from": "reply_02_output.json",
+                             "action": None, "revised_from": "reply_01_output.json"}]
+    # the same version saying something different is still a disagreement
+    (task / "IN" / "reply_02_output.json").write_text(_json.dumps({"speakers": [{**sp1, "speaker_role": "GUEST"}]}))
+    assert merge.combine({"task_id": "TSK_9999", "out_dir": str(task / "OUT")})["conflicts"] == [
+        "SPK_0901: reply_02_output.json differs from reply_01_output.json"]

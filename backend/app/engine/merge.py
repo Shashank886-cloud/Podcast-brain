@@ -84,6 +84,7 @@ def combine(r: dict) -> dict:
     out: dict = {"task_id": r["task_id"]}
     seen: dict[str, tuple[str, dict]] = {}
     conflicts, unknown = [], {}
+    revised: dict[str, tuple[str, str]] = {}
     actions_: dict[str, dict] = {}
     files = reply_outputs(r)
     for f in files:
@@ -124,6 +125,18 @@ def combine(r: dict) -> dict:
                     lst[lst.index(seen[oid][1])] = rec
                     seen[oid] = (f.name, rec)
                     continue
+                if oid in seen and seen[oid][1] != rec and _restated(seen[oid][1], rec):
+                    # A multi-step task (e.g. Transcript Intelligence's final assembly) restates a record it made in an
+                    # earlier step, with a higher object_version: within one task the later statement is the agent's own
+                    # revision of a record not merged yet, so it replaces the earlier one. Shown to the editor as "updated".
+                    lst = out.get(k) or []
+                    if isinstance(v, list) and seen[oid][1] in lst:
+                        lst[lst.index(seen[oid][1])] = rec
+                    else:
+                        out[k] = rec
+                    revised[oid] = (seen[oid][0], f.name)
+                    seen[oid] = (f.name, rec)
+                    continue
                 if oid in seen and seen[oid][1] != rec:
                     conflicts.append(f"{oid}: {f.name} differs from {seen[oid][0]}")
                     continue
@@ -137,7 +150,14 @@ def combine(r: dict) -> dict:
         out["record_actions"] = list(actions_.values())
     return {"proposal": out, "conflicts": conflicts, "unknown": unknown, "files": [f.name for f in files],
             "records": [{"object_id": oid, "object_type": PREFIX_TYPE.get(oid.split("_")[0], oid.split("_")[0]), "from": src,
-                         "action": (actions_.get(oid) or {}).get("action")} for oid, (src, _) in seen.items()]}
+                         "action": (actions_.get(oid) or {}).get("action"),
+                         **({"revised_from": revised[oid][0]} if oid in revised else {})} for oid, (src, _) in seen.items()]}
+
+
+def _restated(earlier: dict, later: dict) -> bool:
+    """The same record, restated later in the same task with a higher object_version."""
+    a, b = earlier.get("object_version"), later.get("object_version")
+    return isinstance(a, int) and isinstance(b, int) and b > a
 
 
 def _merge_run(ep: str, r: dict, p: dict) -> dict:

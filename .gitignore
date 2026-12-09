@@ -13,3 +13,4 @@ zip_baseline.sha256
 workspace/
 # console run records (local only)
 data/
+.DS_Store

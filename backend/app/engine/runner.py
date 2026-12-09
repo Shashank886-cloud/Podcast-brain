@@ -273,6 +273,42 @@ def correct(run_id: str, text: str | None = None, *, background: bool = True) ->
     return get(run_id)
 
 
+MAX_FIXES = 1
+
+
+def ask_to_fix(run_id: str, problems: list[str], *, background: bool = True) -> dict:
+    """The task replied, but its records fail the dossier's checks. Send Claude one message, in the same conversation,
+    listing the problems and asking it to restate just those records. Its answer is merged with the rest of the task."""
+    with _lock:
+        _load_all()
+        r = _runs.get(run_id)
+        if not r:
+            raise RunProblem("There is no such run.")
+        if r["status"] != "replied":
+            raise RunProblem("Claude can only be asked to fix a task that has finished.")
+        if r.get("fixes", 0) >= MAX_FIXES:
+            raise RunProblem("Claude was already asked to fix this task once. Look at the problems yourself.")
+        if _active():
+            raise RunProblem("Another task is already running. One task runs at a time.")
+        text = ("The Operator Console checked your records against the dossier schema before merging, and these fail:\n- "
+                + "\n- ".join(problems[:40])
+                + "\n\nFix only these. Reply with one JSON block, in the same shape as before, that restates each affected "
+                  "record in full with object_version raised by 1 and the problem corrected (nothing else changed), and "
+                  "record_actions entries UPDATE with based_on_object_version set to the version you sent before. "
+                  "Do not restate records that have no problem.")
+        r["fixes"] = r.get("fixes", 0) + 1
+        r["status"] = "running"
+        r["message"] = "Asking Claude to fix what the checks found…"
+        r["extra_turns"] = (r.get("extra_turns") or []) + [text]
+        _save(r)
+    _log(run_id, f"Asked Claude to fix {len(problems)} problem(s) the checks found.")
+    if background:
+        threading.Thread(target=_safe, args=(_talk, run_id), daemon=True).start()
+    else:
+        _safe(_talk, run_id)
+    return get(run_id)
+
+
 def log_defect(run_id: str, summary: str):
     """Write one row to the episode's defect log (Test Log/defect_log.csv), as EP_0001 did."""
     import csv

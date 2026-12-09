@@ -93,6 +93,11 @@ def combine(r: dict) -> dict:
             continue
         for ra in d.get("record_actions") or []:
             if isinstance(ra, dict) and ra.get("object_id"):
+                prev = actions_.get(ra["object_id"])
+                if prev and prev.get("action") == "NEW" and ra.get("action") == "UPDATE":
+                    # Created earlier in this same task and revised before merging: still NEW to the dossier
+                    # (the later record replaces the earlier one, see _restated). An UPDATE would point at nothing.
+                    continue
                 actions_[ra["object_id"]] = ra
         for k, v in d.items():
             if k in BOOKKEEPING:

@@ -77,3 +77,20 @@ def test_a_record_restated_later_with_a_higher_version_replaces_the_earlier_one(
     (task / "IN" / "reply_02_output.json").write_text(_json.dumps({"speakers": [{**sp1, "speaker_role": "GUEST"}]}))
     assert merge.combine({"task_id": "TSK_9999", "out_dir": str(task / "OUT")})["conflicts"] == [
         "SPK_0901: reply_02_output.json differs from reply_01_output.json"]
+
+
+def test_a_record_made_and_revised_in_the_same_task_stays_new(tmp_path):
+    """Content Intelligence's assembly restates a flag it made in reply 1 as v2 with UPDATE: to the dossier it is NEW."""
+    import json as _json
+    from app.engine import merge
+    task = tmp_path / "TSK_9998"
+    (task / "IN").mkdir(parents=True)
+    (task / "OUT").mkdir()
+    f1 = {"flag_id": "SFL_0901", "object_version": 1, "severity": "LOW"}
+    f2 = {**f1, "object_version": 2, "description": "fuller"}
+    (task / "IN" / "reply_01_output.json").write_text(_json.dumps({"sensitivity_flags": [f1]}))
+    (task / "IN" / "reply_02_output.json").write_text(_json.dumps({"sensitivity_flags": [f2], "record_actions": [
+        {"object_id": "SFL_0901", "action": "NEW"}, {"object_id": "SFL_0901", "action": "UPDATE", "based_on_object_version": 1}]}))
+    c = merge.combine({"task_id": "TSK_9998", "out_dir": str(task / "OUT")})
+    assert c["conflicts"] == [] and c["proposal"]["sensitivity_flags"] == [f2]
+    assert c["proposal"]["record_actions"] == [{"object_id": "SFL_0901", "action": "NEW"}]

@@ -280,6 +280,33 @@ def future_timestamps(proposal: dict, r: dict) -> list[str]:
     return out
 
 
+FLAG_OK = ("APPROVED", "APPROVED_WITH_MODIFICATIONS")
+
+
+def _flag_reviews_cover_pieces(b, accept: list[str], task_id: str):
+    """A piece that keeps a sensitive moment needs a SENSITIVE_CONTENT approval (validator rule 17). When the editor has
+    already reviewed that flag and approved it, the approval is recorded for the piece from that review, in the editor's
+    name, citing the review: the editor decided the moment is fine to use (Shashank, 2026-12-09)."""
+    flags = {f["flag_id"]: f for f in b.eid.get("sensitivity_flags") or []}
+    for oid in accept:
+        meta = actions.ASSETS.get(oid.split("_")[0])
+        rec = _locate(b.eid, oid) if meta else None
+        if not rec:
+            continue
+        for d in rec.get("flag_dispositions") or []:
+            f = flags.get(d.get("flag_id")) or {}
+            if d.get("status") != "RETAINED" or d.get("approval_id") or f.get("review_status") not in FLAG_OK:
+                continue
+            note = (f"Recorded from the editor's review of {f['flag_id']} ({f['review_status']}): "
+                    f"\"{(f.get('review_notes') or '').strip()}\". The editor approved this moment for use; it is kept in {oid}.")
+            apr = b.approval(oid, meta[2], rec.get("object_version"), "SENSITIVE_CONTENT", "APPROVED", [], note, "authorised editor")
+            d["approval_id"] = apr
+            b.activity("APPROVAL_GRANTED", oid, meta[2], rec.get("object_version"), None, f"{apr} (SENSITIVE_CONTENT for {f['flag_id']})",
+                       f"From the editor's flag review of {f['flag_id']}", "authorised editor")
+            b.decision(f"SENSITIVE_CONTENT approval for {oid}: keeps {f['flag_id']}", f"{oid}, {f['flag_id']}",
+                       f"The editor approved {f['flag_id']} in flag review ({(f.get('review_notes') or '').strip()})", f"{task_id}; {apr}")
+
+
 def build_merge(b, p: dict) -> str:
     r = _merge_run(b.ep, runner.get(p.get("run_id") or ""), p)
     task_id, comp = r["task_id"], r["component"]
@@ -360,6 +387,8 @@ def build_merge(b, p: dict) -> str:
     for oid, why in rejected.items():
         b.activity("UPDATE_REJECTED", oid, PREFIX_TYPE.get(oid.split("_")[0], ""), None, None, None, why, "authorised editor")
         _stamp(b, task_id, actor)
+
+    _flag_reviews_cover_pieces(b, accept, task_id)
 
     # link requests, only those the editor ticked
     applied, left = [], []

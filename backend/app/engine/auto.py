@@ -194,7 +194,9 @@ def _auto_merge(ep: str, r: dict) -> bool:
         _log(ep, f"{r['task_id']} can't be merged automatically: {str(e)[:400]}", waiting=f"Review {r['task_id']}.")
         return False
     if not pv["can_confirm"]:
-        probs = [f"{p_['path']}: {p_['message'][-300:]} (schema: {p_.get('schema_path')})"
+        probs = [f"{p_.get('path') or p_.get('object') or ''}"
+                 + (f" (rule {p_['rule']})" if p_.get("rule") else "") + f": {str(p_.get('message') or '')[-300:]}"
+                 + (f" (schema: {p_['schema_path']})" if p_.get("schema_path") else "")
                  for p_ in (pv.get("validation") or {}).get("new_problems") or []]
         if probs and not r.get("fixes"):
             try:

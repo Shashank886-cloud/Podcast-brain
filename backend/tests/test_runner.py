@@ -153,6 +153,22 @@ def test_relay_worker_mode(env, monkeypatch):
     assert not env["log"].exists()  # Claude Code itself was never called
 
 
+def test_claude_is_asked_once_to_fix_records_that_fail_the_checks(monkeypatch):
+    from app.engine import runner
+    monkeypatch.setattr(runner, "_load_all", lambda: None)
+    monkeypatch.setattr(runner, "_save", lambda r: None)
+    monkeypatch.setattr(runner, "_log", lambda *a: None)
+    monkeypatch.setattr(runner, "_active", lambda: None)
+    monkeypatch.setitem(runner._runs, "fx1", {"run_id": "fx1", "status": "replied", "log": []})
+    sent = []
+    monkeypatch.setattr(runner, "_safe", lambda fn, rid: sent.append(rid))
+    out = runner.ask_to_fix("fx1", ["stories/0/narrative_elements: characters is a list"], background=False)
+    assert sent == ["fx1"] and out["status"] == "running" and out["fixes"] == 1
+    assert "stories/0/narrative_elements" in out["extra_turns"][-1] and "object_version raised by 1" in out["extra_turns"][-1]
+    out["status"] = "replied"
+    import pytest
+    with pytest.raises(runner.RunProblem):
+        runner.ask_to_fix("fx1", ["again"], background=False)
 def test_the_five_hour_limit_message_is_a_plan_limit_with_its_reset_time():
     from app.engine import runner
     text = "You've hit your 5-hour limit · resets 5:50pm (Asia/Calcutta)"

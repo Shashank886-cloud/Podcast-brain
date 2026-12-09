@@ -194,6 +194,15 @@ def _auto_merge(ep: str, r: dict) -> bool:
         _log(ep, f"{r['task_id']} can't be merged automatically: {str(e)[:400]}", waiting=f"Review {r['task_id']}.")
         return False
     if not pv["can_confirm"]:
+        probs = [f"{p_['path']}: {p_['message'][-300:]} (schema: {p_.get('schema_path')})"
+                 for p_ in (pv.get("validation") or {}).get("new_problems") or []]
+        if probs and not r.get("fixes"):
+            try:
+                runner.ask_to_fix(r["run_id"], probs)
+                _log(ep, f"{r['task_id']}: {len(probs)} of Claude's records didn't pass the checks, so Claude was asked to fix them.")
+                return False
+            except runner.RunProblem:
+                pass
         _log(ep, f"{r['task_id']}: the merge would add validator errors, so it stopped.", waiting=f"Review {r['task_id']}: validator errors.")
         return False
     out = actions.confirm(ep, pv["preview_id"])

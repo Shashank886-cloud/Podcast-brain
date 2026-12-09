@@ -95,6 +95,13 @@ class Namer:
         return re.sub(r"\bOPP_\d{4}\b", "this idea", s)
 
 
+def _claude_adds_it(ep: str) -> bool:
+    """Auto-run is on for this episode and allowed to merge, and hasn't stopped to ask: Claude adds its own work."""
+    from .engine import auto, settings as cfg
+    st = auto.state(ep)
+    return bool(st.get("on") and cfg.load()["auto_run"].get("MERGE") and not st.get("waiting_for_you"))
+
+
 def todo(ep: str) -> dict:
     eid = store.load_eid(ep)
     nm = Namer(eid)
@@ -151,6 +158,10 @@ def todo(ep: str) -> dict:
             progress = f" (message {m.group(1)} of {m.group(2)})" if m else ""
             working.append({"id": f"run-{r['run_id']}", "name": "Claude",
                             "text": f"Claude is {what}{progress}. You don't need to do anything yet."})
+        elif r.get("status") == "replied" and _claude_adds_it(ep):
+            working.append({"id": f"run-{r['run_id']}", "name": "Claude",
+                            "text": f"Claude has finished {what} and is checking its work and adding it to the episode. "
+                                    "You don't need to do anything."})
         elif r.get("status") == "replied":
             add(f"run-{r['run_id']}", "amber", "Check Claude's work and add it to the episode",
                 f"Claude has finished {what}. Open Run, press Review and merge, look through what it made, then confirm. "

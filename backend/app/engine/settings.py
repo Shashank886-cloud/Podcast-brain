@@ -16,7 +16,9 @@ DEFAULTS = {"auto_run": {k: False for k in AUTO_KINDS}, "models": {c: "" for c i
             # automatic transcription on this computer (app/transcribe.py)
             "transcription": {"auto": True, "quality": "best", "names": "", "episodes": {}},
             # how much Claude makes per episode: 0 means no limit (pieces_for)
-            "pieces": {"episodes": {}}}
+            "pieces": {"episodes": {}},
+            # who is on the show: the host is the same every episode, the guest is typed per episode (people_for)
+            "people": {"host": "Himeesh", "episodes": {}}}
 TRANSCRIBE_QUALITY = ["best", "fast"]
 PIECE_KEYS = ["ideas", "REEL", "CAROUSEL", "COMPILATION", "QUOTE"]
 PIECE_MAX = 50
@@ -26,6 +28,12 @@ def pieces_for(ep: str) -> dict[str, int]:
     """The editor's limits for one episode: ideas to find, and pieces to make per format. 0 = no limit."""
     saved = (load().get("pieces") or {}).get("episodes", {}).get(ep) or {}
     return {k: int(saved.get(k) or 0) for k in PIECE_KEYS}
+
+
+def people_for(ep: str) -> dict[str, str]:
+    """The host (same every episode) and this episode's guest, as the editor typed them. Empty guest = not given yet."""
+    pp = load().get("people") or {}
+    return {"host": (pp.get("host") or "Himeesh").strip(), "guest": str(((pp.get("episodes") or {}).get(ep) or {}).get("guest") or "").strip()}
 
 
 def path() -> Path:
@@ -78,6 +86,17 @@ def save(new: dict) -> dict:
                     if choice not in ("auto", "own"):
                         raise ValueError("The transcript choice is either auto or own.")
                     t["episodes"][str(ep)] = choice
+        elif k == "people" and isinstance(v, dict):
+            pp = s["people"]
+            if "host" in v:
+                host = str(v["host"] or "").strip()
+                if not host:
+                    raise ValueError("The host needs a name.")
+                pp["host"] = host[:80]
+            for ep, one in (v.get("episodes") or {}).items():
+                if not isinstance(one, dict):
+                    raise ValueError("The guest is a name.")
+                pp["episodes"][str(ep)] = {"guest": str(one.get("guest") or "").strip()[:120]}
         elif k == "pieces" and isinstance(v, dict) and isinstance(v.get("episodes"), dict):
             for ep, lim in v["episodes"].items():
                 if not isinstance(lim, dict):

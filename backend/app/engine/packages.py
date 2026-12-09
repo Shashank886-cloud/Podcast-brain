@@ -302,6 +302,20 @@ def _machine_note(ep, asset) -> str | None:
             "Treat it as Pathway A3 external transcription output.")
 
 
+def _known_speakers(ep) -> str:
+    """Supplied by the editor in the Operator Console: the host never changes, the guest is typed per episode."""
+    from . import settings as cfg
+    pp = cfg.people_for(ep)
+    out = (f"Supplied by the editor: the host of every episode of this podcast is {pp['host']} (role HOST); "
+           f"the host asks the questions.")
+    if pp["guest"]:
+        out += f" The guest of this episode is {pp['guest']} (role GUEST)."
+    else:
+        out += " The guest's name has not been supplied; any guest identification must come from the transcript, with its uncertainty recorded."
+    return out + (" Use these names as display_name only once a speaker is matched to them from the transcript's content; "
+                  "record the match and its basis in notes. The editor confirms identities at transcript acceptance.")
+
+
 def _ti(ep, step, eid):
     sa = eid.get("source_assets") or []
     tr = [a for a in sa if "TRANSCRIPT" in str(a.get("asset_type"))]
@@ -332,7 +346,7 @@ def _ti(ep, step, eid):
          "SOURCE MEDIA AVAILABLE": "YES" if media else "NO", "OPERATOR MEDIA CHECKS": "NONE",
          "PART": part_text, "EXTERNAL PROCESSING OUTPUT": "NONE",
          "OPERATOR-SUPPLIED TECHNICAL METADATA": "See the source asset records in the attached EID (their notes hold the technical metadata).",
-         "KNOWN SPEAKER INFORMATION": "None supplied. Any identification must come from the transcript itself, with its uncertainty recorded.",
+         "KNOWN SPEAKER INFORMATION": _known_speakers(ep),
          "KNOWN LANGUAGE INFORMATION": e.get("original_language") or "None supplied (detect; do not assume).",
          "EXISTING EID RECORDS": f"{ep}_eid_v{eid.get('eid_version'):04d}.json attached"}
     turns = [f"Continue with Part {k + 1} of {parts}." for k in range(1, parts)] + (["Now do the ASSEMBLY."] if parts > 1 else [])

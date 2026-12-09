@@ -94,3 +94,21 @@ def test_a_record_made_and_revised_in_the_same_task_stays_new(tmp_path):
     c = merge.combine({"task_id": "TSK_9998", "out_dir": str(task / "OUT")})
     assert c["conflicts"] == [] and c["proposal"]["sensitivity_flags"] == [f2]
     assert c["proposal"]["record_actions"] == [{"object_id": "SFL_0901", "action": "NEW"}]
+
+
+def test_an_approved_flag_review_gives_the_piece_its_sensitive_content_approval():
+    from types import SimpleNamespace
+    from app.engine import merge
+    made, acts, decs = [], [], []
+    eid = {"sensitivity_flags": [{"flag_id": "SFL_1", "review_status": "APPROVED", "review_notes": "guest's words are fine"},
+                                 {"flag_id": "SFL_2", "review_status": "PENDING"}],
+           "reels": [{"reel_id": "REL_9", "object_version": 1, "flag_dispositions": [
+               {"flag_id": "SFL_1", "status": "RETAINED", "approval_id": None},
+               {"flag_id": "SFL_2", "status": "RETAINED", "approval_id": None},
+               {"flag_id": "SFL_1", "status": "REMOVED", "approval_id": None}]}]}
+    b = SimpleNamespace(eid=eid, approval=lambda *a: made.append(a) or "APR_1", activity=lambda *a: acts.append(a),
+                        decision=lambda *a: decs.append(a))
+    merge._flag_reviews_cover_pieces(b, ["REL_9"], "TSK_1")
+    d = eid["reels"][0]["flag_dispositions"]
+    assert [x["approval_id"] for x in d] == ["APR_1", None, None]  # only the approved flag, only when kept
+    assert made[0][:5] == ("REL_9", "REEL", 1, "SENSITIVE_CONTENT", "APPROVED") and "guest's words are fine" in made[0][6]

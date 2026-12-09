@@ -99,3 +99,26 @@ def test_a_task_can_be_set_aside_only_when_it_is_not_talking_to_claude(client, t
     assert client.post("/api/episodes/EP_0001/engine/runs/zz1/discard", json={}).status_code == 400
     r = client.post("/api/episodes/EP_0001/engine/runs/zz1/discard", json={"reason": "names swapped"})
     assert r.status_code == 200 and r.json()["status"] == "discarded"
+
+
+def test_guest_claims_are_not_fact_checked_when_the_editor_says_so(client):
+    """Shashank: anything the guest says is the guest's own view and content for the show."""
+    from app.engine import packages, plan, settings
+    eid = {"speakers": [{"speaker_id": "SPK_1", "display_name": "Himeesh", "identification_status": "IDENTIFIED"},
+                        {"speaker_id": "SPK_2", "display_name": "Dean Graziosi", "identification_status": "IDENTIFIED"}]}
+    guest, host, nobody = {"speaker_id": "SPK_2"}, {"speaker_id": "SPK_1"}, {"speaker_id": None}
+    assert not settings.skips_fact_check("EP_0001", eid, guest)  # default: everything is checked
+    assert packages._guest_claims("EP_0001", eid) == ""
+    assert client.put("/api/settings", json={"fact_check": "sometimes"}).status_code == 400
+    assert client.put("/api/settings", json={"fact_check": "not_guest"}).status_code == 200
+    assert settings.skips_fact_check("EP_0001", eid, guest)
+    assert not settings.skips_fact_check("EP_0001", eid, host) and not settings.skips_fact_check("EP_0001", eid, nobody)
+    note = packages._guest_claims("EP_0001", eid)
+    assert "Dean Graziosi" in note and "attributed to the guest" in note and "Himeesh makes are checked" in note
+    # on the real Dean copy, no fact-check step is planned for the guest's claims
+    ep = "EP_0003"
+    real = store.load_eid(ep)
+    if any(s.get("identification_status") == "IDENTIFIED" for s in real.get("speakers") or []):
+        steps = plan.plan(ep)["steps"]
+        guest_ids = {c["claim_id"] for c in real.get("factual_claims") or [] if settings.skips_fact_check(ep, real, c)}
+        assert not any(set((s.get("targets") or {}).get("claim_ids") or []) & guest_ids for s in steps if s["kind"] == "VERIFY")

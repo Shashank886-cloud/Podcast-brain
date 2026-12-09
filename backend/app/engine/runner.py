@@ -406,7 +406,8 @@ def _after_reserve(run_id, ep, eid, pkg, task_id, blocks, steps, ws, lib, tk, op
         if any(s["exit_code"] != 0 for s in steps[1:]):
             raise RunProblem(f"A toolkit step failed while preparing {task_id}. Nothing was sent to Claude and the "
                              "reserved IDs were given back; see the toolkit output on this run.")
-    out_dir = comp_dir / task_id / "OUT"
+    # The toolkit chooses the component's folder (e.g. Verification Function writes to "Claim Verification"): use where it wrote.
+    out_dir = next((store.episode_dir(ep) / "Component Outputs").glob(f"*/{task_id}/OUT"), comp_dir / task_id / "OUT")
     _update(run_id, task_id=task_id, toolkit_steps=steps, prepared=True, reservations={p: f"{a}–{b}" for p, (a, b) in blocks.items()},
             turns_total=None, out_dir=str(out_dir), web_search=pkg.web_search, shape=pkg.shape,
             planned_turns=pkg.turns, redact=pkg.redact_preliminary)

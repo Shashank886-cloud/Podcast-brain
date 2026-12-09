@@ -20,9 +20,9 @@ export default function Settings() {
   const tx = tq.data as R | undefined
   const d = q.data as R | undefined
   useEffect(() => { if (d && !s) setS(JSON.parse(JSON.stringify(d.settings))) }, [d, s])
-  const save = async () => {
+  const save = async (next?: R) => {
     setMsg(null)
-    const res = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s) })
+    const res = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next ?? s) })
     const out = await res.json()
     setMsg(res.ok ? { ok: true, text: 'Saved. Auto-run uses these from its next step.' } : { ok: false, text: out.detail })
     if (res.ok) { setS(out.settings); qc.invalidateQueries({ queryKey: ['settings'] }) }
@@ -37,16 +37,21 @@ export default function Settings() {
           <section aria-label="Auto-run">
             <H2>Auto-run: which steps run by themselves</H2>
             <Card>
-              <p className="mb-3 text-[13px] text-muted">When auto-run is started on an episode's Run page, it runs the next step only if its kind is switched on here. It never decides anything that is yours: transcript acceptance, the shortlist, flag reviews, quote picks, approvals, reading a production script, a 20-point score disagreement, validator errors or a failed proposal check.</p>
+              <p className="mb-3 text-[13px] text-muted">Each switch saves as soon as you flip it. <strong>Off does not skip a step</strong>: the step still has to happen, and Podcast Brain waits for you to start it. When auto-run is started on an episode's Run page, it runs the next step only if its kind is switched on here. It never decides anything that is yours: transcript acceptance, the shortlist, flag reviews, quote picks, approvals, reading a production script, a 20-point score disagreement, validator errors or a failed proposal check.</p>
               <div className="divide-y divide-line">{(d.kinds as string[]).map((k) => (
                 <label key={k} className="flex items-center justify-between gap-3 py-2 text-[13.5px]">
                   <span>{KIND_LABEL[k] ?? k}</span>
-                  <input type="checkbox" role="switch" aria-label={KIND_LABEL[k] ?? k} checked={!!s.auto_run[k]} onChange={() => setS({ ...s, auto_run: { ...s.auto_run, [k]: !s.auto_run[k] } })} className="h-4 w-4" />
+                  <input type="checkbox" role="switch" aria-label={KIND_LABEL[k] ?? k} checked={!!s.auto_run[k]} onChange={() => { const next = { ...s, auto_run: { ...s.auto_run, [k]: !s.auto_run[k] } }; setS(next); save(next) }} className="h-4 w-4" />
                 </label>
               ))}</div>
               <label className="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3 text-[13.5px]">
                 <span>Resume by itself after your Claude plan's usage limit resets</span>
-                <input type="checkbox" role="switch" aria-label="Resume after the plan limit resets" checked={!!s.auto_resume_after_limit} onChange={() => setS({ ...s, auto_resume_after_limit: !s.auto_resume_after_limit })} className="h-4 w-4" />
+                <input type="checkbox" role="switch" aria-label="Resume after the plan limit resets" checked={!!s.auto_resume_after_limit} onChange={() => { const next = { ...s, auto_resume_after_limit: !s.auto_resume_after_limit }; setS(next); save(next) }} className="h-4 w-4" />
+              </label>
+              <label className="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3 text-[13.5px]">
+                <span>Fact-check what the guest says<span className="block text-[12.5px] text-muted">Off: the guest's words are their own view and are used as they are. Pieces credit them to the guest. What the host says is still checked.</span></span>
+                <input type="checkbox" role="switch" aria-label="Fact-check what the guest says" checked={s.fact_check !== 'not_guest'}
+                  onChange={() => { const next = { ...s, fact_check: s.fact_check === 'not_guest' ? 'all' : 'not_guest' }; setS(next); save(next) }} className="h-4 w-4" />
               </label>
             </Card>
           </section>
@@ -100,7 +105,7 @@ export default function Settings() {
             </Card>
           </section>
           <div className="flex items-center gap-3">
-            <button onClick={save} className="rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-on-accent">Save settings</button>
+            <button onClick={() => save()} className="rounded-lg bg-accent-strong px-4 py-2 text-[13.5px] font-semibold text-on-accent">Save settings</button>
             {msg && <span role={msg.ok ? 'status' : 'alert'} className={`text-[13px] ${msg.ok ? 'text-ok-fg' : 'text-bad-fg'}`}>{msg.text}</span>}
           </div>
         </div>

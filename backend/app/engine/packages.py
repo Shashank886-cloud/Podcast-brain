@@ -391,6 +391,22 @@ def _discovery(ep, step, eid):
                    facts=[f"{len(segs)} segments", f"{len(un)} speech segments without a speaker"])
 
 
+def _guest_claims(ep, eid) -> str:
+    """The editor's rule (Settings → Fact-checking): the guest's words are the guest's own view, not fact-checked."""
+    from . import settings as cfg
+    if cfg.load().get("fact_check") != "not_guest":
+        return ""
+    host = cfg.people_for(ep)["host"]
+    guests = [s.get("display_name") for s in eid.get("speakers") or []
+              if s.get("identification_status") == "IDENTIFIED" and s.get("display_name") != host]
+    if not guests:
+        return ""
+    return (f" Editor's instruction (set in the Operator Console): claims spoken by the guest ({', '.join(guests)}) are the guest's "
+            "own views and are not fact-checked; they stay NOT_CHECKED by the editor's decision. Present them as the guest's words, "
+            f"attributed to the guest, never as statements of fact in the voice of the show or of {host}. Claims {host} makes are "
+            "checked as usual. ")
+
+
 def _idea_limit(ep) -> str:
     """The editor's own limit from the console's settings, passed on as the editor's instruction."""
     from . import settings
@@ -507,7 +523,7 @@ def _develop(ep, step, eid):
                   "ACCEPTED QUOTE RECOMMENDATIONS (QUOTE_DEVELOPMENT only)": f"{oid}: {_approval_ref(eid, oid)}",
                   "DEVELOPMENT SELECTION MODE": "HUMAN_SHORTLIST", "AUTO_THRESHOLD CONFIGURATION": "Not applicable",
                   "TOP": "NONE", "STO": "NONE", "INS": "NONE", "OPP": "NONE", "SFL": "NONE", "ADDITIONAL RESERVED IDS": "NONE",
-                  "OPERATOR INSTRUCTIONS": qc_note + f"Records: {att_name}."})
+                  "OPERATOR INSTRUCTIONS": qc_note + _guest_claims(ep, eid) + f"Records: {att_name}."})
         for lab in ("TRANSCRIPT VERSION STATUS", "TRANSCRIPT PROCESSING STATUS", "TRANSCRIPT ALIGNMENT STATUS", "CONVERSATION MAP ID", "SOURCE ASSET IDS",
                     "SPEAKER RECORDS", "TRANSCRIPT SEGMENTS", "CONVERSATION MAP", "TOPICS", "STORIES", "INSIGHTS", "SPEAKER CLAIMS",
                     "SENSITIVITY FLAGS", "OPPORTUNITIES", "QUOTES", "EDITORIAL CONFIGURATION"):
@@ -527,7 +543,7 @@ def _develop(ep, step, eid):
               "OPERATOR CONFIGURATION": "Target duration: NONE\nTarget platform: NONE\nTarget audience: NONE\nLanguage preference: episode default\n"
                                         "Brand or speaker voice: NONE\nCreative direction: NONE\nAspect ratio: NONE\nExport settings: NONE",
               "ADDITIONAL IDS": "NONE",
-              "OPERATOR INSTRUCTIONS": qc_note + "Run pass 1, then pass 2, in this one conversation. " + _facts_block(eid, _unattributed(eid))})
+              "OPERATOR INSTRUCTIONS": qc_note + _guest_claims(ep, eid) + "Run pass 1, then pass 2, in this one conversation. " + _facts_block(eid, _unattributed(eid))})
     for lab in kit.labels(kit.starter_path(comp).read_text(encoding="utf-8")):
         if lab in ("SOURCE SEGMENTS", "SPEAKER RECORDS", "OPPORTUNITY RECORD", "RELATED TOPICS", "RELATED STORIES", "RELATED INSIGHTS",
                    "QUOTE VERSIONS", "CLAIM RECORDS", "SENSITIVITY FLAGS", "RELATED TOPICS, STORIES AND INSIGHTS", "CONVERSATION MAP"):
@@ -567,7 +583,9 @@ def _qc(ep, step, eid):
                              "verification fields, sensitivity flags, approvals and previous QC records. Full EID snapshot attached.",
          "POST_PRODUCTION EVIDENCE (POST_PRODUCTION only)": _post_evidence(ep, eid, t) if stage == "POST_PRODUCTION" else "Not applicable",
          "OPERATOR INSTRUCTIONS": "You see only the records, never the developing agent's conversation (QC independence). "
-                                  "Do not change editorial records, verification statuses, dispositions or approvals. Propose QC records only."}
+                                  "Do not change editorial records, verification statuses, dispositions or approvals. Propose QC records only."
+                                  + (_guest_claims(ep, eid) + "A guest claim that is NOT_CHECKED for this reason is not a QC failure by "
+                                     "itself when the piece attributes it to the guest." if _guest_claims(ep, eid) else "")}
     return Package("Quality Control", "QC", f"QC_{stage}", v, {"QC": len(checks) + 2}, {name: rec}, [], "QC",
                    facts=[f"{len(checks)} required checks", f"Stage {stage}"])
 

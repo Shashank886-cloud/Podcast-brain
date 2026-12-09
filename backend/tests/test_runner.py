@@ -175,3 +175,24 @@ def test_the_five_hour_limit_message_is_a_plan_limit_with_its_reset_time():
     assert runner.LIMIT_RE.search(text)
     assert runner._reset_hint(text).startswith("5:50pm")
     assert runner.LIMIT_RE.search("You've hit your weekly limit")
+
+
+def test_auto_run_stops_after_three_failed_starts_of_the_same_step(monkeypatch):
+    from app.engine import auto, runner
+    step = {"kind": "VERIFY", "component": "Verification Function", "targets": ["OPP_1"], "title": "Fact-check"}
+    monkeypatch.setattr(auto, "_open_run", lambda ep: None)
+    monkeypatch.setattr(runner, "_active", lambda: None)
+    monkeypatch.setattr(auto.plan, "plan", lambda ep: {"next": step, "gates": []})
+    monkeypatch.setattr(auto.cfg, "load", lambda: {"auto_run": {"VERIFY": True}, "auto_resume_after_limit": True})
+    fails = [{"status": "failed", "step": step, "message": "No such file"} for _ in range(3)]
+    monkeypatch.setattr(runner, "runs_for", lambda ep: fails)
+    started, logged, sets = [], [], []
+    monkeypatch.setattr(runner, "start", lambda ep, s: started.append(s))
+    monkeypatch.setattr(auto, "_log", lambda ep, text, waiting=None: logged.append((text, waiting)))
+    monkeypatch.setattr(auto, "_set", lambda ep, **kw: sets.append(kw))
+    auto.tick("EP_X")
+    assert started == [] and sets[-1]["on"] is False and "3 times in a row" in logged[-1][0]
+    monkeypatch.setattr(runner, "runs_for", lambda ep: fails[:2])
+    monkeypatch.setattr(runner, "start", lambda ep, s: started.append(s) or {"task_id": "TSK_1"})
+    auto.tick("EP_X")
+    assert started == [step]

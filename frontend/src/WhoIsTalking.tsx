@@ -91,14 +91,6 @@ export function GuestName({ ep }: { ep: string }) {
   useEffect(() => { if (people.data) setGuest((people.data.guest as string) || '') }, [people.data])
   if (!people.data) return null
   const named = ((people.data.speakers as R[]) ?? []).filter((s) => s.identified)
-  const swap = async () => {
-    setMsg(null)
-    try {
-      await post(`/api/episodes/${ep}/speakers/swap`)
-      await qc.invalidateQueries()
-      setMsg({ ok: true, text: 'Swapped. The transcript now shows the right names.' })
-    } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) }) }
-  }
   const save = async () => {
     setMsg(null)
     try {
@@ -125,7 +117,6 @@ export function GuestName({ ep }: { ep: string }) {
               {s.sample && <span className="mt-1 block italic text-muted">“{s.sample}”</span>}
             </div>
           ))}
-          <button type="button" className={primary} onClick={swap}>These are the wrong way round, swap them</button>
         </div>
       )}
       {msg && <p className={'mt-2 ' + (msg.ok ? 'text-go' : 'text-stop')}>{msg.text}</p>}
@@ -136,16 +127,18 @@ export function GuestName({ ep }: { ep: string }) {
 /** One button: the two named speakers are the wrong way round. */
 export function SwapSpeakers({ ep }: { ep: string }) {
   const qc = useQueryClient()
+  const people = usePeople(ep)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const expect = Object.fromEntries(((people.data?.speakers as R[]) ?? []).map((s) => [s.speaker_id, s.label]))
   const swap = async () => {
     setBusy(true); setErr('')
-    try { await post(`/api/episodes/${ep}/speakers/swap`); await qc.invalidateQueries() }
-    catch (e) { setErr(e instanceof Error ? e.message : String(e)) } finally { setBusy(false) }
+    try { await post(`/api/episodes/${ep}/speakers/swap`, { expect }); await qc.invalidateQueries() }
+    catch (e) { setErr(e instanceof Error ? e.message : String(e)); await qc.invalidateQueries() } finally { setBusy(false) }
   }
   return (
     <>
-      <button className={primary} disabled={busy} onClick={swap}>{busy ? 'Swapping…' : 'Swap the names'}</button>
+      <button className={primary} disabled={busy || !people.data} onClick={swap}>{busy ? 'Swapping…' : 'Swap the names'}</button>
       {err && <p className="text-stop">{err}</p>}
     </>
   )

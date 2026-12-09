@@ -414,10 +414,10 @@ def transcript_accept_simple(ep: str, body: dict = Body(...)):
 
 
 @app.post("/api/episodes/{ep}/speakers/swap")
-def speakers_swap(ep: str):
-    """Simple mode: the two named speakers are the wrong way round."""
+def speakers_swap(ep: str, body: dict = Body(default={})):
+    """Simple mode: the two named speakers are the wrong way round. body.expect: the names the page showed."""
     try:
-        return transcript_accept.swap_simple(_ep(ep))
+        return transcript_accept.swap_simple(_ep(ep), body.get("expect"))
     except actions.ActionError as e:
         raise HTTPException(400, str(e))
 

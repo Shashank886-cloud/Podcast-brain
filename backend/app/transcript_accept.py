@@ -237,11 +237,14 @@ def accept_simple(ep: str, guest: str, host_speaker_id: str) -> dict:
     return {"ok": True, "host": host, "guest": guest, "new_eid_version": out.get("new_eid_version")}
 
 
-def swap_simple(ep: str) -> dict:
-    """Simple mode: the two named speakers are the wrong way round. Swap their names (nothing else changes)."""
+def swap_simple(ep: str, expect: dict | None = None) -> dict:
+    """Simple mode: the two named speakers are the wrong way round. Swap their names (nothing else changes).
+    expect = the names the editor's page showed; if they changed since (another swap), nothing happens."""
     spk = info(ep)["speakers"]
     if len(spk) != 2 or not all(s["identification_status"] == "IDENTIFIED" for s in spk):
         raise ActionError("Swapping works when there are exactly two named speakers. Use Expert mode to fix the names.")
+    if not isinstance(expect, dict) or {s["speaker_id"]: s["display_name"] for s in spk} != expect:
+        raise ActionError("The names changed since this page was opened, so nothing was swapped. Refresh the page to see them now.")
     a, b_ = spk
     params = {"reason": f"Simple mode: the editor saw that {a['display_name']} and {b_['display_name']} were the wrong way round.",
               "speakers": [{"speaker_id": a["speaker_id"], "display_name": b_["display_name"]},

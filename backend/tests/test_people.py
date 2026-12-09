@@ -73,13 +73,20 @@ def test_names_the_wrong_way_round_are_flagged_and_swapped(client):
     asker = next((s for s in talk if s["claude_thinks"] == "host"), None)
     if not asker:
         pytest.skip("the questions don't point to one voice in this transcript")
+    def names():
+        return {s["speaker_id"]: s["display_name"] for s in store.load_eid(ep)["speakers"]}
+
     if asker["label"] == "Himeesh":
-        assert client.post(f"/api/episodes/{ep}/speakers/swap").status_code == 200
+        assert client.post(f"/api/episodes/{ep}/speakers/swap", json={"expect": names()}).status_code == 200
     jobs = client.get(f"/api/episodes/{ep}/todo").json()["jobs"]
     assert any(j["id"] == "speakers" and j["action"] == {"type": "swap"} for j in jobs)
-    assert client.post(f"/api/episodes/{ep}/speakers/swap").status_code == 200
-    names = {s["speaker_id"]: s["display_name"] for s in store.load_eid(ep)["speakers"]}
-    assert names[asker["speaker_id"]] == "Himeesh"
+    seen = names()
+    assert client.post(f"/api/episodes/{ep}/speakers/swap", json={"expect": seen}).status_code == 200
+    assert names()[asker["speaker_id"]] == "Himeesh"
+    # a second click from a page that still shows the old names does nothing
+    assert client.post(f"/api/episodes/{ep}/speakers/swap", json={"expect": seen}).status_code == 400
+    assert client.post(f"/api/episodes/{ep}/speakers/swap").status_code == 400
+    assert names()[asker["speaker_id"]] == "Himeesh"
     assert not any(j["id"] == "speakers" for j in client.get(f"/api/episodes/{ep}/todo").json()["jobs"])
 
 

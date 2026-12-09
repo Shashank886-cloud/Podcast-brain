@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
@@ -6,7 +7,7 @@ import ActivityPanel from '../ActivityPanel'
 import AskForChanges from '../AskForChanges'
 import HowMuchToMake from '../HowMuchToMake'
 import WhoIsTalking, { GuestName, SwapSpeakers } from '../WhoIsTalking'
-import { useEid, useTodo, type R } from '../api'
+import { post, useEid, useTodo, type R } from '../api'
 import { ApprovalAction, FlagReviewAction, QuotePickAction, TranscriptAcceptAction } from '../actionForms'
 import { useExpert } from '../mode'
 import { ErrorBox, IdChip, Loading } from '../ui'
@@ -19,9 +20,21 @@ export function greeting() {
 const DOT: Record<string, string> = { red: 'bg-stop', amber: 'bg-wait', green: 'bg-go' }
 const primary = 'pb-press inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-accent-strong px-4 text-[14px] font-semibold text-on-accent shadow-[0_4px_14px_-4px_color-mix(in_srgb,var(--pb-accent-strong)_60%,transparent)]'
 
+function TryAgain({ ep, label }: { ep: string; label: string }) {
+  const qc = useQueryClient()
+  const [busy, setBusy] = useState(false)
+  return (
+    <button className={primary} disabled={busy} onClick={async () => {
+      setBusy(true)
+      try { await post(`/api/episodes/${ep}/engine/auto/start`); await qc.invalidateQueries() } finally { setBusy(false) }
+    }}>{busy ? 'Starting…' : label}</button>
+  )
+}
+
 function Action({ ep, job, eid }: { ep: string; job: R; eid?: R }) {
   const expert = useExpert()
   const a = job.action
+  if (a.type === 'auto_start') return <TryAgain ep={ep} label={a.label} />
   if (a.type === 'expert_link') return expert ? <Link to={`/ep/${ep}/${a.to}`} className={primary}>{a.label}<ArrowRight size={16} aria-hidden /></Link> : null
   if (a.type === 'link') return <Link to={`/ep/${ep}/${a.to}`} className={primary}>{a.label}<ArrowRight size={16} aria-hidden /></Link>
   if (a.type === 'approve') return (

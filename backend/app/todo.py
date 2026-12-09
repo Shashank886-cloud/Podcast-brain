@@ -177,12 +177,11 @@ def todo(ep: str) -> dict:
                             "text": f"Claude has finished {what} and is checking its work and adding it to the episode. "
                                     "You don't need to do anything."})
         elif r.get("status") == "replied":
-            stuck = " It didn't pass the console's checks, even after Claude was asked to fix it." if r.get("fixes") else ""
-            add(f"run-{r['run_id']}", "amber", "Claude's work hasn't gone into the episode yet",
-                f"Claude has finished {what}, but nothing has been added to the episode.{stuck} "
-                f"Tell Claude in the project chat \"add {r.get('task_id') or 'this step'} to the episode\" and it will sort it out. "
-                "You don't need to open the merge screen.",
-                {"type": "expert_link", "to": "run", "label": "Open Run (Expert)"},
+            add(f"run-{r['run_id']}", "amber", "Claude's work couldn't go in by itself",
+                f"Claude has finished {what}, but Podcast Brain couldn't add it to the episode by itself"
+                + (", even after asking Claude to fix it" if r.get("fixes") else "") + ". "
+                "Press the button and it tries again, asking Claude to fix whatever is wrong.",
+                {"type": "auto_start", "label": "Try again"},
                 f"{r.get('component')} · {r.get('task_id')} · {r.get('message') or ''}", [])
         elif r.get("status") == "interrupted":
             add(f"run-{r['run_id']}", "amber", "Resume Claude where it stopped",

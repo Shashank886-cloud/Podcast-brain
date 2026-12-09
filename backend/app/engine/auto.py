@@ -24,6 +24,7 @@ IST = ZoneInfo("Asia/Kolkata")
 TICK = float(os.environ.get("PB_AUTO_TICK", "5"))
 LIMIT_RETRY_MIN = 30
 SCORE_GAP = 20
+MAX_ERRORS = 3
 _lock = threading.RLock()
 _thread: threading.Thread | None = None
 
@@ -82,7 +83,10 @@ def _log(ep: str, text: str, waiting: str | None = None):
 
 
 def start(ep: str) -> dict:
-    _set(ep, on=True, started_at=now_ist(), paused_at=None, status_text="Starting…", waiting_for_you=None)
+    r = _open_run(ep)
+    if r and r["status"] == "replied" and r.get("fixes"):
+        runner._update(r["run_id"], fixes=0)  # the editor pressed Try again: Claude may be asked to fix it again
+    _set(ep, on=True, errors=0, started_at=now_ist(), paused_at=None, status_text="Starting…", waiting_for_you=None)
     _log(ep, "Auto-run started by the editor.")
     ensure_thread()
     return state(ep)
@@ -112,9 +116,19 @@ def _loop():
         for ep in eps:
             try:
                 tick(ep)
+                if _load().get(ep, {}).get("errors"):
+                    _set(ep, errors=0)
             except Exception as e:  # noqa: BLE001
-                _log(ep, f"Auto-run stopped on an unexpected problem: {e}", waiting="Look at the problem above, then start auto-run again.")
-                _set(ep, on=False, paused_at=now_ist())
+                # A glitch shouldn't leave the episode waiting for the editor: try again, and stop only if it keeps happening.
+                n = (_load().get(ep, {}).get("errors") or 0) + 1
+                if n < MAX_ERRORS:
+                    _set(ep, errors=n)
+                    _log(ep, f"Something went wrong ({e}). Trying again by itself.")
+                    time.sleep(TICK * 6)
+                else:
+                    _set(ep, errors=0, on=False, paused_at=now_ist())
+                    _log(ep, f"Auto-run stopped: the same problem happened {MAX_ERRORS} times ({e}).",
+                         waiting="Auto-run keeps hitting a problem.")
         time.sleep(TICK)
 
 
@@ -198,7 +212,7 @@ def _auto_merge(ep: str, r: dict) -> bool:
                  + (f" (rule {p_['rule']})" if p_.get("rule") else "") + f": {str(p_.get('message') or '')[-300:]}"
                  + (f" (schema: {p_['schema_path']})" if p_.get("schema_path") else "")
                  for p_ in (pv.get("validation") or {}).get("new_problems") or []]
-        if probs and not r.get("fixes"):
+        if probs and (r.get("fixes") or 0) < runner.MAX_FIXES:
             try:
                 runner.ask_to_fix(r["run_id"], probs)
                 _log(ep, f"{r['task_id']}: {len(probs)} of Claude's records didn't pass the checks, so Claude was asked to fix them.")

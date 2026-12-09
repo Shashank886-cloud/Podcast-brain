@@ -27,6 +27,7 @@ RUN_ACTIVE = ("starting", "running", "executing")
 RUN_ENDED = {
     "replied": "Claude has finished this step. Its work is being checked and added to the episode.",
     "merged": "Done, and added to the episode.",
+    "discarded": "Set aside, not added to the episode. This step will be done again.",
     "paused_limit": "Paused: your Claude plan reached its usage limit. Nothing is lost. Press Resume on Run once it resets.",
     "interrupted": "Stopped when the console was closed. Press Resume on Run to carry on.",
     "failed_turn": "Claude ran into a problem. Open Run to see it.",

@@ -105,32 +105,60 @@ def build_transcript_acceptance(b: Builder, p: dict) -> str:
             lines.append("episode change request applied")
 
     # 3. speakers the editor names
+    named = []
     for s in p.get("speakers") or []:
         sid, name = s.get("speaker_id"), (s.get("display_name") or "").strip()
         if not name:
             continue
-        rec = b.find("speakers", "speaker_id", sid)
-        prev = f"{rec.get('display_name')} / {rec.get('identification_status')}"
-        b.set_field(rec, sid, "SPEAKER", "display_name", name)
-        b.set_field(rec, sid, "SPEAKER", "identification_status", "IDENTIFIED")
-        prov = dict(rec.get("provenance") or {})
-        said = (s.get("source") or "").strip() or f"{actions.EDITOR} in the Operator Console"
-        prov.update(provenance_type="HUMAN_VERIFIED", created_by=f"{actions.EDITOR} (human editor)", created_at=b.t,
-                    source_reference=said, verification_reference=f"Human Decisions and Approvals/decision_log.md {b.t[:16]}",
-                    notes="Speaker distinction, role and language patterns from Transcript Intelligence confirmed; name and identity supplied by the editor.")
-        b.set_field(rec, sid, "SPEAKER", "provenance", prov)
-        rec["object_version"] = (rec.get("object_version") or 0) + 1
-        b.activity("OBJECT_UPDATED", sid, "SPEAKER", rec["object_version"], prev, f"{name} / IDENTIFIED",
-                   f"Editor identified the speaker ({rec.get('speaker_role') or 'role not set'})", "authorised editor")
+        _name_speaker(b, b.find("speakers", "speaker_id", sid), name, s.get("source"), "Editor identified the speaker")
         lines.append(f"{sid} = {name}")
-    named = [s for s in p.get("speakers") or [] if (s.get("display_name") or "").strip()]
+        named.append({"speaker_id": sid, "display_name": name})
     if named:
-        b.decision("Speakers identified: " + "; ".join(f"{s['speaker_id']} = {s['display_name'].strip()}" for s in named),
+        b.decision("Speakers identified: " + "; ".join(f"{s['speaker_id']} = {s['display_name']}" for s in named),
                    ", ".join(s["speaker_id"] for s in named), (p.get("speaker_note") or "").strip() or "Named by the editor", "Doc 10")
     return "Transcript acceptance: " + "; ".join(lines)
 
 
+def _name_speaker(b: Builder, rec: dict, name: str, source: str | None, why: str):
+    """display_name + IDENTIFIED + HUMAN_VERIFIED provenance; a content change, so object_version goes up (G-24)."""
+    sid = rec["speaker_id"]
+    prev = f"{rec.get('display_name')} / {rec.get('identification_status')}"
+    b.set_field(rec, sid, "SPEAKER", "display_name", name)
+    b.set_field(rec, sid, "SPEAKER", "identification_status", "IDENTIFIED")
+    prov = dict(rec.get("provenance") or {})
+    said = (source or "").strip() or f"{actions.EDITOR} in the Operator Console"
+    prov.update(provenance_type="HUMAN_VERIFIED", created_by=f"{actions.EDITOR} (human editor)", created_at=b.t,
+                source_reference=said, verification_reference=f"Human Decisions and Approvals/decision_log.md {b.t[:16]}",
+                notes="Speaker distinction, role and language patterns from Transcript Intelligence confirmed; name and identity supplied by the editor.")
+    b.set_field(rec, sid, "SPEAKER", "provenance", prov)
+    rec["object_version"] = (rec.get("object_version") or 0) + 1
+    b.activity("OBJECT_UPDATED", sid, "SPEAKER", rec["object_version"], prev, f"{name} / IDENTIFIED",
+               f"{why} ({rec.get('speaker_role') or 'role not set'})", "authorised editor")
+
+
+def build_speaker_names(b: Builder, p: dict) -> str:
+    """Correct the names of speakers already identified (e.g. host and guest the wrong way round). Text is untouched."""
+    why = (p.get("reason") or "").strip()
+    if not why:
+        raise ActionError("Say briefly why the names change. It goes into the decision log.")
+    lines = []
+    for s in p.get("speakers") or []:
+        sid, name = s.get("speaker_id"), (s.get("display_name") or "").strip()
+        if not name:
+            raise ActionError(f"{sid} needs a name.")
+        rec = b.find("speakers", "speaker_id", sid)
+        if rec.get("display_name") == name:
+            continue
+        _name_speaker(b, rec, name, s.get("source"), "Editor corrected the speaker's name")
+        lines.append(f"{sid} = {name}")
+    if not lines:
+        raise ActionError("Those are already the speakers' names, so nothing changes.")
+    b.decision("Speaker names corrected: " + "; ".join(lines), ", ".join(l.split(" = ")[0] for l in lines), why, "Doc 10")
+    return "Speaker names corrected: " + "; ".join(lines)
+
+
 actions.register("transcript_acceptance", build_transcript_acceptance)
+actions.register("speaker_names", build_speaker_names)
 
 
 # ---------------------------------------------------------------- Simple mode: one plain question, one click
@@ -148,11 +176,32 @@ def who_is_talking(ep: str) -> list[dict]:
         out.append({"speaker_id": sp["speaker_id"], "label": sp.get("display_name") or sp["speaker_id"],
                     "role": sp.get("speaker_role"), "parts": len(mine), "sample": (sample or "")[:220],
                     "identified": sp.get("identification_status") == "IDENTIFIED"})
+    # The editor's rule: the voice asking most of the questions is the host; the one answering is the guest.
+    # Count questions per voice; guess only when that count and Claude's role agree, otherwise ask the editor.
+    for s in out:
+        s["questions"] = sum(1 for g in segs if g.get("speaker_id") == s["speaker_id"] and _is_question(g.get("original_text")))
     hosts = [s for s in out if s["role"] == "HOST"]
-    guess = hosts[0]["speaker_id"] if len(hosts) == 1 else None
+    asker = None
+    if len(out) == 2:
+        share = {s["speaker_id"]: s["questions"] / max(1, s["parts"]) for s in out}
+        a, b = sorted(out, key=lambda s: -share[s["speaker_id"]])
+        if a["questions"] >= 3 and share[a["speaker_id"]] >= 2 * share[b["speaker_id"]]:
+            asker = a["speaker_id"]
+    claude = hosts[0]["speaker_id"] if len(hosts) == 1 else None
+    guess = asker if asker and (claude in (None, asker)) else None
     for s in out:
         s["claude_thinks"] = None if guess is None else ("host" if s["speaker_id"] == guess else "guest")
     return out
+
+
+QUESTION_START = ("what", "why", "how", "when", "where", "who", "which", "do you", "did you", "can you", "could you",
+                  "would you", "is it", "are you", "have you", "tell us", "tell me")
+
+
+def _is_question(text: str | None) -> bool:
+    t = (text or "").strip().lower()
+    tag = t.endswith(("right?", "you know?", "isn't it?", "no?", "yeah?", "okay?"))  # a tag in an answer, not a question
+    return (t.endswith("?") and not tag) or t.startswith(QUESTION_START)
 
 
 def accept_simple(ep: str, guest: str, host_speaker_id: str) -> dict:
@@ -186,3 +235,21 @@ def accept_simple(ep: str, guest: str, host_speaker_id: str) -> dict:
     if not out.get("ok"):
         raise ActionError(f"Saving didn't work: {out.get('message') or 'unknown problem'}. Nothing was changed.")
     return {"ok": True, "host": host, "guest": guest, "new_eid_version": out.get("new_eid_version")}
+
+
+def swap_simple(ep: str) -> dict:
+    """Simple mode: the two named speakers are the wrong way round. Swap their names (nothing else changes)."""
+    spk = info(ep)["speakers"]
+    if len(spk) != 2 or not all(s["identification_status"] == "IDENTIFIED" for s in spk):
+        raise ActionError("Swapping works when there are exactly two named speakers. Use Expert mode to fix the names.")
+    a, b_ = spk
+    params = {"reason": f"Simple mode: the editor saw that {a['display_name']} and {b_['display_name']} were the wrong way round.",
+              "speakers": [{"speaker_id": a["speaker_id"], "display_name": b_["display_name"]},
+                           {"speaker_id": b_["speaker_id"], "display_name": a["display_name"]}]}
+    pv = actions.preview(ep, "speaker_names", params)
+    if not pv["can_confirm"]:
+        raise ActionError("The checks found a problem, so nothing was changed. Open it in Expert mode to see why.")
+    out = actions.confirm(ep, pv["preview_id"])
+    if not out.get("ok"):
+        raise ActionError(f"Saving didn't work: {out.get('message') or 'unknown problem'}. Nothing was changed.")
+    return {"ok": True, "speakers": {s["speaker_id"]: s["display_name"] for s in params["speakers"]}}

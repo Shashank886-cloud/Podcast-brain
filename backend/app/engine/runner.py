@@ -79,7 +79,7 @@ def claude_status() -> dict:
 STATUS_WORDS = {"starting": "it is getting ready", "running": "it is still running", "paused_limit": "it is paused at the plan limit",
                 "interrupted": "it stopped when the console closed", "failed_turn": "Claude reported a problem",
                 "needs_you": "it needs you to look at the last reply", "no_json": "its last reply has no JSON block",
-                "replied": "ready to merge", "merged": "it is already merged", "failed": "it did not start",
+                "replied": "ready to merge", "merged": "it is already merged", "failed": "it did not start", "discarded": "it was set aside",
                 "awaiting_execution": "its script waits for you to read and run it", "executing": "its script is running",
                 "awaiting_viewing": "its output waits for you to watch it"}
 
@@ -159,6 +159,22 @@ def _active() -> dict | None:
 
 
 # ------------------------------------------------------------------ starting a run
+
+DISCARDABLE = ("replied", "failed_turn", "needs_you", "no_json", "interrupted", "paused_limit")
+
+
+def discard(run_id: str, why: str) -> dict:
+    """The editor sets a finished or stopped task aside without merging it, so the step can be done again.
+    Its IDs stay used (the workspace never reuses them); its replies stay on disk for the record."""
+    r = get(run_id)
+    if not r:
+        raise RunProblem("There is no such task run.")
+    if r["status"] not in DISCARDABLE:
+        raise RunProblem("This task is still talking to Claude (or is already closed), so it can't be set aside now.")
+    _update(run_id, status="discarded", finished_at=now_ist(), message=f"Set aside by the editor, not merged: {why}")
+    _log(run_id, f"Set aside by the editor: {why}")
+    return get(run_id)
+
 
 def _same_step(a: dict, b: dict) -> bool:
     return a.get("kind") == b.get("kind") and a.get("component") == b.get("component") and a.get("targets") == b.get("targets")

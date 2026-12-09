@@ -413,6 +413,29 @@ def transcript_accept_simple(ep: str, body: dict = Body(...)):
         raise HTTPException(400, str(e))
 
 
+@app.post("/api/episodes/{ep}/speakers/swap")
+def speakers_swap(ep: str):
+    """Simple mode: the two named speakers are the wrong way round."""
+    try:
+        return transcript_accept.swap_simple(_ep(ep))
+    except actions.ActionError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/episodes/{ep}/engine/runs/{run_id}/discard")
+def engine_run_discard(ep: str, run_id: str, body: dict = Body(default={})):
+    r = engine_runner.get(run_id)
+    if not r or r["episode_id"] != _ep(ep):
+        raise HTTPException(404, "There is no such task run for this episode.")
+    why = (body.get("reason") or "").strip()
+    if not why:
+        raise HTTPException(400, "Say briefly why this task is set aside.")
+    try:
+        return engine_runner.discard(run_id, why)
+    except engine_runner.RunProblem as e:
+        raise HTTPException(400, str(e))
+
+
 @app.get("/api/episodes/{ep}/engine/auto")
 def auto_get(ep: str):
     s = engine_auto.state(_ep(ep))

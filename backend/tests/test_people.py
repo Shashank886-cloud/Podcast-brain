@@ -55,3 +55,40 @@ def test_simple_mode_names_both_speakers_and_accepts_the_transcript(client):
     assert not [t for t in after["transcript_versions"] if t.get("version_status") == "DRAFT"]
     # nothing left to accept: a second click is refused, not repeated
     assert client.post(f"/api/episodes/{ep}/transcript-acceptance/simple", json={"guest": "Dean Graziosi", "host_speaker_id": host_id}).status_code == 400
+
+
+def test_the_voice_asking_the_questions_is_the_host_and_unclear_cases_are_asked():
+    from app import transcript_accept as t
+    assert t._is_question("What's your why?") and t._is_question("why do you do it")
+    assert not t._is_question("It was hard, right?") and not t._is_question("I sold firewood.")
+
+
+def test_names_the_wrong_way_round_are_flagged_and_swapped(client):
+    """Runs after the acceptance test above: name the answering voice Himeesh on purpose, then swap."""
+    ep = "EP_0003"
+    eid = store.load_eid(ep)
+    if len(eid.get("speakers") or []) != 2 or not all(s.get("identification_status") == "IDENTIFIED" for s in eid["speakers"]):
+        pytest.skip("needs an episode with two named speakers")
+    talk = client.get(f"/api/episodes/{ep}/people").json()["speakers"]
+    asker = next((s for s in talk if s["claude_thinks"] == "host"), None)
+    if not asker:
+        pytest.skip("the questions don't point to one voice in this transcript")
+    if asker["label"] == "Himeesh":
+        assert client.post(f"/api/episodes/{ep}/speakers/swap").status_code == 200
+    jobs = client.get(f"/api/episodes/{ep}/todo").json()["jobs"]
+    assert any(j["id"] == "speakers" and j["action"] == {"type": "swap"} for j in jobs)
+    assert client.post(f"/api/episodes/{ep}/speakers/swap").status_code == 200
+    names = {s["speaker_id"]: s["display_name"] for s in store.load_eid(ep)["speakers"]}
+    assert names[asker["speaker_id"]] == "Himeesh"
+    assert not any(j["id"] == "speakers" for j in client.get(f"/api/episodes/{ep}/todo").json()["jobs"])
+
+
+def test_a_task_can_be_set_aside_only_when_it_is_not_talking_to_claude(client, tmp_path, monkeypatch):
+    from app.engine import runner
+    monkeypatch.setitem(runner._runs, "zz1", {"run_id": "zz1", "episode_id": "EP_0001", "status": "running", "log": []})
+    monkeypatch.setattr(runner, "_save", lambda r: None)
+    assert client.post("/api/episodes/EP_0001/engine/runs/zz1/discard", json={"reason": "names swapped"}).status_code == 400
+    runner._runs["zz1"]["status"] = "replied"
+    assert client.post("/api/episodes/EP_0001/engine/runs/zz1/discard", json={}).status_code == 400
+    r = client.post("/api/episodes/EP_0001/engine/runs/zz1/discard", json={"reason": "names swapped"})
+    assert r.status_code == 200 and r.json()["status"] == "discarded"

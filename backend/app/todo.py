@@ -125,6 +125,20 @@ def todo(ep: str) -> dict:
             add("transcript", "red", "Add the transcript",
                 "Nothing can start without it. Add a file or a Google Drive link, or let Podcast Brain write it from the audio.",
                 {"type": "link", "to": "sources", "label": "Add transcript"}, tr.get("summary", ""), [])
+    # Named speakers that go against the editor's rule (the host asks the questions): ask, don't guess.
+    from . import transcript_accept
+    from .engine import settings as cfg
+    talk = transcript_accept.who_is_talking(ep)
+    host = cfg.people_for(ep)["host"]
+    if len(talk) == 2 and all(s["identified"] for s in talk):
+        asker = next((s for s in talk if s["claude_thinks"] == "host"), None)
+        if asker and asker["label"] != host and any(s["label"] == host for s in talk):
+            other = next(s for s in talk if s is not asker)
+            add("speakers", "amber", "Check who is speaking",
+                f"The voice asking most of the questions is named {asker['label']}, and the one answering is named {other['label']}. "
+                f"{host} hosts every episode, so the names look the wrong way round. If so, swap them.",
+                {"type": "swap"}, f"{asker['speaker_id']} asks {asker['questions']} questions in {asker['parts']} parts; "
+                f"{other['speaker_id']} asks {other['questions']} in {other['parts']}", [asker["speaker_id"], other["speaker_id"]])
     prod = stages.get("PRODUCTION", {})
     # A recording can be on this computer before the dossier knows about it: the Input Manager task
     # registers it. Until then, Production still says "No audio supplied", which isn't the team's job.

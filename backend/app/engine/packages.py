@@ -366,7 +366,7 @@ def _discovery(ep, step, eid):
          "QTV": "NONE (discovery creates no quote versions, Section 17.8)",
          "ADDITIONAL RESERVED IDS": "NONE. Activity entries are written by the operator at synchronisation.",
          "ACCEPTED QUOTE RECOMMENDATIONS (QUOTE_DEVELOPMENT only)": "Not applicable",
-         "OPERATOR INSTRUCTIONS": _facts_block(eid, un)}
+         "OPERATOR INSTRUCTIONS": _facts_block(eid, un) + _idea_limit(ep)}
     atts = {f"{ep}_segments_compact.txt": compact_segments(eid), f"{ep}_speakers.json": eid.get("speakers") or []}
     if cmap:
         atts[f"{ep}_conversation_map.json"] = cmap
@@ -375,6 +375,16 @@ def _discovery(ep, step, eid):
     turns = ["Now do Step 2.", "Now do Step 3, batch 1.", "<continue Step 3 with the next batch until none remain>", "Now do Step 4 ASSEMBLY."] if len(segs) > 150 else []
     return Package("Content Intelligence", "DISCOVERY", "DISCOVERY", v, res, atts, turns, "DISCOVERY",
                    facts=[f"{len(segs)} segments", f"{len(un)} speech segments without a speaker"])
+
+
+def _idea_limit(ep) -> str:
+    """The editor's own limit from the console's settings, passed on as the editor's instruction."""
+    from . import settings
+    n = settings.pieces_for(ep)["ideas"]
+    if not n:
+        return ""
+    return (f"\n\nEditor's instruction (set for this episode in the Operator Console): register at most {n} content "
+            f"opportunities, the strongest {n}. Register fewer if fewer qualify; never invent one to reach {n}.")
 
 
 def _facts_block(eid, un):

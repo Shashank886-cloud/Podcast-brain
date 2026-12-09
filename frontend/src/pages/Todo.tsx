@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom'
 import { ArrowRight, Check, Loader2 } from 'lucide-react'
 import ActivityPanel from '../ActivityPanel'
 import AskForChanges from '../AskForChanges'
+import HowMuchToMake from '../HowMuchToMake'
 import { useEid, useTodo, type R } from '../api'
 import { ApprovalAction, FlagReviewAction, QuotePickAction, TranscriptAcceptAction } from '../actionForms'
 import { useExpert } from '../mode'
@@ -121,6 +122,8 @@ export default function Todo() {
           </ul>
         </section>
       )}
+
+      <HowMuchToMake ep={ep} />
 
       {t.done.length > 0 && (
         <section className="pb-rise rounded-2xl border border-line bg-surface px-5 py-4">

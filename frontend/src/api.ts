@@ -24,6 +24,16 @@ export async function post<T>(url: string, body?: unknown): Promise<T> {
   return res.json()
 }
 
+export async function put<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  if (!res.ok) {
+    let detail = ''
+    try { detail = (await res.json()).detail } catch { /* not JSON */ }
+    throw new Error(detail || `${res.status} ${res.statusText}`)
+  }
+  return res.json()
+}
+
 export interface EpisodeSummary {
   episode_id: string
   title: string | null
@@ -57,6 +67,7 @@ export const useInbox = (ep: string) => useQuery({ queryKey: ['inbox', ep], quer
 // Polls every 3 s while something is happening, every 30 s otherwise (so a run started elsewhere shows up).
 export const useActivity = (ep: string) => useQuery({ queryKey: ['activity', ep], queryFn: () => get<R>(`/api/episodes/${ep}/activity`),
   refetchInterval: (q) => ((q.state.data as R | undefined)?.now && !(q.state.data as R).now.paused ? 3000 : 30_000) })
+export const usePieces = (ep: string) => useQuery({ queryKey: ['pieces', ep], queryFn: () => get<R>(`/api/episodes/${ep}/pieces`), ...long })
 export const useTodo = (ep: string) => useQuery({ queryKey: ['todo', ep], queryFn: () => get<R>(`/api/episodes/${ep}/todo`), ...long })
 export const useReview = (ep: string, id: string) => useQuery({ queryKey: ['review', ep, id], queryFn: () => get<R>(`/api/episodes/${ep}/review/${id}`), ...long })
 export const useDecisionLog = (ep: string) => useQuery({ queryKey: ['decisions', ep], queryFn: () => get<string>(`/api/episodes/${ep}/logs/decisions`), ...long })

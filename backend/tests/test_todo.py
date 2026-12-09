@@ -66,3 +66,22 @@ def test_a_recording_on_this_computer_is_not_asked_for_again(client, scratch_ws)
         video.unlink()
     jobs = {j["id"] for j in client.get(f"/api/episodes/{EP}/todo").json()["jobs"]}
     assert "audio" in jobs and "register" not in jobs
+
+
+def test_a_claude_run_shows_as_working_and_a_paused_one_asks_for_resume(client, monkeypatch):
+    from app import todo
+    run = {"run_id": "r1", "episode_id": EP, "status": "running", "message": "Message 2 of 21: waiting for Claude…",
+           "step": {"kind": "TI", "title": "Build the working transcript and speakers"},
+           "component": "Transcript Intelligence", "task_id": "TSK_0099"}
+    monkeypatch.setattr(todo.runner, "runs_for", lambda ep: [run])
+    t = client.get(f"/api/episodes/{EP}/todo").json()
+    texts = [w["text"] for w in t["working"]]
+    assert "Claude is reading the transcript and working out who is speaking (message 2 of 21). You don't need to do anything yet." in texts
+    assert "run-r1" not in {j["id"] for j in t["jobs"]}
+
+    run.update(status="paused_limit", reset_hint="at 3pm")
+    t = client.get(f"/api/episodes/{EP}/todo").json()
+    job = {j["id"]: j for j in t["jobs"]}["run-r1"]
+    assert job["title"] == "Resume Claude after your plan's limit resets"
+    assert "at 3pm" in job["why"] and job["action"]["to"] == "run"
+    assert not any(w["id"] == "run-r1" for w in t["working"])

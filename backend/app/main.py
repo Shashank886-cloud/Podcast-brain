@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import actions, change_request, derive, drive, search, store
 from . import episodes as new_episode
-from . import carousel_images, episode_delete, media, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
+from . import activity, carousel_images, episode_delete, media, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
 from .engine import auto as engine_auto, orchestration as engine_orch, production as engine_prod, settings as engine_settings
 from .engine import dryrun as engine_dryrun, merge as engine_merge, plan as engine_plan, runner as engine_runner
 
@@ -165,6 +165,12 @@ def carousel_images_zip(ep: str, carousel_id: str, style: str = "Bold"):
     except carousel_images.CarouselProblem as e:
         raise HTTPException(400, str(e))
     return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.get("/api/episodes/{ep}/activity")
+def episode_activity(ep: str):
+    """What Podcast Brain is doing on this episode, in plain sentences, with a progress bar for the current job."""
+    return activity.activity(_ep(ep))
 
 
 @app.get("/api/episodes/{ep}/todo")

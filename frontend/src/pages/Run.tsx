@@ -141,7 +141,7 @@ function MergeAction({ ep, run, onOpen, onClose }: { ep: string; run: R; onOpen:
                 return (
                   <div key={x.object_id} className="rounded-lg border border-line px-3 py-2">
                     <label className="flex items-center gap-2"><input type="checkbox" checked={!rej} onChange={() => setReject((r) => { const n = { ...r }; if (rej) delete n[x.object_id]; else n[x.object_id] = ''; return n })} />
-                      <IdChip id={x.object_id} link={false} /><span className="text-[12.5px] text-muted">{String(x.object_type).toLowerCase().replace(/_/g, ' ')}{x.action ? ` · ${x.action === 'NEW' ? 'new' : 'update'}` : ''} · from {x.from}</span></label>
+                      <IdChip id={x.object_id} link={false} /><span className="text-[12.5px] text-muted">{String(x.object_type).toLowerCase().replace(/_/g, ' ')}{x.action ? ` · ${x.action === 'NEW' ? 'new' : 'update'}` : ''} · from {x.from}{x.revised_from ? ` (Claude's final version; replaces the one in ${x.revised_from})` : ''}</span></label>
                     {rej && <input aria-label={`Reason for rejecting ${x.object_id}`} value={reject[x.object_id]} onChange={(e) => setReject((r) => ({ ...r, [x.object_id]: e.target.value }))}
                       placeholder="Why this record is rejected (required)" className="mt-2 w-full rounded-md border border-line bg-surface px-2 py-1.5 text-[13px]" />}
                   </div>

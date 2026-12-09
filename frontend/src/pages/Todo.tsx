@@ -2,6 +2,7 @@ import { clsx } from 'clsx'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowRight, Check, Loader2 } from 'lucide-react'
+import ActivityPanel from '../ActivityPanel'
 import AskForChanges from '../AskForChanges'
 import { useEid, useTodo, type R } from '../api'
 import { ApprovalAction, FlagReviewAction, QuotePickAction, TranscriptAcceptAction } from '../actionForms'
@@ -102,6 +103,8 @@ export default function Todo() {
         <Tile n={t.counts.amber} label="Needs your look" dot="bg-wait" />
         <Tile n={t.done.length} label="Done by Claude" dot="bg-go" />
       </div>
+
+      <ActivityPanel ep={ep} />
 
       <section>
         <h2 className="mb-3 font-display text-[20px] font-bold">Your to-do list</h2>

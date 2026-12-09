@@ -22,6 +22,10 @@ def tree_hashes(root: Path) -> dict[str, str]:
 def scratch_ws(tmp_path_factory) -> Path:
     dst = tmp_path_factory.mktemp("ws") / "Podcast_Brain_Workspace"
     shutil.copytree(REAL_WS, dst, ignore=shutil.ignore_patterns("__pycache__"))
+    # The console's own run records and settings stay out of tests too: loading the real runs folder
+    # in a second process marks a run that the open console is still doing as interrupted.
+    os.environ.setdefault("PB_RUNS_DIR", str(dst.parent / "runs"))
+    os.environ.setdefault("PB_SETTINGS", str(dst.parent / "settings.json"))
     return dst
 
 

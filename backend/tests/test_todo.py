@@ -46,3 +46,23 @@ def test_todo_changes_nothing(client, scratch_ws):
     before = tree_hashes(scratch_ws)
     client.get(f"/api/episodes/{EP}/todo")
     assert tree_hashes(scratch_ws) == before
+
+
+def test_a_recording_on_this_computer_is_not_asked_for_again(client, scratch_ws):
+    """The recording is imported but not yet registered: ask Claude to file it, not the team to add it."""
+    media_dir = scratch_ws / "Podcast Brain" / "Episode Workspaces" / EP / "Source Media"
+    media_dir.mkdir(parents=True, exist_ok=True)
+    video = media_dir / "episode.mp4"
+    video.write_bytes(b"not really a video")
+    try:
+        jobs = {j["id"]: j for j in client.get(f"/api/episodes/{EP}/todo").json()["jobs"]}
+        assert "audio" not in jobs
+        reg = jobs["register"]
+        assert reg["title"] == "Let Claude file the recording"
+        assert reg["tone"] == "amber"
+        assert reg["action"] == {"type": "link", "to": "run", "label": "Open Run"}
+        assert "episode.mp4" in reg["details"]
+    finally:
+        video.unlink()
+    jobs = {j["id"] for j in client.get(f"/api/episodes/{EP}/todo").json()["jobs"]}
+    assert "audio" in jobs and "register" not in jobs

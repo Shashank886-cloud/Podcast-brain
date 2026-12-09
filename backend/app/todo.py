@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from . import change_request, derive, store, timing
+from . import change_request, derive, media, store, timing
 
 PIECE = {"REL": "Reel", "CAR": "Carousel", "CMP": "Compilation", "QTV": "Quote card"}
 FLAG_TEXT = {
@@ -108,7 +108,20 @@ def todo(ep: str) -> dict:
                 "Nothing can start without it. Add a file or a Google Drive link, or let Podcast Brain write it from the audio.",
                 {"type": "link", "to": "sources", "label": "Add transcript"}, tr.get("summary", ""), [])
     prod = stages.get("PRODUCTION", {})
-    if prod.get("status") == "BLOCKED" and "audio" in (prod.get("reason") or "").lower():
+    # A recording can be on this computer before the dossier knows about it: the Input Manager task
+    # registers it. Until then, Production still says "No audio supplied", which isn't the team's job.
+    recordings = [m for m in media.listing(ep)["items"]
+                  if m["folder"] == "Source Media" and m["kind"] in ("video", "audio")]
+    if prod.get("status") == "BLOCKED" and "audio" in (prod.get("reason") or "").lower() and recordings:
+        unregistered = [m for m in recordings if not m["registered"]]
+        if unregistered:
+            add("register", "amber", "Let Claude file the recording",
+                "Your recording is here. Claude needs to file it in the episode's records before the reels "
+                "and compilations can be cut. Open Run and press Run with Claude.",
+                {"type": "link", "to": "run", "label": "Open Run"},
+                f"Production: {prod.get('summary')} ({prod.get('reason')}) · On this computer, not registered yet: "
+                + ", ".join(m["name"] for m in unregistered), [])
+    elif prod.get("status") == "BLOCKED" and "audio" in (prod.get("reason") or "").lower():
         add("audio", "red", "Add the episode audio or video",
             "The reels and compilations can't be cut until the recording is here. Drop the file in, or pick it from Google Drive.",
             {"type": "link", "to": "sources", "label": "Add recording"},

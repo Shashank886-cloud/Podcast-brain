@@ -18,7 +18,10 @@ DEFAULTS = {"auto_run": {k: False for k in AUTO_KINDS}, "models": {c: "" for c i
             # how much Claude makes per episode: 0 means no limit (pieces_for)
             "pieces": {"episodes": {}},
             # who is on the show: the host is the same every episode, the guest is typed per episode (people_for)
-            "people": {"host": "Himeesh", "episodes": {}}}
+            "people": {"host": "Himeesh", "episodes": {}},
+            # which claims are fact-checked: "all", or "not_guest" (the guest's words are the guest's own view)
+            "fact_check": "all"}
+FACT_CHECK = ["all", "not_guest"]
 TRANSCRIBE_QUALITY = ["best", "fast"]
 PIECE_KEYS = ["ideas", "REEL", "CAROUSEL", "COMPILATION", "QUOTE"]
 PIECE_MAX = 50
@@ -34,6 +37,18 @@ def people_for(ep: str) -> dict[str, str]:
     """The host (same every episode) and this episode's guest, as the editor typed them. Empty guest = not given yet."""
     pp = load().get("people") or {}
     return {"host": (pp.get("host") or "Himeesh").strip(), "guest": str(((pp.get("episodes") or {}).get(ep) or {}).get("guest") or "").strip()}
+
+
+def skips_fact_check(ep: str, eid: dict, claim: dict) -> bool:
+    """The editor's rule: anything the guest says is the guest's own view and content for the show, so it isn't
+    fact-checked. Only when the setting says so, and only for claims whose speaker is named and isn't the host."""
+    if load().get("fact_check") != "not_guest":
+        return False
+    host = people_for(ep)["host"]
+    names = {s["speaker_id"]: s.get("display_name") for s in eid.get("speakers") or []
+             if s.get("identification_status") == "IDENTIFIED"}
+    who = claim.get("speaker_id")
+    return bool(who in names and names[who] != host)
 
 
 def path() -> Path:
@@ -86,6 +101,10 @@ def save(new: dict) -> dict:
                     if choice not in ("auto", "own"):
                         raise ValueError("The transcript choice is either auto or own.")
                     t["episodes"][str(ep)] = choice
+        elif k == "fact_check":
+            if v not in FACT_CHECK:
+                raise ValueError("Fact-checking is either all or not_guest.")
+            s[k] = v
         elif k == "people" and isinstance(v, dict):
             pp = s["people"]
             if "host" in v:

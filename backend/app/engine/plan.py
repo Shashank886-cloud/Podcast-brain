@@ -219,7 +219,8 @@ def plan(ep: str, eid: dict | None = None) -> dict:
         return result()
 
     flags = {f["flag_id"]: f for f in eid.get("sensitivity_flags") or []}
-    claims = {c["claim_id"]: c for c in eid.get("factual_claims") or []}
+    from . import settings as cfg
+    claims = {c["claim_id"]: c for c in eid.get("factual_claims") or [] if not cfg.skips_fact_check(ep, eid, c)}
     by_opp = {o["opportunity_id"]: o for o in opps}
 
     # 4. Per selected idea: claim sweep, verification of high-impact claims, development
@@ -287,7 +288,7 @@ def plan(ep: str, eid: dict | None = None) -> dict:
                 steps.append(Step("REVISION", comp, f"Revise {aid} after QC", "Doc 06 §6.3: QC asked for a revision",
                                   {"object_id": aid, "object_type": otype, "qc_evaluation_id": cur_sum.get("qc_evaluation_id")}))
                 continue
-            used = [cid for cid in a.get("claim_ids") or [] if claims.get(cid, {}).get("verification_status") not in DONE_VERIFICATION]
+            used = [cid for cid in a.get("claim_ids") or [] if cid in claims and claims[cid].get("verification_status") not in DONE_VERIFICATION]
             if used:
                 steps.append(Step("VERIFY", "Verification Function", f"Fact-check {len(used)} claim(s) used by {aid}",
                                   "Doc 05 §4.0: claims used by an asset are verified before QC",

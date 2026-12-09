@@ -46,7 +46,12 @@ export default function Settings() {
               ))}</div>
               <label className="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3 text-[13.5px]">
                 <span>Resume by itself after your Claude plan's usage limit resets</span>
-                <input type="checkbox" role="switch" aria-label="Resume after the plan limit resets" checked={!!s.auto_resume_after_limit} onChange={() => setS({ ...s, auto_resume_after_limit: !s.auto_resume_after_limit })} className="h-4 w-4" />
+                <input type="checkbox" role="switch" aria-label="Resume after the plan limit resets" checked={!!s.auto_resume_after_limit} onChange={() => { const next = { ...s, auto_resume_after_limit: !s.auto_resume_after_limit }; setS(next); save(next) }} className="h-4 w-4" />
+              </label>
+              <label className="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3 text-[13.5px]">
+                <span>Fact-check what the guest says<span className="block text-[12.5px] text-muted">Off: the guest's words are their own view and are used as they are. Pieces credit them to the guest. What the host says is still checked.</span></span>
+                <input type="checkbox" role="switch" aria-label="Fact-check what the guest says" checked={s.fact_check !== 'not_guest'}
+                  onChange={() => { const next = { ...s, fact_check: s.fact_check === 'not_guest' ? 'all' : 'not_guest' }; setS(next); save(next) }} className="h-4 w-4" />
               </label>
             </Card>
           </section>

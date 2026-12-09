@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import re
 
-from . import change_request, derive, store, timing
+from . import change_request, derive, media, store, timing
+from .engine import runner
 
 PIECE = {"REL": "Reel", "CAR": "Carousel", "CMP": "Compilation", "QTV": "Quote card"}
 FLAG_TEXT = {
@@ -35,6 +36,16 @@ DONE_TEXT = {
     "PRODUCTION": "Video files made",
     "DISTRIBUTION": "Posts written",
     "PUBLICATION": "Cleared for posting",
+}
+STEP_WORDS = {  # what a run is doing, by engine step kind
+    "IM": "filing the episode's files",
+    "TI": "reading the transcript and working out who is speaking",
+    "DISCOVERY": "looking for post ideas in the conversation",
+    "CLAIM_SWEEP": "finding the facts people state",
+    "VERIFY": "fact-checking",
+    "DEVELOP": "writing the pieces",
+    "QC": "quality-checking the pieces",
+    "REVISION": "fixing the pieces",
 }
 ID_RE = re.compile(r"\b(?:REL|CAR|CMP|QTV)_\d{4}\b")
 
@@ -108,7 +119,20 @@ def todo(ep: str) -> dict:
                 "Nothing can start without it. Add a file or a Google Drive link, or let Podcast Brain write it from the audio.",
                 {"type": "link", "to": "sources", "label": "Add transcript"}, tr.get("summary", ""), [])
     prod = stages.get("PRODUCTION", {})
-    if prod.get("status") == "BLOCKED" and "audio" in (prod.get("reason") or "").lower():
+    # A recording can be on this computer before the dossier knows about it: the Input Manager task
+    # registers it. Until then, Production still says "No audio supplied", which isn't the team's job.
+    recordings = [m for m in media.listing(ep)["items"]
+                  if m["folder"] == "Source Media" and m["kind"] in ("video", "audio")]
+    if prod.get("status") == "BLOCKED" and "audio" in (prod.get("reason") or "").lower() and recordings:
+        unregistered = [m for m in recordings if not m["registered"]]
+        if unregistered:
+            add("register", "amber", "Let Claude file the recording",
+                "Your recording is here. Claude needs to file it in the episode's records before the reels "
+                "and compilations can be cut. Open Run and press Run with Claude.",
+                {"type": "link", "to": "run", "label": "Open Run"},
+                f"Production: {prod.get('summary')} ({prod.get('reason')}) · On this computer, not registered yet: "
+                + ", ".join(m["name"] for m in unregistered), [])
+    elif prod.get("status") == "BLOCKED" and "audio" in (prod.get("reason") or "").lower():
         add("audio", "red", "Add the episode audio or video",
             "The reels and compilations can't be cut until the recording is here. Drop the file in, or pick it from Google Drive.",
             {"type": "link", "to": "sources", "label": "Add recording"},
@@ -117,6 +141,23 @@ def todo(ep: str) -> dict:
     asked = change_request.open_for(ep, eid)
     working = [{"id": oid, "name": nm.piece(oid), "text": f"Making the changes you asked for on {nm.piece(oid).lower()}: “{t}”"}
                for oid, t in asked.items()]
+
+    # A Claude run on this episode: say so, so a quiet to-do list doesn't look stuck.
+    for r in runner.runs_for(ep):
+        step = r.get("step") or {}
+        what = STEP_WORDS.get(step.get("kind") or "", (step.get("title") or "the next step").rstrip(".").lower())
+        if r.get("status") in ("starting", "running", "executing"):
+            m = re.search(r"Message (\d+) of (\d+)", r.get("message") or "")
+            progress = f" (message {m.group(1)} of {m.group(2)})" if m else ""
+            working.append({"id": f"run-{r['run_id']}", "name": "Claude",
+                            "text": f"Claude is {what}{progress}. You don't need to do anything yet."})
+        elif r.get("status") == "paused_limit":
+            when = f" It says the limit resets {r['reset_hint']}." if r.get("reset_hint") else ""
+            add(f"run-{r['run_id']}", "amber", "Resume Claude after your plan's limit resets",
+                f"Claude paused while {what}, because your Claude plan reached its usage limit.{when} "
+                "Nothing is lost: open Run and press Resume once it has reset.",
+                {"type": "link", "to": "run", "label": "Open Run"},
+                f"{r.get('component')} · {r.get('task_id')} · {r.get('message') or ''}", [])
     items = [i for i in derive.inbox(ep) if not (i["kind"] == "APPROVAL" and (i["objects"] or [""])[0] in asked)]
     claims = {c["claim_id"]: c for c in eid.get("factual_claims") or []}
     flags = {f["flag_id"]: f for f in eid.get("sensitivity_flags") or []}

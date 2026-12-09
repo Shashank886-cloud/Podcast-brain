@@ -169,3 +169,9 @@ def test_claude_is_asked_once_to_fix_records_that_fail_the_checks(monkeypatch):
     import pytest
     with pytest.raises(runner.RunProblem):
         runner.ask_to_fix("fx1", ["again"], background=False)
+def test_the_five_hour_limit_message_is_a_plan_limit_with_its_reset_time():
+    from app.engine import runner
+    text = "You've hit your 5-hour limit · resets 5:50pm (Asia/Calcutta)"
+    assert runner.LIMIT_RE.search(text)
+    assert runner._reset_hint(text).startswith("5:50pm")
+    assert runner.LIMIT_RE.search("You've hit your weekly limit")

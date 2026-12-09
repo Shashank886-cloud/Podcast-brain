@@ -28,7 +28,7 @@ from . import kit, packages, plan
 
 IST = ZoneInfo("Asia/Kolkata")
 MAX_BATCH_TURNS = 15
-LIMIT_RE = re.compile(r"usage limit|hit your (usage )?limit|limit reached|rate.?limit|out of (extra )?usage", re.I)
+LIMIT_RE = re.compile(r"usage limit|hit your ([\w-]+ )?limit|limit reached|rate.?limit|out of (extra )?usage", re.I)
 BATCHES_DONE_RE = re.compile(r"(all|no (more|further)) batch(es)? (are |have been )?(done|complete|processed|remain)|"
                              r"no batches remain|step 3 (is )?(now )?complete", re.I)
 

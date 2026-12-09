@@ -131,3 +131,58 @@ def build_transcript_acceptance(b: Builder, p: dict) -> str:
 
 
 actions.register("transcript_acceptance", build_transcript_acceptance)
+
+
+# ---------------------------------------------------------------- Simple mode: one plain question, one click
+
+def who_is_talking(ep: str) -> list[dict]:
+    """The speakers Claude found, with a short example of what each says, and Claude's guess at which is the host."""
+    eid = store.load_eid(ep)
+    segs = [s for s in eid.get("transcript_segments") or [] if s.get("segment_type") in (None, "SPEECH")]
+    out = []
+    for sp in eid.get("speakers") or []:
+        mine = [s for s in segs if s.get("speaker_id") == sp["speaker_id"]]
+        # a line long enough to recognise the voice, from after the intro
+        sample = next((s["original_text"] for s in mine[len(mine) // 4:] if len(s.get("original_text") or "") > 60), None) \
+            or (mine[0]["original_text"] if mine else "")
+        out.append({"speaker_id": sp["speaker_id"], "label": sp.get("display_name") or sp["speaker_id"],
+                    "role": sp.get("speaker_role"), "parts": len(mine), "sample": (sample or "")[:220],
+                    "identified": sp.get("identification_status") == "IDENTIFIED"})
+    hosts = [s for s in out if s["role"] == "HOST"]
+    guess = hosts[0]["speaker_id"] if len(hosts) == 1 else None
+    for s in out:
+        s["claude_thinks"] = None if guess is None else ("host" if s["speaker_id"] == guess else "guest")
+    return out
+
+
+def accept_simple(ep: str, guest: str, host_speaker_id: str) -> dict:
+    """Accept the draft transcript with the host (from Settings) and the guest named, through the usual preview → confirm.
+    Only for the plain case: one draft and exactly two speakers. Anything else goes to the full form."""
+    from .engine import settings as cfg
+    guest = guest.strip()
+    if not guest:
+        raise ActionError("Type the guest's name first.")
+    cfg.save({"people": {"episodes": {ep: {"guest": guest}}}})
+    host = cfg.people_for(ep)["host"]
+    i = info(ep)
+    if len(i["drafts"]) != 1:
+        raise ActionError("There isn't exactly one transcript waiting, so use the full form in Expert mode.")
+    spk = i["speakers"]
+    if len(spk) != 2 or host_speaker_id not in [s["speaker_id"] for s in spk]:
+        raise ActionError(f"Claude found {len(spk)} speakers, not 2, so use the full form in Expert mode to name them.")
+    guest_id = next(s["speaker_id"] for s in spk if s["speaker_id"] != host_speaker_id)
+    trv = i["drafts"][0]["transcript_version_id"]
+    params = {"transcript_version_id": trv, "apply_change_request": bool(i["change_request"]),
+              "reason": f"Accepted in Simple mode; the editor confirmed who is speaking ({host} hosts, {guest} is the guest).",
+              "speakers": [{"speaker_id": host_speaker_id, "display_name": host,
+                            "source": f"{actions.EDITOR} in the Operator Console: {host} hosts every episode"},
+                           {"speaker_id": guest_id, "display_name": guest,
+                            "source": f"{actions.EDITOR} in the Operator Console: guest of {ep}"}],
+              "speaker_note": f"Host {host} is fixed for the podcast; guest typed by the editor."}
+    pv = actions.preview(ep, "transcript_acceptance", params)
+    if not pv["can_confirm"]:
+        raise ActionError("The checks found a problem with the transcript, so nothing was changed. Open it in Expert mode to see why.")
+    out = actions.confirm(ep, pv["preview_id"])
+    if not out.get("ok"):
+        raise ActionError(f"Saving didn't work: {out.get('message') or 'unknown problem'}. Nothing was changed.")
+    return {"ok": True, "host": host, "guest": guest, "new_eid_version": out.get("new_eid_version")}

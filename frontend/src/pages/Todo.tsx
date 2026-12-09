@@ -5,6 +5,7 @@ import { ArrowRight, Check, Loader2 } from 'lucide-react'
 import ActivityPanel from '../ActivityPanel'
 import AskForChanges from '../AskForChanges'
 import HowMuchToMake from '../HowMuchToMake'
+import WhoIsTalking, { GuestName } from '../WhoIsTalking'
 import { useEid, useTodo, type R } from '../api'
 import { ApprovalAction, FlagReviewAction, QuotePickAction, TranscriptAcceptAction } from '../actionForms'
 import { useExpert } from '../mode'
@@ -19,6 +20,7 @@ const DOT: Record<string, string> = { red: 'bg-stop', amber: 'bg-wait', green: '
 const primary = 'pb-press inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-accent-strong px-4 text-[14px] font-semibold text-on-accent shadow-[0_4px_14px_-4px_color-mix(in_srgb,var(--pb-accent-strong)_60%,transparent)]'
 
 function Action({ ep, job, eid }: { ep: string; job: R; eid?: R }) {
+  const expert = useExpert()
   const a = job.action
   if (a.type === 'link') return <Link to={`/ep/${ep}/${a.to}`} className={primary}>{a.label}<ArrowRight size={16} aria-hidden /></Link>
   if (a.type === 'approve') return (
@@ -27,7 +29,7 @@ function Action({ ep, job, eid }: { ep: string; job: R; eid?: R }) {
       {a.buttons.map((b: R) => <ApprovalAction key={b.kind} ep={ep} objectId={a.object_id} type={b.kind} label={b.label} />)}
     </>
   )
-  if (a.type === 'transcript') return <TranscriptAcceptAction ep={ep} />
+  if (a.type === 'transcript') return expert ? <TranscriptAcceptAction ep={ep} /> : null
   if (a.type === 'flag') {
     const flag = (eid?.sensitivity_flags as R[] | undefined)?.find((f) => f.flag_id === a.flag_id)
     return flag ? <FlagReviewAction ep={ep} flag={flag} label="Review it" /> : null
@@ -51,6 +53,7 @@ function JobCard({ ep, job, eid, n }: { ep: string; job: R; eid?: R; n: number }
           </div>
           <p className="mt-1 text-[14.5px] leading-relaxed text-muted">{job.why}</p>
           {job.action.type === 'quote_pick' && <QuotePickAction ep={ep} />}
+          {job.action.type === 'transcript' && !expert && <WhoIsTalking ep={ep} />}
           {job.action.type === 'approve' && <div className="mt-3"><AskForChanges ep={ep} objectId={job.action.object_id} name={job.title.replace(/^Approve /, '').replace(/ for .*$/, '')} /></div>}
           {open && <p className="pb-rise mt-3 rounded-xl bg-surface-2 px-3.5 py-2.5 font-mono text-[12.5px] leading-relaxed text-muted ring-1 ring-line">{job.details}</p>}
         </div>
@@ -123,6 +126,7 @@ export default function Todo() {
         </section>
       )}
 
+      <GuestName ep={ep} />
       <HowMuchToMake ep={ep} />
 
       {t.done.length > 0 && (

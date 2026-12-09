@@ -4,6 +4,7 @@ Only the two action routes write to the workspace, and only after a preview and 
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from fastapi import Body, FastAPI, HTTPException, Request
@@ -388,6 +389,30 @@ def pieces_put(ep: str, body: dict = Body(...)):
     return pieces_get(ep)
 
 
+@app.get("/api/episodes/{ep}/people")
+def people_get(ep: str):
+    """Who is on this episode: the host (always the same) and the guest the editor typed."""
+    return {"episode_id": ep, **engine_settings.people_for(_ep(ep)), "speakers": transcript_accept.who_is_talking(_ep(ep))}
+
+
+@app.put("/api/episodes/{ep}/people")
+def people_put(ep: str, body: dict = Body(...)):
+    try:
+        engine_settings.save({"people": {"episodes": {_ep(ep): {"guest": body.get("guest") or ""}}}})
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, str(e))
+    return people_get(ep)
+
+
+@app.post("/api/episodes/{ep}/transcript-acceptance/simple")
+def transcript_accept_simple(ep: str, body: dict = Body(...)):
+    """Simple mode: one click accepts the transcript with the host and guest named. Same checks and write sequence as Expert."""
+    try:
+        return transcript_accept.accept_simple(_ep(ep), body.get("guest") or "", body.get("host_speaker_id") or "")
+    except actions.ActionError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.get("/api/episodes/{ep}/engine/auto")
 def auto_get(ep: str):
     s = engine_auto.state(_ep(ep))
@@ -494,7 +519,7 @@ def history():
 
 
 # ---- built frontend (production mode); dev mode uses Vite's proxy instead
-DIST = ROOT / "frontend" / "dist"
+DIST = Path(os.environ.get("PB_DIST") or ROOT / "frontend" / "dist")
 if DIST.is_dir():
     app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
 

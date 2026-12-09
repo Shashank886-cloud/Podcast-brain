@@ -5,7 +5,7 @@ import { ArrowRight, Check, Loader2 } from 'lucide-react'
 import ActivityPanel from '../ActivityPanel'
 import AskForChanges from '../AskForChanges'
 import HowMuchToMake from '../HowMuchToMake'
-import WhoIsTalking, { GuestName } from '../WhoIsTalking'
+import WhoIsTalking, { GuestName, SwapSpeakers } from '../WhoIsTalking'
 import { useEid, useTodo, type R } from '../api'
 import { ApprovalAction, FlagReviewAction, QuotePickAction, TranscriptAcceptAction } from '../actionForms'
 import { useExpert } from '../mode'
@@ -29,6 +29,7 @@ function Action({ ep, job, eid }: { ep: string; job: R; eid?: R }) {
       {a.buttons.map((b: R) => <ApprovalAction key={b.kind} ep={ep} objectId={a.object_id} type={b.kind} label={b.label} />)}
     </>
   )
+  if (a.type === 'swap') return <SwapSpeakers ep={ep} />
   if (a.type === 'transcript') return expert ? <TranscriptAcceptAction ep={ep} /> : null
   if (a.type === 'flag') {
     const flag = (eid?.sensitivity_flags as R[] | undefined)?.find((f) => f.flag_id === a.flag_id)

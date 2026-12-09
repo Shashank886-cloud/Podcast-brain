@@ -42,23 +42,38 @@ export default function WhoIsTalking({ ep }: { ep: string }) {
         <input aria-label="Guest's name" className="mt-1 block w-full max-w-sm rounded-xl border border-line bg-surface-2 px-3 py-2"
           value={guest} placeholder="Guest's full name" onChange={(e) => setGuest(e.target.value)} />
       </label>
-      <fieldset>
-        <legend className="font-semibold">Which voice is {host}?</legend>
-        <p className="text-[13px] text-muted">{host} hosts every episode. Pick the one asking the questions.</p>
-        {speakers.map((s) => (
-          <label key={s.speaker_id} className="mt-2 flex gap-2 rounded-xl border border-line p-3">
-            <input type="radio" name={`host-${ep}`} checked={hostId === s.speaker_id} onChange={() => setHostId(s.speaker_id)} />
-            <span>
-              <span className="font-semibold">{s.label}</span>
-              <span className="text-muted"> · speaks in {s.parts} parts{s.claude_thinks === 'host' ? ' · Claude thinks this is the host' : ''}</span>
+      {!hostId ? (
+        <div>
+          <p className="font-semibold">Which voice is {host}?</p>
+          <p className="text-[13px] text-muted">Podcast Brain couldn't tell for sure who asks the questions, so please pick. Here is one line from each voice.</p>
+          {speakers.map((s) => (
+            <div key={s.speaker_id} className="mt-2 rounded-xl border border-line p-3" data-testid="voice">
+              <span className="text-muted">Asks {s.questions} questions in {s.parts} parts</span>
               {s.sample && <span className="mt-1 block italic text-muted">“{s.sample}”</span>}
-            </span>
-          </label>
-        ))}
-      </fieldset>
+              <button type="button" className="mt-2 text-[13.5px] text-accent-strong underline" onClick={() => setHostId(s.speaker_id)}>This is {host}</button>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div>
+          <p className="font-semibold">Is this right?</p>
+          <p className="text-[13px] text-muted">{host} asks the questions; the guest answers. Here is one line from each voice with the name it will get.</p>
+          {[...speakers].sort((a) => (a.speaker_id === hostId ? -1 : 1)).map((s) => (
+            <div key={s.speaker_id} className="mt-2 rounded-xl border border-line p-3" data-testid="voice">
+              <span className="font-semibold">{s.speaker_id === hostId ? host : (guest.trim() || 'The guest')}</span>
+              <span className="text-muted"> · asks {s.questions} questions in {s.parts} parts</span>
+              {s.sample && <span className="mt-1 block italic text-muted">“{s.sample}”</span>}
+            </div>
+          ))}
+          <button type="button" className="mt-2 text-[13.5px] text-accent-strong underline"
+            onClick={() => setHostId(speakers.find((s) => s.speaker_id !== hostId)?.speaker_id as string)}>
+            Wrong way round? Swap the names
+          </button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <button className={primary} disabled={busy || !guest.trim() || !hostId} onClick={accept}>
-          {busy ? 'Saving…' : 'That’s right, accept the transcript'}
+          {busy ? 'Saving…' : 'Names are right, accept the transcript'}
         </button>
         <a className="text-[13px] text-muted underline" href={`/ep/${ep}/transcript`} target="_blank" rel="noreferrer">Read the transcript first</a>
       </div>
@@ -75,6 +90,15 @@ export function GuestName({ ep }: { ep: string }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   useEffect(() => { if (people.data) setGuest((people.data.guest as string) || '') }, [people.data])
   if (!people.data) return null
+  const named = ((people.data.speakers as R[]) ?? []).filter((s) => s.identified)
+  const swap = async () => {
+    setMsg(null)
+    try {
+      await post(`/api/episodes/${ep}/speakers/swap`)
+      await qc.invalidateQueries()
+      setMsg({ ok: true, text: 'Swapped. The transcript now shows the right names.' })
+    } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) }) }
+  }
   const save = async () => {
     setMsg(null)
     try {
@@ -92,7 +116,37 @@ export function GuestName({ ep }: { ep: string }) {
           value={guest} placeholder="Guest's full name" onChange={(e) => setGuest(e.target.value)} />
         <button className={primary} onClick={save}>Save</button>
       </div>
+      {named.length === 2 && (
+        <div className="mt-3 space-y-2" data-testid="named-voices">
+          <p className="font-semibold">Names in the transcript</p>
+          {named.map((s) => (
+            <div key={s.speaker_id} className="rounded-xl border border-line p-3">
+              <span className="font-semibold">{s.label}</span>
+              {s.sample && <span className="mt-1 block italic text-muted">“{s.sample}”</span>}
+            </div>
+          ))}
+          <button type="button" className={primary} onClick={swap}>These are the wrong way round, swap them</button>
+        </div>
+      )}
       {msg && <p className={'mt-2 ' + (msg.ok ? 'text-go' : 'text-stop')}>{msg.text}</p>}
     </section>
+  )
+}
+
+/** One button: the two named speakers are the wrong way round. */
+export function SwapSpeakers({ ep }: { ep: string }) {
+  const qc = useQueryClient()
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const swap = async () => {
+    setBusy(true); setErr('')
+    try { await post(`/api/episodes/${ep}/speakers/swap`); await qc.invalidateQueries() }
+    catch (e) { setErr(e instanceof Error ? e.message : String(e)) } finally { setBusy(false) }
+  }
+  return (
+    <>
+      <button className={primary} disabled={busy} onClick={swap}>{busy ? 'Swapping…' : 'Swap the names'}</button>
+      {err && <p className="text-stop">{err}</p>}
+    </>
   )
 }

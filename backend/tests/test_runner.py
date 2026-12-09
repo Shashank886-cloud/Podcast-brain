@@ -151,3 +151,11 @@ def test_relay_worker_mode(env, monkeypatch):
         time.sleep(0.1)
     assert env["runner"].get(r["run_id"])["status"] == "replied"
     assert not env["log"].exists()  # Claude Code itself was never called
+
+
+def test_the_five_hour_limit_message_is_a_plan_limit_with_its_reset_time():
+    from app.engine import runner
+    text = "You've hit your 5-hour limit · resets 5:50pm (Asia/Calcutta)"
+    assert runner.LIMIT_RE.search(text)
+    assert runner._reset_hint(text).startswith("5:50pm")
+    assert runner.LIMIT_RE.search("You've hit your weekly limit")

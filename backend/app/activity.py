@@ -31,7 +31,7 @@ RUN_ENDED = {
     "paused_limit": "Paused: your Claude plan reached its usage limit. Nothing is lost. Press Resume on Run once it resets.",
     "interrupted": "Stopped when the console was closed. Press Resume on Run to carry on.",
     "failed_turn": "Claude ran into a problem. Open Run to see it.",
-    "failed": "It didn't start. Open Run to see why.",
+    "failed": "It didn't start. Podcast Brain tries again, and stops after 3 tries in a row.",
     "needs_you": "It needs you to look at Claude's last answer on Run.",
     "no_json": "Claude's last answer was missing a part. Open Run to send the correction.",
 }

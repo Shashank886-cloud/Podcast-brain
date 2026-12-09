@@ -271,6 +271,12 @@ def tick(ep: str):
             return
         _log(ep, f"{step['title']}: stored as EID v{out['new_eid_version']:04d}.")
         return
+    tries = [r for r in runner.runs_for(ep) if runner._same_step(r.get("step") or {}, step)]
+    if len(tries) >= 3 and all(r["status"] == "failed" for r in tries[:3]):
+        _log(ep, f"{step['title']} failed to start 3 times in a row, so auto-run stopped trying. {tries[0].get('message') or ''}"[:500],
+             waiting=f"{step['title']}: it keeps failing to start.")
+        _set(ep, on=False, paused_at=now_ist())
+        return
     try:
         nr = runner.start(ep, step)
     except runner.RunProblem as e:

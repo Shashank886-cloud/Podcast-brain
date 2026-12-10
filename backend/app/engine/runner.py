@@ -160,7 +160,8 @@ def _active() -> dict | None:
 
 # ------------------------------------------------------------------ starting a run
 
-DISCARDABLE = ("replied", "failed_turn", "needs_you", "no_json", "interrupted", "paused_limit", "awaiting_execution")
+DISCARDABLE = ("replied", "failed_turn", "needs_you", "no_json", "interrupted", "paused_limit", "awaiting_execution",
+               "awaiting_viewing")
 
 
 def discard(run_id: str, why: str) -> dict:

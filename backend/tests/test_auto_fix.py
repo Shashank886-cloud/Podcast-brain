@@ -146,3 +146,8 @@ def test_a_cut_that_made_no_video_is_done_again_not_handed_to_the_editor(tmp_pat
     assert "lacks the 'ass' filter" in note and "EARLIER ATTEMPT" in note
     (tmp_path / "execution_log.txt").write_text("ok\n=== execute.sh finished x with exit code 0 ===\n")
     assert packages._last_failure({"work": str(tmp_path)}) == ""
+
+
+def test_a_failed_cut_can_be_set_aside():
+    from app.engine import runner
+    assert "awaiting_viewing" in runner.DISCARDABLE  # else the redo of a failed cut is refused and Dean sits idle

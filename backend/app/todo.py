@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 
 from . import change_request, derive, media, store, timing
-from .engine import runner
+from .engine import plan, runner
 
 PIECE = {"REL": "Reel", "CAR": "Carousel", "CMP": "Compilation", "QTV": "Quote card"}
 FLAG_TEXT = {
@@ -205,7 +205,9 @@ def todo(ep: str) -> dict:
     claims = {c["claim_id"]: c for c in eid.get("factual_claims") or []}
     flags = {f["flag_id"]: f for f in eid.get("sensitivity_flags") or []}
 
-    quote_items = [i for i in items if i["kind"] == "APPROVAL" and (i["objects"] or [""])[0].startswith("QTV")]
+    picks = plan.quote_picks(ep)  # the editor's pick: once made, the quote goes to QC and its approval comes after
+    quote_items = [i for i in items if i["kind"] == "APPROVAL" and (i["objects"] or [""])[0].startswith("QTV")
+                   and (i["objects"] or [""])[0] not in picks]
     for i in items:
         k, objs = i["kind"], i["objects"]
         tech = f"{i['title']} · {i['reason']} · Rule: {i['rule']}"
@@ -235,7 +237,7 @@ def todo(ep: str) -> dict:
                 why += " " + nm.text(i["note"]) + "."
             add(f"claim-{objs[0]}", "amber", "Sign off a fact-check", why,
                 {"type": "link", "to": f"claims/{objs[0]}", "label": "Open the fact-check"}, tech, objs)
-        elif k == "APPROVAL" and not objs[0].startswith("QTV"):
+        elif k == "APPROVAL" and (not objs[0].startswith("QTV") or picks.get(objs[0])):
             oid = objs[0]
             kinds = i.get("approval_kinds") or []
             words = " and ".join(APPROVAL_WORDS.get(x, x.lower()) for x in kinds) or "use"

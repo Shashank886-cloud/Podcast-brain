@@ -134,3 +134,15 @@ def test_reels_go_first(monkeypatch):
          plan.Step("DEVELOP", "Reel Intelligence", "Develop the reel", "", {"format": "REEL"})]
     s.sort(key=lambda x: not plan._is_reel(x))
     assert [x.title for x in s][:2] == ["Pre-production check of REL_0003 v1", "Develop the reel"]
+
+
+def test_a_cut_that_made_no_video_is_done_again_not_handed_to_the_editor(tmp_path):
+    from app.engine import auto, packages
+    assert auto._cut_failed({"production": {"evidence": {"exit_code": 2, "outputs": []}}})
+    assert not auto._cut_failed({"production": {"evidence": {"exit_code": 0, "outputs": [{"file": "a.mp4"}]}}})
+    (tmp_path / "execution_log.txt").write_text("STOPPED: ffmpeg lacks the 'ass' filter\n=== execute.sh finished x with exit code 2 ===\n"
+                                                "=== validate.sh started ===\n")
+    note = packages._last_failure({"work": str(tmp_path)})
+    assert "lacks the 'ass' filter" in note and "EARLIER ATTEMPT" in note
+    (tmp_path / "execution_log.txt").write_text("ok\n=== execute.sh finished x with exit code 0 ===\n")
+    assert packages._last_failure({"work": str(tmp_path)}) == ""

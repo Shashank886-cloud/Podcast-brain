@@ -147,7 +147,9 @@ def plan(ep: str, eid: dict | None = None) -> dict:
 
     def result():
         # Changes the editor asked for go first: they are the newest, most specific request.
-        steps.sort(key=lambda s: not s.targets.get("change_request"))
+        # Then reels: Shashank, 2026-12-10, "from now on, the reels go first" (their checks and video cuts before
+        # carousels and quote cards). Only steps that are ready now are reordered, so nothing runs before what it needs.
+        steps.sort(key=lambda s: (not s.targets.get("change_request"), not _is_reel(s)))
         return {"episode_id": ep, "eid_version": eid.get("eid_version"),
                 "next": steps[0].to_dict() if steps else None,
                 "steps": [s.to_dict() for s in steps], "gates": [g.to_dict() for g in gates]}
@@ -353,6 +355,12 @@ def plan(ep: str, eid: dict | None = None) -> dict:
     # 6. Production (Doc 02 §28, Doc 16): one production task per developed reel or compilation
     _production(eid, steps, gates)
     return result()
+
+
+def _is_reel(s) -> bool:
+    t = s.targets or {}
+    return (str(t.get("object_id") or "").startswith("REL_") or (t.get("format") or "").upper() == "REEL"
+            or bool(re.search(r"\bREL_\d{4}\b", s.title or "")))
 
 
 ASSET_BY_TYPE = {"REEL": ("reels", "reel_id"), "COMPILATION": ("compilations", "compilation_id"),

@@ -12,7 +12,7 @@ from .todo import Namer, _first_sentence
 
 OUTCOME = {"PASS": "It passed its quality check.", "PASS_WITH_NOTES": "It passed its quality check, with small notes.",
            "REVISION_REQUIRED": "Its quality check asked for changes.", "FAIL": "It failed its quality check.",
-           "HUMAN_REVIEW_REQUIRED": "Its quality check found nothing to fix, but it needs a decision from you first.",
+           "HUMAN_REVIEW_REQUIRED": "Its quality check found nothing to fix. It asks you to look it over: your Approve is that review.",
            "BLOCKED": "Its quality check is held up. Podcast Brain sorts this out by itself."}
 APPROVAL_LABEL = {"EDITORIAL": "Approve", "PRODUCTION": "OK to make", "PUBLICATION": "OK to post"}
 from .approved import NEEDS
@@ -75,8 +75,12 @@ def build_approve_all(b, p: dict) -> str:
     todo = approved.missing(b.eid, oid)
     if not todo:
         raise actions.ActionError("It's already approved.")
-    done = [actions.build_approval(b, {"object_id": oid, "approval_type": k, "notes": "Approved in the Operator Console (Simple mode)."})
-            for k in todo]
+    done = []
+    from . import guest_words
+    if guest_words.pending(b.ep, b.eid, oid):
+        done.append(guest_words.build_guest_words(b, {"object_id": oid}))  # what QC's review asked for, in the editor's name
+    done += [actions.build_approval(b, {"object_id": oid, "approval_type": k, 
+                                        "notes": "Approved in the Operator Console (Simple mode)."}) for k in todo]
     return "; ".join(done)
 
 
@@ -154,6 +158,9 @@ def view(ep: str, oid: str) -> dict:
     # Simple mode: one state and at most one button
     if not need:
         simple = {"state": "approved", "badge": "Approved", "button": None}
+    elif outcome == "HUMAN_REVIEW_REQUIRED":
+        simple = {"state": "ready", "badge": "Needs your OK", "button": "Approve",
+                  "note": "Its check asks you to look it over. Pressing Approve confirms you're happy with it."}
     elif not qc_ok:
         simple = {"state": "waiting", "badge": "You said yes" if said_yes else "Being checked", "button": None,
                   "note": "There's nothing to press yet. Once Claude's quality check passes, an Approve button appears here."}

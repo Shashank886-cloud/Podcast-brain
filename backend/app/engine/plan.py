@@ -289,6 +289,12 @@ def plan(ep: str, eid: dict | None = None) -> dict:
                                       "Doc 04: only you accept a piece after QC", blocks=f"{aid}",
                                       targets={"object_id": aid, "approval_type": "EDITORIAL"}))
                 continue
+            if cur_sum and cur_sum.get("qc_outcome") == "HUMAN_REVIEW_REQUIRED" and not historic and \
+                    cfg.load().get("fact_check") == "off":
+                gates.append(Gate("HUMAN_REVIEW", f"{aid}: your Approve is the review its quality check asked for",
+                                  "Shashank, 2026-12-10: the editor's Approve counts as QC's human review", blocks=aid,
+                                  targets={"object_id": aid}))
+                continue
             if cur_sum and cur_sum.get("qc_outcome") == "HUMAN_REVIEW_REQUIRED" and not historic:
                 from .. import guest_words
                 if guest_words.pending(ep, eid, aid):

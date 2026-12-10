@@ -42,9 +42,36 @@ def qc_passed(eid: dict, oid: str, ep: str | None = None) -> bool:
     return bool(sums) and sums[-1].get("qc_outcome") in ("PASS", "PASS_WITH_NOTES")
 
 
+def editorial_outcome(ep: str | None, eid: dict, oid: str) -> str | None:
+    """The outcome of the piece's full quality check on its current version (or the one carried over to it)."""
+    rec = record(eid, oid) or {}
+    v = rec.get("object_version")
+    sums = [q for q in eid.get("qc_records") or [] if q.get("object_id") == oid and q.get("qc_type") == "EVALUATION_SUMMARY"
+            and q.get("evaluation_stage") in ("INITIAL", "REVISION", None) and str(q.get("object_version")) == str(v)]
+    if sums:
+        return sums[-1].get("qc_outcome")
+    c = carried_qc(ep, eid, oid) if ep else None
+    return c.get("qc_outcome") if c else None
+
+
+def needs_review(ep: str | None, eid: dict, oid: str) -> bool:
+    """QC asked for a person's review: the editor's Approve is that review (Shashank, 2026-12-10)."""
+    return editorial_outcome(ep, eid, oid) == "HUMAN_REVIEW_REQUIRED"
+
+
 def waiting_on_editor(eid: dict, oid: str, ep: str | None = None) -> list[str]:
-    """What the to-do should ask for: missing approvals, only once the piece has passed its quality check."""
-    return missing(eid, oid) if qc_passed(eid, oid, ep) else []
+    """What the to-do should ask for: missing approvals, once the piece has passed its quality check or QC asked for
+    the editor's review."""
+    return missing(eid, oid) if ready_for_editor(ep, eid, oid) else []
+
+
+READY = ("PASS", "PASS_WITH_NOTES", "HUMAN_REVIEW_REQUIRED")
+
+
+def ready_for_editor(ep: str | None, eid: dict, oid: str) -> bool:
+    """The one rule for "the editor can approve this now". The to-do's Approve item, the Review page's button and the
+    approval itself all use it, so a button is never offered that the approval would refuse (Shashank, 2026-12-10)."""
+    return editorial_outcome(ep, eid, oid) in READY
 
 
 # ---------------------------------------------------------------- the quick technical check (Shashank, 2026-12-10: "YES")

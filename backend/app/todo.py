@@ -276,8 +276,10 @@ def todo(ep: str) -> dict:
                 continue
             words = " and ".join(APPROVAL_WORDS.get(x, x.lower()) for x in need)
             title = nm.title(oid)
-            outcome = rec.get("qc_outcome") or "PASS"
-            check = "It passed its checks, with small notes." if outcome == "PASS_WITH_NOTES" else "It passed its checks."
+            outcome = approved.editorial_outcome(ep, eid, oid) or "PASS"
+            check = ("Its check asks you to look it over: pressing Approve confirms you're happy with it, and that what "
+                     "the guest says in it is used as he said it." if outcome == "HUMAN_REVIEW_REQUIRED"
+                     else "It passed its checks, with small notes." if outcome == "PASS_WITH_NOTES" else "It passed its checks.")
             why = " ".join(x for x in [f"“{title}”" if title else None, f"From {nm.when(oid)}." if nm.when(oid) else None, check] if x)
             full = len(need) == len(approved.NEEDS.get(approved.KIND_OF.get(oid[:3]), need))
             add(f"approve-{oid}", "amber", f"Approve {nm.piece(oid).lower()}" + ("" if full else f" for {words}"), why,

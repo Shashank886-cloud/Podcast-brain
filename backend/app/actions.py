@@ -246,12 +246,15 @@ def build_approval(b: Builder, p: dict) -> str:
                 and a["approval_status"] == "APPROVED" and a["object_version"] == v]
     if existing:
         raise ActionError(f"{oid} v{v} already has an approved {kind} approval ({existing[0]['approval_id']}).")
-    qc = [q for q in b.eid.get("qc_records") or [] if q["object_id"] == oid and q.get("qc_outcome")]
-    outcome = rec.get("qc_outcome") or (qc[-1]["qc_outcome"] if qc else None)
-    if kind == "EDITORIAL" and outcome not in ("PASS", "PASS_WITH_NOTES"):
+    from . import approved
+    outcome = approved.editorial_outcome(b.ep, b.eid, oid)
+    reviewed = kind == "EDITORIAL" and outcome == "HUMAN_REVIEW_REQUIRED"
+    if kind == "EDITORIAL" and not approved.ready_for_editor(b.ep, b.eid, oid):
         raise ActionError(f"{oid}'s QC outcome is {outcome or 'not set'}. Doc 04 §2.7: an asset is accepted only after QC PASS or PASS_WITH_NOTES.")
     conds = _clean_list(p.get("conditions"))
     note = (p.get("notes") or "").strip() or f"{kind} approval given in the Operator Console on v{v}."
+    if reviewed:  # QC asked for a person's review (Doc 06 HUMAN_REVIEW_REQUIRED): the editor's Approve is that review
+        note += f" The editor reviewed QC's HUMAN_REVIEW_REQUIRED outcome on v{v} and accepts the piece as it is."
     apr = b.approval(oid, otype, v, kind, "APPROVED", conds, note, "authorised editor")
     new_ref = apr
     if kind == "EDITORIAL" and rec.get("recommendation_status") == "UNDER_REVIEW":

@@ -41,3 +41,16 @@ export function ModeSwitch() {
     </div>
   )
 }
+
+/** An error as Simple mode shows it: no record codes, rule numbers or document references (Shashank, 2026-12-10). */
+export function plainError(text: string, expert = false): string {
+  if (expert) return text
+  const t = text
+    .replace(/\s*\(?\b[A-Z]{2,4}_\d{3,4}\b\)?/g, '')
+    .replace(/\s*\(?Doc(ument)?s? \d+[^.;)]*\)?/g, '')
+    .replace(/\s*\(?rules? \d+[^.;)]*\)?/gi, '')
+    .replace(/\s+([.,;:])/g, '$1').replace(/\s{2,}/g, ' ').trim()
+  if (!t || /\b[A-Z]+_[A-Z_]+\b/.test(t) || /\bv\d+\b/.test(t))
+    return "This couldn't go through yet. Wait a minute and try again; if it still doesn't work, tell Claude what you pressed."
+  return t
+}

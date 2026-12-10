@@ -14,7 +14,7 @@ def test_codes_are_taken_out_of_plain_sentences():
 def _builder(approvals):
     eid = {"quote_versions": [{"quote_version_id": "QTV_1", "object_version": 1, "qc_outcome": "PASS"}], "approvals": approvals}
     made = []
-    b = SimpleNamespace(eid=eid, find=lambda c, i, o: eid[c][0])
+    b = SimpleNamespace(ep="EP_X", eid=eid, find=lambda c, i, o: eid[c][0])
     return b, made
 
 

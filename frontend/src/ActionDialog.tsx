@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, CircleAlert, X } from 'lucide-react'
 import type { R } from './api'
 import { IdChip, Status, Verbatim } from './ui'
+import { plainError, useExpert } from './mode'
 
 async function postJson(url: string, body: unknown) {
   const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -37,6 +38,7 @@ export function ActionDialog({ ep, action, title, open, onClose, children, param
   ep: string; action: string; title: string; open: boolean; onClose: () => void; children: ReactNode; params: R; valid?: boolean
 }) {
   const qc = useQueryClient()
+  const expert = useExpert()
   const [stage, setStage] = useState<'form' | 'preview' | 'running' | 'report'>('form')
   const [preview, setPreview] = useState<R | null>(null)
   const [report, setReport] = useState<R | null>(null)
@@ -79,7 +81,7 @@ export function ActionDialog({ ep, action, title, open, onClose, children, param
         <button onClick={onClose} aria-label="Close" className="rounded-md p-1 text-muted hover:bg-surface-2"><X size={18} /></button>
       </div>
       <div className="max-h-[70vh] overflow-y-auto px-6 py-5">
-        {error && <div role="alert" className="mb-4 rounded-xl bg-bad-bg px-4 py-3 text-[13.5px] text-bad-fg">{error}</div>}
+        {error && <div role="alert" className="mb-4 rounded-xl bg-bad-bg px-4 py-3 text-[13.5px] text-bad-fg">{plainError(error, expert)}</div>}
         {stage === 'form' && children}
         {(stage === 'preview' || stage === 'running') && preview && <PreviewView p={preview} />}
         {stage === 'report' && report && <ReportView r={report} />}

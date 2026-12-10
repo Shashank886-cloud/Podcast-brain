@@ -182,6 +182,18 @@ def score_gaps(ep: str, run_id: str) -> list[str]:
     return out
 
 
+def _fix(ep: str, r: dict, probs: list[str], what: str) -> bool:
+    """Send what went wrong back to Claude in the same conversation, up to runner.MAX_FIXES times. True if asked."""
+    if not probs or (r.get("fixes") or 0) >= runner.MAX_FIXES:
+        return False
+    try:
+        runner.ask_to_fix(r["run_id"], probs)
+    except runner.RunProblem:
+        return False
+    _log(ep, f"{r['task_id']}: {what}, so Claude was asked to fix it.")
+    return True
+
+
 def _auto_merge(ep: str, r: dict) -> bool:
     from . import merge
     st = cfg.load()
@@ -198,6 +210,12 @@ def _auto_merge(ep: str, r: dict) -> bool:
         return False
     info = merge.info(ep, r["run_id"])
     if info["conflicts"] or info["unknown"]:
+        # Anything the console can't place goes back to Claude to restate, like any other failed check
+        probs = [f"Two replies disagree: {c_}. Restate the record once, in its final form." for c_ in info["conflicts"][:20]] + \
+                [f"Your reply has a top-level part '{k}' ({n}) that the handoff format has no place for. Put that information in the "
+                 f"records the task's output format allows, or leave it out." for k, n in info["unknown"].items()]
+        if _fix(ep, r, probs, "Claude's reply didn't match the expected format"):
+            return False
         _log(ep, f"{r['task_id']}: the replies disagree or hold parts the console can't merge.", waiting=f"Review {r['task_id']}.")
         return False
     params = {"run_id": r["run_id"], "reject": {}, "apply_requests": [q["key"] for q in info["requests"] if q["can_apply"]],
@@ -207,13 +225,8 @@ def _auto_merge(ep: str, r: dict) -> bool:
     except actions.ActionError as e:
         # e.g. the proposal check (rules 22/28/44) or a timestamp later than the reply: Claude can fix those itself
         probs = [ln.lstrip("- ").strip() for ln in str(e).splitlines()[1:] if ln.strip() and "PASS" not in ln.split(";")[0]]
-        if probs and (r.get("fixes") or 0) < runner.MAX_FIXES:
-            try:
-                runner.ask_to_fix(r["run_id"], [str(e).splitlines()[0]] + probs)
-                _log(ep, f"{r['task_id']}: Claude's work didn't pass a check, so Claude was asked to fix it.")
-                return False
-            except runner.RunProblem:
-                pass
+        if probs and _fix(ep, r, [str(e).splitlines()[0]] + probs, "Claude's work didn't pass a check"):
+            return False
         _log(ep, f"{r['task_id']} can't be merged automatically: {str(e)[:400]}", waiting=f"Review {r['task_id']}.")
         return False
     if not pv["can_confirm"]:
@@ -221,13 +234,8 @@ def _auto_merge(ep: str, r: dict) -> bool:
                  + (f" (rule {p_['rule']})" if p_.get("rule") else "") + f": {str(p_.get('message') or '')[-300:]}"
                  + (f" (schema: {p_['schema_path']})" if p_.get("schema_path") else "")
                  for p_ in (pv.get("validation") or {}).get("new_problems") or []]
-        if probs and (r.get("fixes") or 0) < runner.MAX_FIXES:
-            try:
-                runner.ask_to_fix(r["run_id"], probs)
-                _log(ep, f"{r['task_id']}: {len(probs)} of Claude's records didn't pass the checks, so Claude was asked to fix them.")
-                return False
-            except runner.RunProblem:
-                pass
+        if probs and _fix(ep, r, probs, f"{len(probs)} of Claude's records didn't pass the checks"):
+            return False
         _log(ep, f"{r['task_id']}: the merge would add validator errors, so it stopped.", waiting=f"Review {r['task_id']}: validator errors.")
         return False
     out = actions.confirm(ep, pv["preview_id"])

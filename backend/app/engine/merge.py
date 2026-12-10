@@ -88,7 +88,8 @@ def combine(r: dict) -> dict:
     actions_: dict[str, dict] = {}
     gates: list[dict] = []  # QC's gate results: copied onto the asset by the console (Runbook §7, G-20), not a proposal record
     files = reply_outputs(r)
-    for f in files:
+    fix_from = r.get("fix_from_reply") or 0
+    for n_file, f in enumerate(files, 1):
         d = json.loads(f.read_text(encoding="utf-8"))
         if not isinstance(d, dict):
             continue
@@ -119,7 +120,7 @@ def combine(r: dict) -> dict:
                 gates += [g for g in v if isinstance(g, dict)]
                 continue
             if k not in keys:
-                if v not in (None, [], {}):
+                if v not in (None, [], {}) and not (fix_from and n_file < fix_from):
                     unknown[k] = unknown.get(k, 0) + (len(v) if isinstance(v, list) else 1)
                 continue
             items = v if isinstance(v, list) else [v] if isinstance(v, dict) else []

@@ -297,6 +297,10 @@ def ask_to_fix(run_id: str, problems: list[str], *, background: bool = True) -> 
                   "record_actions entries UPDATE with based_on_object_version set to the version you sent before. "
                   "Do not restate records that have no problem.")
         r["fixes"] = r.get("fixes", 0) + 1
+        if not r.get("fix_from_reply"):
+            from . import merge
+            # replies before this one held the problems; parts they hold that the console can't place are left to the fix
+            r["fix_from_reply"] = len(merge.reply_outputs(r)) + 1
         r["status"] = "running"
         r["message"] = "Asking Claude to fix what the checks found…"
         r["extra_turns"] = (r.get("extra_turns") or []) + [text]

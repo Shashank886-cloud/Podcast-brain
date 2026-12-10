@@ -309,12 +309,30 @@ def plan(ep: str, eid: dict | None = None) -> dict:
                 steps.append(Step("REVISION", comp, f"Revise {aid} after QC", "Doc 06 §6.3: QC asked for a revision",
                                   {"object_id": aid, "object_type": otype, "qc_evaluation_id": cur_sum.get("qc_evaluation_id")}))
                 continue
-            used = [cid for cid in a.get("claim_ids") or [] if cid in claims and claims[cid].get("verification_status") not in DONE_VERIFICATION]
+            in_piece = list(dict.fromkeys((a.get("claim_ids") or []) + [p_.get("claim_id") for p_ in a.get("claim_presentations") or []]))
+            used = [cid for cid in in_piece if cid in claims and (
+                claims[cid].get("verification_status") not in DONE_VERIFICATION
+                # a check of an earlier version of the claim doesn't count (validator rule; QC's CLAIM_UNRESOLVED)
+                or (claims[cid].get("verified_claim_version") not in (None, claims[cid].get("object_version"))))]
             if used:
                 steps.append(Step("VERIFY", "Verification Function", f"Fact-check {len(used)} claim(s) used by {aid}",
                                   "Doc 05 §4.0: claims used by an asset are verified before QC",
                                   {"claim_ids": used, "dispatch_reason": "Claims used by an asset submitted to QC", "object_id": aid}))
                 continue
+            if cur_sum and not historic:
+                # This version already had a QC that didn't pass and nothing above applies. Check it again only if something
+                # changed since (a sign-off or a fact-check); otherwise the same QC would give the same answer again.
+                since = cur_sum.get("reviewed_at") or ""
+                newer = any((x.get("decision_at") or "") > since for x in eid.get("approvals") or []
+                            if x.get("object_id") in [aid] + in_piece) or \
+                    any((x.get("timestamp") or "") > since for x in eid.get("activity_log") or []
+                        if x.get("object_id") in in_piece and x.get("action") in ("OBJECT_UPDATED", "VERIFICATION_RECORDED", "STATUS_CHANGED_BY_RULE"))
+                same_v = [q for q in eid.get("qc_records") or [] if q.get("object_id") == aid
+                          and q.get("qc_type") == "EVALUATION_SUMMARY" and q.get("object_version") == v]
+                if not newer or len(same_v) >= 3:
+                    gates.append(Gate("QC_STUCK", f"{aid}'s quality check came back {cur_sum.get('qc_outcome')} and checking again won't change it",
+                                      (cur_sum.get("notes") or "")[:400], blocks=aid, targets={"object_id": aid}))
+                    continue
             stage = "REVISION" if last_sum and last_sum.get("object_version") != v else "INITIAL"
             if a.get("recommendation_status") not in ("UNDER_REVIEW", None) and otype != "QUOTE_VERSION":
                 steps.append(Step("STATUS_WRITE", "Orchestration", f"Send {aid} to QC (status UNDER_REVIEW)",

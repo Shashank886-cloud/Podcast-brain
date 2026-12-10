@@ -15,6 +15,13 @@ DEFAULTS = {"auto_run": {k: False for k in AUTO_KINDS}, "models": {c: "" for c i
             "token_cap_per_episode": 0, "auto_resume_after_limit": True,
             # automatic transcription on this computer (app/transcribe.py)
             "transcription": {"auto": True, "quality": "best", "names": "", "episodes": {}},
+            # the show's reel format, for every episode (Shashank, 2026-12-10: "go with A")
+            "reel_format": {"aspect_ratio": "9:16", "resolution": "1080x1920", "frame_rate": "same as the source",
+                            "file_format": "MP4 (H.264 video, AAC audio)",
+                            "layout": "the full 16:9 video, scaled to 1080 pixels wide, centred over a blurred, enlarged copy of "
+                                      "itself that fills the 9:16 frame (no cropping of the picture)",
+                            "subtitle_style": "burned in: white bold sans-serif with a dark outline, in the lower third, "
+                                              "words as spoken"},
             # how much Claude makes per episode: 0 means no limit (pieces_for)
             "pieces": {"episodes": {}},
             # who is on the show: the host is the same every episode, the guest is typed per episode (people_for)

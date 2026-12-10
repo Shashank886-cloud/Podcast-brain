@@ -271,6 +271,9 @@ def plan(ep: str, eid: dict | None = None) -> dict:
                                   "You asked for changes (decision log)",
                                   {"object_id": aid, "object_type": otype, "change_request": asked[aid]}))
                 continue
+            if not cur_sum and not historic:
+                from .. import approved as approved_mod
+                cur_sum = approved_mod.carried_qc(ep, eid, aid)  # format/timing change only: the last full check stands
             if otype == "QUOTE_VERSION" and not last_sum and picks.get(aid) is False:
                 continue
             if otype == "QUOTE_VERSION" and not last_sum and aid not in picks:
@@ -346,7 +349,10 @@ def plan(ep: str, eid: dict | None = None) -> dict:
             stage = "REVISION" if last_sum and last_sum.get("object_version") != v else "INITIAL"
             # A piece the editor already accepted keeps ACCEPTED while a revision of it is checked (ACCEPTED can't go back
             # to UNDER_REVIEW): its quality check runs straight away (Dean's reels after format A, 2026-12-10)
-            if a.get("recommendation_status") not in ("UNDER_REVIEW", "ACCEPTED", None) and otype != "QUOTE_VERSION":
+            how = qc_dispatch(a.get("recommendation_status"), otype)
+            if how == "skip":
+                continue  # rejected or archived: nothing to check
+            if how == "write":
                 steps.append(Step("STATUS_WRITE", "Orchestration", f"Send {aid} to QC (status UNDER_REVIEW)",
                                   "Doc 04: Orchestration sets UNDER_REVIEW before QC", {"object_id": aid}, needs_agent=False))
                 continue
@@ -355,8 +361,17 @@ def plan(ep: str, eid: dict | None = None) -> dict:
                               {"object_id": aid, "object_type": otype, "object_version": v, "stage": stage}))
 
     # 6. Production (Doc 02 §28, Doc 16): one production task per developed reel or compilation
-    _production(eid, steps, gates)
+    _production(eid, steps, gates, None if historic else ep)
     return result()
+
+
+def qc_dispatch(status, otype: str) -> str:
+    """How a piece reaches QC: "write" (UNDER_REVIEW first), "qc" (straight away) or "skip". Uses the status write's own
+    rules, so the planner never plans a write that will be refused."""
+    from .orchestration import QC_DIRECT, QC_FROM
+    if otype == "QUOTE_VERSION" or status in QC_DIRECT:
+        return "qc"
+    return "write" if status in QC_FROM else "skip"
 
 
 def _is_reel(s) -> bool:
@@ -369,7 +384,7 @@ ASSET_BY_TYPE = {"REEL": ("reels", "reel_id"), "COMPILATION": ("compilations", "
                  "DISTRIBUTION_ASSET": ("distribution_assets", "distribution_asset_id")}
 
 
-def _production(eid, steps, gates):
+def _production(eid, steps, gates, ep_for_carry=None):
     prds = eid.get("production_tasks") or []
     if not prds:
         return
@@ -410,6 +425,9 @@ def _production(eid, steps, gates):
                                   blocks=pid, targets={"production_task_id": pid, "auto": True}))
             continue
         ed_sum, _ = _latest_qc(eid, tid, cur_v)
+        if not ed_sum and ep_for_carry:
+            from .. import approved as approved_mod
+            ed_sum = approved_mod.carried_qc(ep_for_carry, eid, tid)
         if not (ed_sum and ed_sum.get("qc_outcome") in ("PASS", "PASS_WITH_NOTES")) or not approved(tid, cur_v, "EDITORIAL"):
             continue                                   # still in editorial review: section 5 handles it
         if not media:
@@ -433,7 +451,8 @@ def _production(eid, steps, gates):
             gates.append(Gate("PRODUCTION", f"Pre-production QC of {tid} returned {pre.get('qc_outcome')}",
                               "Doc 06: decide whether the piece is revised before production", blocks=pid))
             continue
-        if st in ("NOT_READY", "AWAITING_APPROVAL", "BLOCKED", None):
+        from .orchestration import READY_FROM
+        if st in READY_FROM:
             steps.append(Step("STATUS_WRITE", "Orchestration", f"Mark {pid} ready for production (status READY)",
                               "Doc 02 §28.3: Orchestration sets READY once approvals, QC and media are in place",
                               {"production_task_id": pid}, needs_agent=False))

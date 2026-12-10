@@ -584,6 +584,18 @@ def _qc(ep, step, eid):
     asset = _one(eid, coll, idf, aid)
     # Doc 06 §4A.2: the check before cutting and the check of the cut video are their own checks, not the editorial ones
     checks = QC_PRE_PRODUCTION if stage == "PRE_PRODUCTION" else QC_BASE + QC_EXTRA.get(otype, [])
+    quick = ""
+    if stage == "PRE_PRODUCTION":
+        from .. import approved
+        text = approved.light_change(ep, eid, aid)
+        if approved.carried_qc(ep, eid, aid) is not None and text is not None:
+            # Shashank's rule (2026-12-10): a format or timing change gets this quick technical check, not a full one
+            if text:
+                checks = checks + ["QUOTE_INTEGRITY", "LANGUAGE_INTEGRITY"]
+            quick = (f"This version changed only format, timing or small text from v{ver - 1}, whose full evaluation "
+                     f"({approved.carried_qc(ep, eid, aid).get('qc_evaluation_id')}) passed and stands, by the editor's rule. "
+                     + (f"Check that the changed text fields ({', '.join(text)}) match what was said in the episode. " if text else "")
+                     + "Do not repeat the editorial checks. ")
     gates = {g.get("gate_code"): g for g in asset.get("gate_results") or []}
     mech = "\n".join(f"{g}: {gates[g].get('result')} — {gates[g].get('evidence')}" if g in gates else f"{g}: not computed for this version"
                      for g in MECHANICAL_GATES)
@@ -598,7 +610,7 @@ def _qc(ep, step, eid):
          "RECORDS SUPPLIED": f"{name}: the asset, its children, the accepted opportunity, source segments with context, speakers, claims with "
                              "verification fields, sensitivity flags, approvals and previous QC records. Full EID snapshot attached.",
          "POST_PRODUCTION EVIDENCE (POST_PRODUCTION only)": _post_evidence(ep, eid, t) if stage == "POST_PRODUCTION" else "Not applicable",
-         "OPERATOR INSTRUCTIONS": "You see only the records, never the developing agent's conversation (QC independence). "
+         "OPERATOR INSTRUCTIONS": quick + "You see only the records, never the developing agent's conversation (QC independence). "
                                   "Do not change editorial records, verification statuses, dispositions or approvals. Propose QC records only."
                                   + (_guest_claims(ep, eid) + "A guest claim that is NOT_CHECKED for this reason is not a QC failure by "
                                      "itself when the piece attributes it to the guest." if _guest_claims(ep, eid) else "")}

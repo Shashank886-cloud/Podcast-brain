@@ -108,3 +108,33 @@ def test_a_cut_video_waits_on_its_piece_page_with_looks_right(client, monkeypatc
     ok = production.verdict_text(run, True)
     assert "looks right" in ok and "decode check clean" in ok
     assert "cuts off the last word" in production.verdict_text(run, False, "it cuts off the last word")
+
+
+def _versions(monkeypatch, old_fields, new_fields, old_segs=("SEG_1",), new_segs=("SEG_1",)):
+    old = {"reel_id": "REL_9", "object_version": 1, "cut_ids": ["CUT_1"], "hook": "h", **old_fields}
+    new = {"reel_id": "REL_9", "object_version": 2, "cut_ids": ["CUT_1"], "hook": "h", **new_fields}
+    old_eid = {"reels": [old], "cuts": [{"cut_id": "CUT_1", "source_segment_ids": list(old_segs), "source_start_ms": 1}]}
+    eid = {"reels": [new], "cuts": [{"cut_id": "CUT_1", "source_segment_ids": list(new_segs), "source_start_ms": 2}],
+           "qc_records": [{"object_id": "REL_9", "qc_type": "EVALUATION_SUMMARY", "evaluation_stage": "INITIAL",
+                           "object_version": 1, "qc_outcome": "PASS_WITH_NOTES", "qc_evaluation_id": "QCE-1"}]}
+    approved._prev_cache.clear()
+    monkeypatch.setattr(approved, "_previous", lambda ep, oid, v: (old, old_eid))
+    return eid
+
+
+def test_a_format_or_timing_change_keeps_the_last_full_check(monkeypatch):
+    # Shashank, 2026-12-10: format or timing changes only get a quick technical check, never a full quality check
+    eid = _versions(monkeypatch, {}, {"aspect_ratio": "9:16", "export_settings": {"resolution": "1080x1920"}})
+    assert approved.light_change("EP_X", eid, "REL_9") == []
+    assert approved.carried_qc("EP_X", eid, "REL_9")["qc_evaluation_id"] == "QCE-1"
+    assert approved.qc_passed(eid, "REL_9", "EP_X")
+
+
+def test_small_text_fixes_are_named_for_the_quick_check(monkeypatch):
+    eid = _versions(monkeypatch, {"caption": "a few years"}, {"caption": "5 years"})
+    assert approved.light_change("EP_X", eid, "REL_9") == ["caption"] and approved.carried_qc("EP_X", eid, "REL_9")
+
+
+def test_a_different_clip_or_headline_gets_a_full_check(monkeypatch):
+    assert approved.carried_qc("EP_X", _versions(monkeypatch, {}, {"hook": "new"}), "REL_9") is None
+    assert approved.carried_qc("EP_X", _versions(monkeypatch, {}, {}, new_segs=("SEG_2",)), "REL_9") is None

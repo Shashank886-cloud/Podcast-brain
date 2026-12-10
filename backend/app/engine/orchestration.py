@@ -36,6 +36,12 @@ def _dispatched(b: Builder, oid: str, otype: str, why: str):
     _stamp(b)
 
 
+# What each status write accepts. The planner reads these same tuples, so it never plans a write the write will refuse
+# (Dean, 2026-12-10: an ACCEPTED reel was planned for UNDER_REVIEW and auto-run sat idle).
+QC_FROM = ("DRAFT", "REVISION_REQUIRED", None)
+QC_DIRECT = ("UNDER_REVIEW", "ACCEPTED", None)  # already in review, or accepted and revised: QC runs without a write
+READY_FROM = ("NOT_READY", "AWAITING_APPROVAL", "BLOCKED", None)
+
 ASSET = {"REL": ("reels", "reel_id", "REEL"), "CAR": ("carousels", "carousel_id", "CAROUSEL"),
          "CMP": ("compilations", "compilation_id", "COMPILATION")}
 
@@ -53,7 +59,7 @@ def build_status_write(b: Builder, p: dict) -> str:
         coll, idf, otype = ASSET.get(oid.split("_")[0], (None, None, None))
         if not coll:
             raise ActionError(f"{oid} is not a reel, carousel or compilation.")
-        _status(b, coll, idf, otype, oid, "recommendation_status", ("DRAFT", "REVISION_REQUIRED", None), "UNDER_REVIEW",
+        _status(b, coll, idf, otype, oid, "recommendation_status", QC_FROM, "UNDER_REVIEW",
                 "Doc 04: Orchestration sets UNDER_REVIEW before QC")
         _dispatched(b, oid, otype, "Quality Control task dispatched")
         return f"{oid} sent to QC (UNDER_REVIEW)"
@@ -85,7 +91,7 @@ def build_status_write(b: Builder, p: dict) -> str:
             raise ActionError(f"{pid} was made for {prd.get('target_object_id')} v{prd.get('target_object_version')}, which is no longer the "
                               "current version (Doc 02 §28.4 rule 4). It needs a new production task from a revision.")
         _status(b, "production_tasks", "production_task_id", "PRODUCTION_TASK", pid, "production_status",
-                ("NOT_READY", "AWAITING_APPROVAL", "BLOCKED", None), "READY", "Doc 16 §6.2: readiness checks hold (approvals, PRE_PRODUCTION QC, media)")
+                READY_FROM, "READY", "Doc 16 §6.2: readiness checks hold (approvals, PRE_PRODUCTION QC, media)")
         return f"{pid} is READY for production"
     raise ActionError(f"Unknown status write {kind}.")
 

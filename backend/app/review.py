@@ -112,11 +112,15 @@ def view(ep: str, oid: str) -> dict:
     rows = [_claim_row(claims[c], pres.get(c), nm, c in signed, cfg.skips_fact_check(ep, eid, claims[c])) for c in claim_ids if c in claims]
 
     qcs = [q for q in eid.get("qc_records") or [] if q.get("object_id") == oid and q.get("qc_type") == "EVALUATION_SUMMARY"]
-    cur = [q for q in qcs if str(q.get("object_version")) == str(v)]
+    cur = [q for q in qcs if str(q.get("object_version")) == str(v) and q.get("evaluation_stage") in ("INITIAL", "REVISION", None)]
+    carried = None if cur else approved.carried_qc(ep, eid, oid)
     checks = []  # each with ok: True (done, a tick), False (not yet), None (a note)
-    outcome = cur[-1].get("qc_outcome") if cur else None
+    outcome = cur[-1].get("qc_outcome") if cur else (carried or {}).get("qc_outcome")
     qc_ok = outcome in ("PASS", "PASS_WITH_NOTES")
-    if cur:
+    if carried:
+        checks.append({"text": "Its last full quality check still stands: only the format, cut times or small text fixes changed. "
+                               "A quick technical check runs before cutting.", "ok": True})
+    elif cur:
         checks.append({"text": OUTCOME.get(outcome, "It has a quality check result."), "ok": qc_ok})
     else:
         checks.append({"text": "It hasn't had its quality check yet. Claude does that next.", "ok": False})

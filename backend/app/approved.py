@@ -32,14 +32,80 @@ def missing(eid: dict, oid: str) -> list[str]:
     return [k for k in NEEDS[kind] if k not in got]
 
 
-def qc_passed(eid: dict, oid: str) -> bool:
+def qc_passed(eid: dict, oid: str, ep: str | None = None) -> bool:
     rec = record(eid, oid) or {}
     v = rec.get("object_version")
     sums = [q for q in eid.get("qc_records") or [] if q.get("object_id") == oid and q.get("qc_type") == "EVALUATION_SUMMARY"
-            and str(q.get("object_version")) == str(v)]
+            and q.get("evaluation_stage") in ("INITIAL", "REVISION", None) and str(q.get("object_version")) == str(v)]
+    if not sums and ep:
+        return carried_qc(ep, eid, oid) is not None
     return bool(sums) and sums[-1].get("qc_outcome") in ("PASS", "PASS_WITH_NOTES")
 
 
-def waiting_on_editor(eid: dict, oid: str) -> list[str]:
+def waiting_on_editor(eid: dict, oid: str, ep: str | None = None) -> list[str]:
     """What the to-do should ask for: missing approvals, only once the piece has passed its quality check."""
-    return missing(eid, oid) if qc_passed(eid, oid) else []
+    return missing(eid, oid) if qc_passed(eid, oid, ep) else []
+
+
+# ---------------------------------------------------------------- the quick technical check (Shashank, 2026-12-10: "YES")
+# A change to format or timing (or the small text fixes a check asked for) doesn't send a piece through a full quality
+# check again: the last full check carries over, and the quick check before cutting looks at what changed.
+SUBSTANCE = ("cut_ids", "working_title", "hook", "central_idea", "central_question", "opportunity_id", "quote_text",
+             "slide_ids", "source_segment_ids", "segment_ids")
+TEXT = ("caption", "on_screen_text", "proposed_script", "original_transcript")
+_prev_cache: dict = {}
+
+
+def _previous(ep: str, oid: str, v: int) -> tuple[dict, dict] | None:
+    """The piece at version v-1 and the dossier it was in (newest snapshot that has it)."""
+    from . import store
+    key = (ep, oid, v)
+    if key in _prev_cache:
+        return _prev_cache[key]
+    found = None
+    for _, p in sorted(store.history_paths(ep).items(), reverse=True):
+        e = store.load_json(p)
+        r = record(e, oid)
+        if r and r.get("object_version") == v - 1:
+            found = (r, e)
+            break
+        if r and (r.get("object_version") or 0) < v - 1:
+            break
+    _prev_cache[key] = found
+    return found
+
+
+def light_change(ep: str, eid: dict, oid: str) -> list[str] | None:
+    """The fields that changed from the previous version, if the change is only format, timing or small text fixes;
+    None if the substance changed (different clips, headline or idea), or there is no previous version."""
+    cur = record(eid, oid) or {}
+    v = cur.get("object_version") or 0
+    prev = _previous(ep, oid, v) if v > 1 else None
+    if not prev:
+        return None
+    old, old_eid = prev
+    changed = sorted(k for k in set(cur) | set(old) if cur.get(k) != old.get(k))
+    if any(k in SUBSTANCE for k in changed):
+        return None
+    cuts, old_cuts = ({c.get("cut_id"): c for c in e.get("cuts") or []} for e in (eid, old_eid))
+    for c in cur.get("cut_ids") or []:
+        a, b = cuts.get(c) or {}, old_cuts.get(c) or {}
+        if a.get("source_segment_ids") != b.get("source_segment_ids"):
+            return None  # a different moment of the episode
+    return [k for k in changed if k in TEXT]
+
+
+def carried_qc(ep: str, eid: dict, oid: str) -> dict | None:
+    """The last full quality check, carried over to the current version after a light change. None otherwise."""
+    rec = record(eid, oid) or {}
+    v = rec.get("object_version")
+    sums = [q for q in eid.get("qc_records") or [] if q.get("object_id") == oid and q.get("qc_type") == "EVALUATION_SUMMARY"
+            and q.get("evaluation_stage") in ("INITIAL", "REVISION", None)]
+    if any(q.get("object_version") == v for q in sums):
+        return None  # this version has its own check
+    prev = [q for q in sums if q.get("object_version") == (v or 0) - 1]
+    if not prev or prev[-1].get("qc_outcome") not in ("PASS", "PASS_WITH_NOTES"):
+        return None
+    if light_change(ep, eid, oid) is None:
+        return None
+    return {**prev[-1], "carried_over_to_version": v}

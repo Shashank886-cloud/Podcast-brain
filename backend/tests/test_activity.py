@@ -109,3 +109,11 @@ def test_the_headline_names_the_piece_and_its_title(client, monkeypatch):
     _patch(monkeypatch, runs=[_run(step={"kind": "PRODUCTION", "title": "Render REL_0003 v1", "targets": {"object_id": "REL_0003"}})])
     monkeypatch.setattr(activity, "_named", lambda step, eid: ("Reel 2", "The video of who you could have been"))
     assert client.get(f"/api/episodes/{EP}/activity").json()["now"]["title"].startswith("Claude is cutting Reel 2's video: ")
+
+
+def test_a_stop_while_auto_run_is_on_is_shown_not_hidden(client, monkeypatch):
+    from app import activity
+    _patch(monkeypatch, runs=[])
+    monkeypatch.setattr(activity.auto, "state", lambda ep: {"on": True, "waiting_for_you": "Send REL_0002 to QC (status UNDER_REVIEW)"})
+    now = client.get(f"/api/episodes/{EP}/activity").json()["now"]
+    assert now["title"] == "Waiting" and "few seconds" not in now["detail"]

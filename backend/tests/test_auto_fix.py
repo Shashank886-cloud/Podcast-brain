@@ -124,3 +124,13 @@ def test_stray_parts_of_replies_before_the_fix_are_left_behind(tmp_path, monkeyp
     r = {"task_id": "TSK_1", "out_dir": str(tmp_path / "OUT")}
     assert merge.combine(r)["unknown"] == {"odd_part": 2}
     assert merge.combine(dict(r, fix_from_reply=2))["unknown"] == {}
+
+
+def test_reels_go_first(monkeypatch):
+    from app.engine import plan  # Shashank, 2026-12-10: "from now on, the reels go first"
+    s = [plan.Step("QC", "Quality Control", "Quality check QTV_0011 (initial)", "", {"object_id": "QTV_0011"}),
+         plan.Step("QC", "Quality Control", "Pre-production check of REL_0003 v1", "", {"object_id": "REL_0003"}),
+         plan.Step("DEVELOP", "Carousel Intelligence", "Develop the carousel", "", {"format": "CAROUSEL"}),
+         plan.Step("DEVELOP", "Reel Intelligence", "Develop the reel", "", {"format": "REEL"})]
+    s.sort(key=lambda x: not plan._is_reel(x))
+    assert [x.title for x in s][:2] == ["Pre-production check of REL_0003 v1", "Develop the reel"]

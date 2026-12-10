@@ -112,3 +112,19 @@ def test_an_approved_flag_review_gives_the_piece_its_sensitive_content_approval(
     d = eid["reels"][0]["flag_dispositions"]
     assert [x["approval_id"] for x in d] == ["APR_1", None, None]  # only the approved flag, only when kept
     assert made[0][:5] == ("REL_9", "REEL", 1, "SENSITIVE_CONTENT", "APPROVED") and "guest's words are fine" in made[0][6]
+
+
+def test_qc_gate_results_are_copied_onto_the_piece_for_the_version_checked():
+    from types import SimpleNamespace
+    from app.engine import merge
+    rec = {"reel_id": "REL_9", "object_version": 2, "gate_results": [{"gate_code": "TIMESTAMP_UNREADY", "result": "PASS"},
+                                                                     {"gate_code": "MISREPRESENTATION", "result": "NOT_EVALUATED"}]}
+    sets, acts = [], []
+    b = SimpleNamespace(eid={"reels": [rec]}, set_field=lambda r, o, t, f, v: sets.append((o, f)) or r.__setitem__(f, v),
+                        activity=lambda *a: acts.append(a))
+    r = {"step": {"title": "Quality check REL_9 (initial)", "targets": {"object_id": "REL_9"}}}
+    merge._copy_qc_gates(b, r, [{"gate_code": "MISREPRESENTATION", "result": "PASS", "evaluated_object_version": 2},
+                                {"gate_code": "CONTEXT_MISSING", "result": "PASS", "evaluated_object_version": 1}], "TSK_1")
+    codes = {g["gate_code"]: g["result"] for g in rec["gate_results"]}
+    assert codes == {"TIMESTAMP_UNREADY": "PASS", "MISREPRESENTATION": "PASS"}  # v1 result ignored, mechanical gate kept
+    assert sets == [("REL_9", "gate_results")]

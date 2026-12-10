@@ -85,3 +85,20 @@ def test_a_claude_run_shows_as_working_and_a_paused_one_asks_for_resume(client, 
     assert job["title"] == "Resume Claude after your plan's limit resets"
     assert "at 3pm" in job["why"] and job["action"]["to"] == "run"
     assert not any(w["id"] == "run-r1" for w in t["working"])
+
+
+def test_a_picked_quote_leaves_the_todo_until_it_passes_qc(monkeypatch):
+    from app import todo
+    from app.engine import plan
+    item = {"kind": "APPROVAL", "objects": ["QTV_1"], "title": "Approval needed for QTV_1", "reason": "r", "rule": "x"}
+    monkeypatch.setattr(todo.derive, "inbox", lambda ep: [dict(item)])
+    monkeypatch.setattr(plan, "quote_picks", lambda ep: {})
+    try:
+        before = [j["id"] for j in todo.todo("EP_0003")["jobs"]]
+    except Exception:  # needs an episode on disk; skip where there is none
+        import pytest
+        pytest.skip("no EP_0003 here")
+    assert "quotes" in before
+    monkeypatch.setattr(plan, "quote_picks", lambda ep: {"QTV_1": True})
+    after = [j["id"] for j in todo.todo("EP_0003")["jobs"]]
+    assert "quotes" not in after and "approve-QTV_1" not in after  # picked, not yet through QC

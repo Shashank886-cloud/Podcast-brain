@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 from .. import store
@@ -129,7 +130,7 @@ def execute(run_id: str, *, background: bool = True) -> dict:
     if r["production"]["problems"]:
         raise runner.RunProblem("The script has commands the console won't run:\n- " + "\n- ".join(r["production"]["problems"]) +
                                 "\nSend the component a correction instead.")
-    runner._update(run_id, status="executing", message="Running the script…")
+    runner._update(run_id, status="executing", executing_since=time.time(), message="Running the script…")
 
     def go():
         try:

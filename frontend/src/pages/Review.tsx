@@ -37,6 +37,19 @@ function Preview({ p, ep }: { p: R; ep: string }) {
   )
 }
 
+/** The piece's video is being made: a stage in plain words and a bar. */
+function Making({ m }: { m: R }) {
+  return (
+    <div className="pb-pop rounded-2xl bg-info-bg px-4 py-3 text-info-fg" role="status" aria-live="polite" data-testid="making">
+      <div className="flex items-center justify-between text-[14.5px] font-semibold"><span>{m.text}…</span><span>{m.percent}%</span></div>
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/40" role="progressbar" aria-valuenow={m.percent} aria-valuemin={0} aria-valuemax={100} aria-label={m.text}>
+        <div className="h-full rounded-full bg-go transition-[width] duration-1000" style={{ width: `${m.percent}%` }} />
+      </div>
+      <p className="mt-1.5 text-[13px] opacity-80">The figure is an estimate. This page updates by itself.</p>
+    </div>
+  )
+}
+
 export default function Review() {
   const { ep = '', id = 'first' } = useParams()
   const expert = useExpert()
@@ -54,7 +67,10 @@ export default function Review() {
       <nav aria-label="Pieces" className="mx-10 mb-4 flex flex-wrap gap-2">
         {p.all.map((x: R) => (
           <Link key={x.id} to={`/ep/${ep}/review/${x.id}`} aria-current={x.id === p.id ? 'page' : undefined}
-            className={clsx('rounded-full px-3.5 py-1.5 text-[13.5px] font-semibold ring-1 ring-line', x.id === p.id ? 'bg-accent-strong text-on-accent ring-accent-strong' : 'bg-surface hover:ring-accent')}>{x.name}</Link>
+            className={clsx('relative overflow-hidden rounded-full px-3.5 py-1.5 text-[13.5px] font-semibold ring-1 ring-line', x.id === p.id ? 'bg-accent-strong text-on-accent ring-accent-strong' : 'bg-surface hover:ring-accent')}>
+            {x.name}{x.making && <span className="ml-1.5 font-normal opacity-80">· {x.making.percent}%</span>}
+            {x.making && <span aria-hidden className="absolute inset-x-0 bottom-0 h-[3px] bg-go/30"><span className="block h-full bg-go transition-[width] duration-1000" style={{ width: `${x.making.percent}%` }} /></span>}
+          </Link>
         ))}
       </nav>
       <div className="flex flex-wrap overflow-hidden border-t border-line">
@@ -70,6 +86,8 @@ export default function Review() {
             {p.summary && <p className="deva text-[16px] text-muted">{p.summary}</p>}
             {p.caption && <p className="deva rounded-xl bg-surface-2 px-4 py-3 text-[14.5px] ring-1 ring-line"><span className="font-semibold">Caption: </span>{p.caption}</p>}
           </header>
+
+          {p.making && <Making m={p.making} />}
 
           {p.asked && <p className="pb-pop rounded-xl bg-info-bg px-4 py-3 text-[14.5px] text-info-fg">You asked for changes: “{p.asked}”. Claude makes them on the next run, then it comes back here.</p>}
 

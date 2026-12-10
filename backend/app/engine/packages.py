@@ -45,6 +45,7 @@ QC_BASE = ["STRUCTURAL_VALIDITY", "SOURCE_INTEGRITY", "QUOTE_INTEGRITY", "LANGUA
            "CLAIM_REGISTRATION", "FACTUAL_ACCURACY", "SENSITIVITY_HANDLING", "OUTPUT_FORMAT_COMPLIANCE", "DUPLICATE_CONTENT"]
 QC_EXTRA = {"REEL": ["NARRATIVE_COMPLETENESS", "SCORING_VALIDITY"], "CAROUSEL": ["NARRATIVE_COMPLETENESS", "SCORING_VALIDITY"],
             "COMPILATION": ["NARRATIVE_COMPLETENESS", "SCORING_VALIDITY"], "QUOTE_VERSION": ["SCORING_VALIDITY"]}
+QC_PRE_PRODUCTION = ["TIMESTAMP_INTEGRITY", "PRODUCTION_FEASIBILITY", "APPROVAL_VALIDITY"]
 MECHANICAL_GATES = ["TIMESTAMP_UNREADY", "APPROVAL_MISSING", "INTEGRITY_FLOOR"]
 
 
@@ -514,6 +515,12 @@ def _develop(ep, step, eid):
     if revision:
         qc = [q for q in eid.get("qc_records") or [] if q.get("object_id") == aid and q.get("qc_evaluation_id") == t.get("qc_evaluation_id")]
         rec["qc_records_to_address"] = qc
+        if fmt == "REEL" and asset:
+            from .. import reel_prep
+            wt = {c: json.loads(f.read_text(encoding="utf-8")) for c in asset.get("cut_ids") or []
+                  if (f := reel_prep._cache(ep) / f"{c}.json").exists()}
+            if wt:  # each word's time in the episode, read from the audio, for exact cut and trim points
+                rec["word_times"] = wt
         qc_note = (f"Revise {aid} (now v{asset.get('object_version')}) to make the changes the editor asked for, in the editor's own words: "
                    f"«{t['change_request']}». Change only what this asks for and keep every other field as it is. "
                    if t.get("change_request") else
@@ -575,7 +582,8 @@ def _qc(ep, step, eid):
     coll = {"REEL": "reels", "CAROUSEL": "carousels", "COMPILATION": "compilations", "QUOTE_VERSION": "quote_versions"}[otype]
     idf = {"reels": "reel_id", "carousels": "carousel_id", "compilations": "compilation_id", "quote_versions": "quote_version_id"}[coll]
     asset = _one(eid, coll, idf, aid)
-    checks = QC_BASE + QC_EXTRA.get(otype, [])
+    # Doc 06 §4A.2: the check before cutting and the check of the cut video are their own checks, not the editorial ones
+    checks = QC_PRE_PRODUCTION if stage == "PRE_PRODUCTION" else QC_BASE + QC_EXTRA.get(otype, [])
     gates = {g.get("gate_code"): g for g in asset.get("gate_results") or []}
     mech = "\n".join(f"{g}: {gates[g].get('result')} — {gates[g].get('evidence')}" if g in gates else f"{g}: not computed for this version"
                      for g in MECHANICAL_GATES)

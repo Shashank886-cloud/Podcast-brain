@@ -335,7 +335,16 @@ def tick(ep: str):
                     return
             except actions.ActionError as e:
                 _log(ep, f"Couldn't sign off the guest's words on {oid}: {str(e)[:300]}")
-    from .. import production_replace
+    from .. import production_replace, reel_prep
+    try:
+        if reel_prep.pending(store.load_eid(ep)):
+            # reels stopped before cutting for format and exact times: get them updated by themselves
+            made = reel_prep.prepare(ep, log=lambda text: _log(ep, text))
+            if made:
+                _log(ep, "Asked Claude to update " + ", ".join(made) + " with the show's reel format and exact cut times.")
+                return
+    except (KeyError, FileNotFoundError):
+        pass
     try:
         stale = production_replace.stale(store.load_eid(ep))
     except (KeyError, FileNotFoundError):

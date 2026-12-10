@@ -534,6 +534,21 @@ async def media_upload(ep: str, request: Request, name: str = "", kind: str = ""
         raise HTTPException(400, str(e))
 
 
+@app.get("/api/music")
+def music_list():
+    from . import music
+    return {"on": music.on(), "tracks": music.tracks()}
+
+
+@app.post("/api/music")
+async def music_upload(request: Request, name: str = ""):
+    from . import music
+    try:
+        return await music.upload(name, request.stream())
+    except music.MusicProblem as e:
+        raise HTTPException(400, str(e))
+
+
 @app.get("/api/episodes/{ep}/media-file")
 def media_file(ep: str, path: str):
     try:

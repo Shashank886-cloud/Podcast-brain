@@ -21,7 +21,11 @@ DEFAULTS = {"auto_run": {k: False for k in AUTO_KINDS}, "models": {c: "" for c i
                             "layout": "the full 16:9 video, scaled to 1080 pixels wide, centred over a blurred, enlarged copy of "
                                       "itself that fills the 9:16 frame (no cropping of the picture)",
                             "subtitle_style": "burned in: white bold sans-serif with a dark outline, in the lower third, "
-                                              "words as spoken"},
+                                              "words as spoken",
+                            # Shashank, 2026-12-10: music from a free royalty-free library (Pixabay Music)
+                            "music": "one calm instrumental track under the whole reel, trimmed or looped to its length, faded "
+                                     "in over 1 s and out over 2 s, mixed about 20 dB below the voices and ducked further while "
+                                     "anyone speaks (sidechain compression keyed on the speech), never competing with the words"},
             # how much Claude makes per episode: 0 means no limit (pieces_for)
             "pieces": {"episodes": {}},
             # who is on the show: the host is the same every episode, the guest is typed per episode (people_for)

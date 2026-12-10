@@ -653,6 +653,7 @@ def _last_failure(paths: dict) -> str:
 
 
 def _production(ep, step, eid):
+    from .. import music as music_mod
     import platform
     import shutil
     import subprocess
@@ -721,7 +722,8 @@ def _production(ep, step, eid):
                                   "Write outputs only in the output folder. Under `set -o pipefail` never pipe into `grep -q` "
                                   "(grep exits early, the writer gets SIGPIPE and the pipeline fails): capture the output first, "
                                   "e.g. `f=$(ffmpeg -hide_banner -filters 2>/dev/null); grep -qE '...' <<<\"$f\"`."
-                                  + _last_failure(paths)}
+                                  + _last_failure(paths)
+                                  + (music_mod.instructions() if prd.get("target_object_type") == "REEL" else "")}
     return Package("Production Engine", "PRODUCTION", prd.get("task_type") or "PRODUCTION", v, {"AST": 3}, {name: rec}, [EVIDENCE_TURN],
                    "PRODUCTION", facts=[f"Production task {pid}", f"Target {prd['target_object_id']} v{target.get('object_version')}",
                                         f"{len(rec['cuts'])} cuts", "ffprobe: " + ("found" if probes else "missing")])

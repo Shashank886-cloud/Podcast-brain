@@ -306,6 +306,15 @@ def todo(ep: str) -> dict:
     # Never silent: if auto-run is on but stopped and nothing above says why, say it here, in plain words, with a button
     # that tries again (Shashank, 2026-12-10: "fix this issue for good").
     st = auto.state(ep)
+    from . import music
+    reels_to_cut = [p for p in eid.get("production_tasks") or [] if p.get("target_object_type") == "REEL"
+                    and p.get("production_status") in ("READY", "IN_PROGRESS", "NOT_READY")]
+    if music.on() and reels_to_cut and not music.tracks():
+        add("music", "amber", "Add music for the reels",
+            "Reels now get soft background music. Download 3 to 5 calm instrumental tracks from Pixabay Music "
+            "(pixabay.com/music, free, no credit needed) and add them here. Claude picks the best fit for each reel. "
+            "Reels wait for this before they're cut.", {"type": "music_upload", "label": "Add tracks"}, "", [])
+
     if st.get("on") and st.get("waiting_for_you") and not jobs and not working:
         said = re.sub(r"\b(?:REL|CAR|CMP|QTV)_\d{4}\b", lambda m: nm.piece(m.group(0)), st["waiting_for_you"])
         said = re.sub(r"\s*\((?:status|rule)[^)]*\)", "", re.sub(r"\b[A-Z]{3}_\d{4}\b:?\s*", "", said)).strip()

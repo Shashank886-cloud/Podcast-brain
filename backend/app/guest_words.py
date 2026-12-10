@@ -13,9 +13,11 @@ from .engine import settings as cfg
 DONE = ("VERIFIED", "PARTIALLY_VERIFIED", "FALSE", "UNVERIFIABLE", "OPINION_NOT_VERIFIABLE")
 
 
-def _signed(eid: dict, c: dict) -> bool:
+def _signed(eid: dict, c: dict, piece: str | None = None) -> bool:
+    """Signed off on this claim version, for this version of the piece (QC asks per piece version)."""
     return any(a.get("object_id") == c["claim_id"] and a.get("approval_type") == "FACTUAL_VERIFICATION"
                and a.get("approval_status") == "APPROVED" and a.get("object_version") == c.get("object_version")
+               and (piece is None or piece in (a.get("notes") or ""))
                for a in eid.get("approvals") or [])
 
 
@@ -43,7 +45,7 @@ def pending(ep: str, eid: dict, oid: str) -> list[dict]:
             pass  # the show's own text: with fact-checking off it is signed off as said (QC still checks it matches)
         elif not c.get("is_high_impact") or mode not in (None, "ATTRIBUTED"):
             continue
-        if cfg.skips_fact_check(ep, eid, c) and not _signed(eid, c):
+        if cfg.skips_fact_check(ep, eid, c) and not _signed(eid, c, f"{oid} v{rec.get('object_version')}"):
             out.append(c)
     return out
 
@@ -56,15 +58,18 @@ def build_guest_words(b, p: dict) -> str:
     names = {s["speaker_id"]: s.get("display_name") for s in b.eid.get("speakers") or []}
     who = names.get(todo[0].get("speaker_id")) or "the guest"
     off = cfg.load().get("fact_check") == "off"
+    meta = actions.ASSETS.get(oid.split("_")[0])
+    pv = next((r.get("object_version") for r in b.eid.get(meta[0]) or [] if r.get(meta[1]) == oid), None) if meta else None
+    oid_v = f"{oid} v{pv}"
     for c in todo:
         spk = names.get(c.get("speaker_id"))
         if off:
             note = (f"Used as said in the episode{f' by {spk}' if spk else ''}, not fact-checked: the editor has switched "
-                    f"fact-checking off. Signed off for {oid}.")
+                    f"fact-checking off. Signed off for {oid_v}.")
             cond = [f"Attributed to {spk}; never stated as fact in the show's voice" if spk else "Must match what was said in the episode"]
         else:
             note = (f"Used as {who}'s own words, attributed to {who}, not fact-checked: the editor's rule is that what the guest says "
-                    f"is the guest's own view and content for the show. Signed off for {oid}.")
+                    f"is the guest's own view and content for the show. Signed off for {oid_v}.")
             cond = [f"Attributed to {who} only; never stated as fact in the show's voice"]
         apr = b.approval(c["claim_id"], "FACTUAL_CLAIM", c.get("object_version"), "FACTUAL_VERIFICATION", "APPROVED",
                          cond, note, "authorised editor")

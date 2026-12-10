@@ -138,3 +138,21 @@ def test_small_text_fixes_are_named_for_the_quick_check(monkeypatch):
 def test_a_different_clip_or_headline_gets_a_full_check(monkeypatch):
     assert approved.carried_qc("EP_X", _versions(monkeypatch, {}, {"hook": "new"}), "REL_9") is None
     assert approved.carried_qc("EP_X", _versions(monkeypatch, {}, {}, new_segs=("SEG_2",)), "REL_9") is None
+
+
+@pytest.mark.parametrize("outcome", ["PASS", "PASS_WITH_NOTES", "HUMAN_REVIEW_REQUIRED", "REVISION_REQUIRED", "FAIL", None])
+def test_approve_is_offered_exactly_when_it_goes_through(outcome):
+    """Shashank, 2026-12-10: the to-do must never offer an Approve the console then refuses."""
+    from app import actions
+    rec = {"reel_id": "REL_9", "object_version": 1, "recommendation_status": "UNDER_REVIEW"}
+    eid = {"reels": [rec], "approvals": [], "activity_log": [], "decision_log": [], "qc_records": [] if outcome is None else [
+        {"object_id": "REL_9", "qc_type": "EVALUATION_SUMMARY", "evaluation_stage": "INITIAL", "object_version": 1,
+         "qc_outcome": outcome}]}
+    offered = bool(approved.waiting_on_editor(eid, "REL_9"))
+    b = actions.Builder("EP_X", eid)
+    try:
+        actions.build_approval(b, {"object_id": "REL_9", "approval_type": "EDITORIAL"})
+        went_through = True
+    except actions.ActionError:
+        went_through = False
+    assert offered == went_through == (outcome in ("PASS", "PASS_WITH_NOTES", "HUMAN_REVIEW_REQUIRED"))

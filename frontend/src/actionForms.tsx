@@ -4,6 +4,7 @@ import { useEid, type R } from './api'
 import { ActionDialog } from './ActionDialog'
 import { IdChip, Status, Verbatim } from './ui'
 import { plain } from './labels'
+import { plainError, useExpert } from './mode'
 
 const btn = 'pb-press inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-accent-strong px-4 py-1.5 text-[13.5px] font-semibold text-on-accent hover:opacity-90'
 const input = 'w-full rounded-lg border border-line bg-surface px-3 py-2 text-[13.5px]'
@@ -254,6 +255,7 @@ export function QuotePickAction({ ep, onDone }: { ep: string; onDone?: () => voi
 
 export function ApproveAll({ ep, objectId, label = 'Approve' }: { ep: string; objectId: string; label?: string }) {
   const qc = useQueryClient()
+  const expert = useExpert()
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const go = async () => {
@@ -273,7 +275,7 @@ export function ApproveAll({ ep, objectId, label = 'Approve' }: { ep: string; ob
   return (
     <>
       <button className={btn} disabled={busy} onClick={go}>{busy ? 'Approving…' : label}</button>
-      {err && <p role="alert" className="text-[13px] text-bad-fg">{err}</p>}
+      {err && <p role="alert" className="text-[13px] text-bad-fg">{plainError(err, expert)}</p>}
     </>
   )
 }

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from . import change_request, derive, store
+from . import actions, change_request, derive, store
 from .todo import Namer, _first_sentence
 
 OUTCOME = {"PASS": "It passed its quality check.", "PASS_WITH_NOTES": "It passed its quality check, with small notes.",
@@ -42,6 +42,35 @@ def _claim_row(c: dict, pres: dict | None, nm: Namer, signed: bool) -> dict:
                                             "high-impact" if c.get("is_high_impact") else None, (pres or {}).get("notes")] if x)}
 
 
+CODES = re.compile(r"\s*\(?\b[A-Z]{3}_\d{4}\b\)?")
+
+
+def _no_codes(text: str | None) -> str | None:
+    return re.sub(r"\s+([.,;:])", r"\1", CODES.sub("", text)).strip() if text else text
+
+
+def build_approve_all(b, p: dict) -> str:
+    """Simple mode's one Approve button: every approval the piece still needs, at once, on its current version."""
+    oid = p.get("object_id") or ""
+    meta = actions.ASSETS.get(oid.split("_")[0])
+    if not meta:
+        raise actions.ActionError("That isn't a piece that can be approved.")
+    rec = b.find(meta[0], meta[1], oid)
+    v = rec.get("object_version")
+    kind = {"REEL": "REEL", "CAROUSEL": "CAROUSEL", "COMPILATION": "COMPILATION", "QUOTE_VERSION": "QUOTE_VERSION"}.get(meta[2], meta[2])
+    got = {a["approval_type"] for a in b.eid.get("approvals") or [] if a.get("object_id") == oid
+           and a.get("approval_status") == "APPROVED" and str(a.get("object_version")) == str(v)}
+    todo = [k for k in NEEDS.get(kind, []) if k not in got]
+    if not todo:
+        raise actions.ActionError("It's already approved.")
+    done = [actions.build_approval(b, {"object_id": oid, "approval_type": k, "notes": "Approved in the Operator Console (Simple mode)."})
+            for k in todo]
+    return "; ".join(done)
+
+
+actions.register("approve_all", build_approve_all)
+
+
 def view(ep: str, oid: str) -> dict:
     eid = store.load_eid(ep)
     nm = Namer(eid)
@@ -71,21 +100,34 @@ def view(ep: str, oid: str) -> dict:
 
     qcs = [q for q in eid.get("qc_records") or [] if q.get("object_id") == oid and q.get("qc_type") == "EVALUATION_SUMMARY"]
     cur = [q for q in qcs if str(q.get("object_version")) == str(v)]
-    checks = []
+    checks = []  # each with ok: True (done, a tick), False (not yet), None (a note)
+    outcome = cur[-1].get("qc_outcome") if cur else None
+    qc_ok = outcome in ("PASS", "PASS_WITH_NOTES")
     if cur:
-        checks.append(OUTCOME.get(cur[-1].get("qc_outcome"), "It has a quality check result."))
+        checks.append({"text": OUTCOME.get(outcome, "It has a quality check result."), "ok": qc_ok})
         if len(qcs) > 1:
-            checks.append(f"It was checked {len(qcs)} times and fixed in between.")
+            checks.append({"text": f"It was checked {len(qcs)} times and fixed in between.", "ok": None})
     else:
-        checks.append("It hasn't had its quality check yet.")
+        checks.append({"text": "It hasn't had its quality check yet. Claude does that next.", "ok": False})
     if rows:
-        checks.append(f"{len(rows)} claim{'s' if len(rows) != 1 else ''} in it fact-checked.")
+        checks.append({"text": f"{len(rows)} claim{'s' if len(rows) != 1 else ''} in it fact-checked.", "ok": True})
     if r.get("timestamp_status") == "PROVISIONAL":
-        checks.append("Times come from the captions, so check the cut points against the recording.")
+        checks.append({"text": "Times come from the captions, so check the cut points against the recording.", "ok": None})
     got = {a["approval_type"] for a in aprs if a.get("object_id") == oid and str(a.get("object_version")) == str(v)}
     need = [k for k in NEEDS.get(kind, []) if k not in got]
+    said_yes = bool(got)  # any OK from the editor on this version, e.g. a quote card picked and approved before its check
     if "EDITORIAL" in got:
-        checks.append("You have accepted it.")
+        checks.append({"text": "You have accepted it.", "ok": True})
+    elif said_yes:
+        checks.append({"text": "You've said yes to it. Your final OK comes once it passes its quality check.", "ok": True})
+    # Simple mode: one state and at most one button
+    if not need:
+        simple = {"state": "approved", "badge": "Approved", "button": None}
+    elif not qc_ok:
+        simple = {"state": "waiting", "badge": "You said yes" if said_yes else "Being checked", "button": None,
+                  "note": "There's nothing to press yet. Once Claude's quality check passes, an Approve button appears here."}
+    else:
+        simple = {"state": "ready", "badge": "Needs your OK", "button": "Approve"}
     asked = change_request.open_for(ep, eid).get(oid)
 
     order = [derive.asset_id(x) for _, x in pieces]
@@ -94,10 +136,10 @@ def view(ep: str, oid: str) -> dict:
         "id": oid, "kind": kind, "name": nm.piece(oid), "title": r.get("working_title") or (r.get("quote_text") or "")[:80],
         "when": nm.when(oid), "seconds": r.get("estimated_duration_seconds"),
         "hook": r.get("hook"), "caption": r.get("caption"), "quote": r.get("quote_text") if kind == "QUOTE_VERSION" else None,
-        "summary": nm.text(_first_sentence(r.get("central_idea") or r.get("editorial_theme") or r.get("central_question") or r.get("editorial_rationale"), 240)),
+        "summary": _no_codes(nm.text(_first_sentence(r.get("central_idea") or r.get("editorial_theme") or r.get("central_question") or r.get("editorial_rationale"), 240))),
         "on_screen": [t.get("text") for t in r.get("on_screen_text") or [] if t.get("text")],
         "slides": slides, "claims": rows, "checks": checks,
-        "needs": [{"kind": k, "label": APPROVAL_LABEL[k]} for k in need],
+        "needs": [{"kind": k, "label": APPROVAL_LABEL[k]} for k in need], "simple": simple,
         "asked": asked,
         "tone": "red" if any(c["tone"] == "red" for c in rows) else ("green" if not need else "amber"),
         "prev": order[i - 1] if i > 0 else None, "next": order[i + 1] if i + 1 < len(order) else None,

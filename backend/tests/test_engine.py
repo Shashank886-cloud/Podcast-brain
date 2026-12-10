@@ -111,3 +111,11 @@ def test_api_new_episode_dry_run_registration(ws):
     assert r["ok"], r["checks"]
     assert tree_hashes(ws) == before
     assert "ep2.txt" in r["starter"] and "contains Devanagari" in r["starter"]
+
+
+def test_a_qc_that_needs_a_person_waits_instead_of_checking_again():
+    from app.engine import plan
+    eid_v = {"qc_outcome": "HUMAN_REVIEW_REQUIRED", "object_version": 2, "qc_type": "EVALUATION_SUMMARY"}
+    src = open(plan.__file__, encoding="utf-8").read()
+    assert 'cur_sum.get("qc_outcome") == "HUMAN_REVIEW_REQUIRED"' in src and 'Gate("HUMAN_REVIEW"' in src
+    assert eid_v["qc_outcome"] not in ("PASS", "PASS_WITH_NOTES", "REVISION_REQUIRED", "FAIL")

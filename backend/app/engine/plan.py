@@ -284,6 +284,27 @@ def plan(ep: str, eid: dict | None = None) -> dict:
                                       "Doc 04: only you accept a piece after QC", blocks=f"{aid}",
                                       targets={"object_id": aid, "approval_type": "EDITORIAL"}))
                 continue
+            if cur_sum and cur_sum.get("qc_outcome") == "HUMAN_REVIEW_REQUIRED" and not historic:
+                from .. import guest_words
+                if guest_words.pending(ep, eid, aid):
+                    gates.append(Gate("GUEST_WORDS", f"OK {aid}'s guest claims as the guest's own words",
+                                      "Doc 05 §5A.2: high-impact claims need verification or a person's decision", blocks=aid,
+                                      targets={"object_id": aid}))
+                    continue
+                signed_at = max((x.get("decision_at") or "" for x in eid.get("approvals") or []
+                                 if x.get("approval_type") == "FACTUAL_VERIFICATION" and x.get("object_id") in (a.get("claim_ids") or [])),
+                                default="")
+                if signed_at > (cur_sum.get("reviewed_at") or ""):
+                    steps.append(Step("QC", "Quality Control", f"Quality check {aid} again after your decision",
+                                      "Doc 06: the person's decision is recorded, so QC evaluates the version again",
+                                      {"object_id": aid, "object_type": otype, "object_version": v, "stage": "INITIAL"}))
+                    continue
+            if cur_sum and cur_sum.get("qc_outcome") == "HUMAN_REVIEW_REQUIRED":
+                # QC found nothing to fix but a person has to decide something first: wait for the editor, don't re-check
+                gates.append(Gate("HUMAN_REVIEW", f"{aid}'s quality check needs your decision",
+                                  "Doc 06: HUMAN_REVIEW_REQUIRED waits for a person", blocks=aid,
+                                  targets={"object_id": aid, "qc_evaluation_id": cur_sum.get("qc_evaluation_id")}))
+                continue
             if cur_sum and cur_sum.get("qc_outcome") in ("REVISION_REQUIRED", "FAIL"):
                 steps.append(Step("REVISION", comp, f"Revise {aid} after QC", "Doc 06 §6.3: QC asked for a revision",
                                   {"object_id": aid, "object_type": otype, "qc_evaluation_id": cur_sum.get("qc_evaluation_id")}))

@@ -196,3 +196,25 @@ def test_auto_run_stops_after_three_failed_starts_of_the_same_step(monkeypatch):
     monkeypatch.setattr(runner, "start", lambda ep, s: started.append(s) or {"task_id": "TSK_1"})
     auto.tick("EP_X")
     assert started == [step]
+
+
+def test_a_glitch_in_auto_run_is_retried_and_only_stops_after_three(monkeypatch):
+    from app.engine import auto
+    store_ = {"EP_X": {"on": True, "log": []}}
+    monkeypatch.setattr(auto, "_load", lambda: store_)
+    monkeypatch.setattr(auto, "_save", lambda d: None)
+    monkeypatch.setattr(auto, "TICK", 0)
+    calls = []
+
+    def boom(ep):
+        calls.append(ep)
+        if len(calls) >= 3:
+            raise SystemExit  # end the loop for the test
+        raise KeyError("path")
+    monkeypatch.setattr(auto, "tick", boom)
+    monkeypatch.setattr(auto.time, "sleep", lambda s: None)
+    import pytest
+    with pytest.raises(SystemExit):
+        auto._loop()
+    assert store_["EP_X"]["on"] is True and store_["EP_X"]["errors"] == 2
+    assert "Trying again by itself" in store_["EP_X"]["log"][-1]["text"]

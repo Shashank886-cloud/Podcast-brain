@@ -108,6 +108,11 @@ def todo(ep: str) -> dict:
     jobs: list[dict] = []
 
     def add(jid, tone, title, why, action, details, codes):
+        same = next((j for j in jobs if j["id"] == jid), None)
+        if same:  # one item per piece: several record checks on the same piece become one job
+            if details and details not in same["details"]:
+                same["details"] += " · " + details
+            return
         jobs.append({"id": jid, "tone": tone, "title": title, "why": why, "action": action,
                      "details": details, "codes": codes})
 
@@ -177,12 +182,11 @@ def todo(ep: str) -> dict:
                             "text": f"Claude has finished {what} and is checking its work and adding it to the episode. "
                                     "You don't need to do anything."})
         elif r.get("status") == "replied":
-            stuck = " It didn't pass the console's checks, even after Claude was asked to fix it." if r.get("fixes") else ""
-            add(f"run-{r['run_id']}", "amber", "Claude's work hasn't gone into the episode yet",
-                f"Claude has finished {what}, but nothing has been added to the episode.{stuck} "
-                f"Tell Claude in the project chat \"add {r.get('task_id') or 'this step'} to the episode\" and it will sort it out. "
-                "You don't need to open the merge screen.",
-                {"type": "expert_link", "to": "run", "label": "Open Run (Expert)"},
+            add(f"run-{r['run_id']}", "amber", "Claude's work couldn't go in by itself",
+                f"Claude has finished {what}, but Podcast Brain couldn't add it to the episode by itself"
+                + (", even after asking Claude to fix it" if r.get("fixes") else "") + ". "
+                "Press the button and it tries again, asking Claude to fix whatever is wrong.",
+                {"type": "auto_start", "label": "Try again"},
                 f"{r.get('component')} · {r.get('task_id')} · {r.get('message') or ''}", [])
         elif r.get("status") == "interrupted":
             add(f"run-{r['run_id']}", "amber", "Resume Claude where it stopped",
@@ -239,6 +243,8 @@ def todo(ep: str) -> dict:
             title = nm.title(oid)
             rec = nm.records.get(oid, {})
             qc = rec.get("qc_outcome")
+            if qc not in ("PASS", "PASS_WITH_NOTES"):
+                continue  # still with Claude (quality check or revision): nothing for the editor to approve yet
             check = ("It passed its checks." if qc == "PASS" else
                      "It passed its checks, with small notes." if qc == "PASS_WITH_NOTES" else
                      "It hasn't passed its checks yet.")

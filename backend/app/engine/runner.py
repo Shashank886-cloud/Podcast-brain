@@ -273,7 +273,7 @@ def correct(run_id: str, text: str | None = None, *, background: bool = True) ->
     return get(run_id)
 
 
-MAX_FIXES = 1
+MAX_FIXES = 2
 
 
 def ask_to_fix(run_id: str, problems: list[str], *, background: bool = True) -> dict:

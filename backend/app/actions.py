@@ -117,6 +117,8 @@ class Builder:
         self.t = now_ist()
 
     def _id(self, prefix: str) -> str:
+        if prefix not in self.next:
+            self.next[prefix], self.used[prefix] = _next_free()[prefix], []
         i = f"{prefix}_{self.next[prefix]:04d}"
         self.next[prefix] += 1
         self.used[prefix].append(i)

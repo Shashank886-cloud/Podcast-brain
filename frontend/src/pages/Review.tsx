@@ -1,7 +1,9 @@
 import { clsx } from 'clsx'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Check, Circle, Film, Info } from 'lucide-react'
-import { mediaUrl, useCarouselImages, useReview, type R } from '../api'
+import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { mediaUrl, post, useCarouselImages, useReview, type R } from '../api'
 import { ApprovalAction, ApproveAll } from '../actionForms'
 import AskForChanges from '../AskForChanges'
 import CarouselImages from '../CarouselImages'
@@ -37,15 +39,45 @@ function Preview({ p, ep }: { p: R; ep: string }) {
   )
 }
 
+/** The cut is ready: watch it here, then Looks right, or say what's wrong. */
+function Watch({ ep, m }: { ep: string; m: R }) {
+  const qc = useQueryClient()
+  const [wrong, setWrong] = useState(false)
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const send = async (looks_right: boolean) => {
+    setBusy(true); setErr(null)
+    try { await post(`/api/runs/${m.run_id}/production/verdict`, { looks_right, note }); qc.invalidateQueries() }
+    catch (x) { setErr((x as Error).message) } finally { setBusy(false) }
+  }
+  return (
+    <div className="mt-3 space-y-3">
+      {(m.watch as string[]).map((f) => <video key={f} src={mediaUrl(ep, { path: f })} controls preload="metadata" className="w-full max-w-[360px] rounded-xl bg-black" />)}
+      {m.watch.length === 0 && <p className="text-[14px]">No video file came out of the cut. Say so below and Claude will look at it.</p>}
+      {!m.clean && m.watch.length > 0 && <p className="text-[13.5px]">The automatic check flagged something in the file, so watch it closely.</p>}
+      <div className="flex flex-wrap gap-2">
+        {m.watch.length > 0 && <button disabled={busy} onClick={() => send(true)} className="rounded-full bg-go px-4 py-2 text-[14px] font-semibold text-white disabled:opacity-60">Looks right</button>}
+        <button disabled={busy} onClick={() => setWrong(!wrong)} className="rounded-full bg-surface px-4 py-2 text-[14px] font-semibold text-ink ring-1 ring-line">Something's wrong</button>
+      </div>
+      {wrong && <div className="space-y-2">
+        <textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-[14px] text-ink" placeholder="For example: it cuts off the last word, or the sound is out of sync." />
+        <button disabled={busy || note.trim().length < 5} onClick={() => send(false)} className="rounded-full bg-accent-strong px-4 py-2 text-[14px] font-semibold text-on-accent disabled:opacity-60">Send to Claude</button>
+      </div>}
+      {err && <p role="alert" className="text-[14px]">{err}</p>}
+    </div>
+  )
+}
+
 /** The piece's video is being made: a stage in plain words and a bar. */
-function Making({ m }: { m: R }) {
+function Making({ m, ep }: { m: R; ep: string }) {
   return (
     <div className="pb-pop rounded-2xl bg-info-bg px-4 py-3 text-info-fg" role="status" aria-live="polite" data-testid="making">
       <div className="flex items-center justify-between text-[14.5px] font-semibold"><span>{m.text}…</span><span>{m.percent}%</span></div>
       <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/40" role="progressbar" aria-valuenow={m.percent} aria-valuemin={0} aria-valuemax={100} aria-label={m.text}>
         <div className="h-full rounded-full bg-go transition-[width] duration-1000" style={{ width: `${m.percent}%` }} />
       </div>
-      <p className="mt-1.5 text-[13px] opacity-80">The figure is an estimate. This page updates by itself.</p>
+      {m.watch ? <Watch ep={ep} m={m} /> : <p className="mt-1.5 text-[13px] opacity-80">The figure is an estimate. This page updates by itself.</p>}
     </div>
   )
 }
@@ -87,7 +119,7 @@ export default function Review() {
             {p.caption && <p className="deva rounded-xl bg-surface-2 px-4 py-3 text-[14.5px] ring-1 ring-line"><span className="font-semibold">Caption: </span>{p.caption}</p>}
           </header>
 
-          {p.making && <Making m={p.making} />}
+          {p.making && <Making m={p.making} ep={ep} />}
 
           {p.asked && <p className="pb-pop rounded-xl bg-info-bg px-4 py-3 text-[14.5px] text-info-fg">You asked for changes: “{p.asked}”. Claude makes them on the next run, then it comes back here.</p>}
 

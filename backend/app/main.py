@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import actions, change_request, derive, drive, search, store
 from . import episodes as new_episode
-from . import activity, carousel_images, episode_delete, guest_words, media, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
+from . import activity, carousel_images, episode_delete, guest_words, media, production_replace, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
 from .engine import auto as engine_auto, orchestration as engine_orch, production as engine_prod, settings as engine_settings
 from .engine import dryrun as engine_dryrun, merge as engine_merge, plan as engine_plan, runner as engine_runner
 
@@ -476,6 +476,19 @@ def run_production_execute(run_id: str):
         return engine_prod.execute(run_id)
     except engine_runner.RunProblem as e:
         raise HTTPException(400, str(e))
+
+
+@app.post("/api/runs/{run_id}/production/verdict")
+def run_production_verdict(run_id: str, body: dict = Body(...)):
+    """Simple mode: Looks right, or what's wrong, after watching the cut on the piece's page."""
+    try:
+        r = engine_runner.get(run_id)
+        ok = bool(body.get("looks_right"))
+        if not ok and len((body.get("note") or "").strip()) < 5:
+            raise engine_runner.RunProblem("Say what's wrong, so Claude can fix it.")
+        return engine_prod.send_evidence(run_id, engine_prod.verdict_text(r, ok, body.get("note") or ""))
+    except engine_runner.RunProblem as e:
+        raise HTTPException(409, str(e))
 
 
 @app.post("/api/runs/{run_id}/production/evidence")

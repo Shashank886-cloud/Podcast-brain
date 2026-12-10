@@ -135,7 +135,9 @@ def combine(r: dict) -> dict:
                     lst[lst.index(seen[oid][1])] = rec
                     seen[oid] = (f.name, rec)
                     continue
-                if oid in seen and seen[oid][1] != rec and _restated(seen[oid][1], rec):
+                if oid in seen and seen[oid][1] != rec and (_restated(seen[oid][1], rec) or (fix_from and n_file >= fix_from)):
+                    # A record restated in a fix reply is Claude's correction of it, asked for by the console: it replaces
+                    # the earlier one (TSK_0082: the corrected carousel was read as "two replies disagree").
                     # A multi-step task (e.g. Transcript Intelligence's final assembly) restates a record it made in an
                     # earlier step, with a higher object_version: within one task the later statement is the agent's own
                     # revision of a record not merged yet, so it replaces the earlier one. Shown to the editor as "updated".
@@ -300,8 +302,10 @@ def _flag_reviews_cover_pieces(b, accept: list[str], task_id: str):
             continue
         for d in rec.get("flag_dispositions") or []:
             f = flags.get(d.get("flag_id")) or {}
-            if d.get("status") != "RETAINED" or d.get("approval_id") or f.get("review_status") not in FLAG_OK:
-                continue
+            cur = {a["approval_id"] for a in b.eid.get("approvals") or [] if a.get("object_id") == oid
+                   and a.get("object_version") == rec.get("object_version") and a.get("approval_type") == "SENSITIVE_CONTENT"}
+            if d.get("status") != "RETAINED" or d.get("approval_id") in cur or f.get("review_status") not in FLAG_OK:
+                continue  # an approval on an older version (e.g. before a revision) doesn't count: it is recorded again
             note = (f"Recorded from the editor's review of {f['flag_id']} ({f['review_status']}): "
                     f"\"{(f.get('review_notes') or '').strip()}\". The editor approved this moment for use; it is kept in {oid}.")
             apr = b.approval(oid, meta[2], rec.get("object_version"), "SENSITIVE_CONTENT", "APPROVED", [], note, "authorised editor")

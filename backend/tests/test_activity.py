@@ -69,10 +69,14 @@ def test_a_run_stopped_by_closing_the_console_asks_for_resume(client, monkeypatc
     _patch(monkeypatch, runs=[_run(status="interrupted")])
     from app import todo
     monkeypatch.setattr(todo.runner, "runs_for", lambda ep: [_run(status="interrupted")])
+    monkeypatch.setattr(todo.auto, "state", lambda ep: {"on": False})
     now = client.get(f"/api/episodes/{EP}/activity").json()["now"]
     assert now["paused"] is True and now["title"].startswith("Stopped while")
     jobs = {j["id"]: j for j in client.get(f"/api/episodes/{EP}/todo").json()["jobs"]}
-    assert jobs["run-r1"]["title"] == "Resume Claude where it stopped"
+    assert jobs["run-r1"]["title"] == "Auto-run is paused" and jobs["run-r1"]["action"]["type"] == "auto_start"  # no Expert screen
+    monkeypatch.setattr(todo.auto, "state", lambda ep: {"on": True})
+    t = client.get(f"/api/episodes/{EP}/todo").json()
+    assert "run-r1" not in {j["id"] for j in t["jobs"]} and any(w["id"] == "run-r1" for w in t["working"])  # it carries on by itself
 
 
 def test_a_finished_run_asks_you_to_review_and_merge(client, monkeypatch):

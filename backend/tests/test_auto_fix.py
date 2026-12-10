@@ -55,11 +55,64 @@ def test_a_rule_error_without_a_path_goes_back_to_claude(harness, monkeypatch):
     assert len(asked[0]) == 2 and "REL_1 (rule 17)" in asked[0][0]
 
 
-def test_after_two_fixes_it_waits_for_the_editor(harness, monkeypatch):
+def test_after_the_fixes_the_step_is_done_again_and_only_then_waits(harness, monkeypatch):
     asked, logs = harness
+    set_aside = []
     monkeypatch.setattr(merge, "info", lambda ep, rid: {"conflicts": [], "unknown": {"odd": 1}, "requests": []})
-    auto._auto_merge("EP_X", dict(RUN, fixes=runner.MAX_FIXES))
-    assert asked == [] and logs[-1][1]
+    monkeypatch.setattr(runner, "discard", lambda rid, why: set_aside.append(why))
+    monkeypatch.setattr(runner, "runs_for", lambda ep: [])
+    auto._auto_merge("EP_X", dict(RUN, fixes=runner.MAX_FIXES, step={"kind": "DEVELOP"}))
+    assert asked == [] and set_aside and set_aside[0].startswith("Auto-run:") and not logs[-1][1]  # redone, not handed over
+    done_once = {"status": "discarded", "step": {"kind": "DEVELOP"}, "message": "Set aside by the editor, not merged: Auto-run: x"}
+    monkeypatch.setattr(runner, "runs_for", lambda ep: [done_once])
+    auto._auto_merge("EP_X", dict(RUN, fixes=runner.MAX_FIXES, step={"kind": "DEVELOP"}))
+    assert len(set_aside) == 1 and logs[-1][1]  # it already went wrong twice: now it's a real problem for the editor
+
+
+def test_a_record_claude_corrects_in_a_fix_replaces_the_earlier_one(tmp_path, monkeypatch):
+    import json  # TSK_0082: the corrected carousel was read as "two replies disagree"
+    (tmp_path / "IN").mkdir()
+    (tmp_path / "IN" / "reply_03_output.json").write_text(json.dumps({"carousels": [{"carousel_id": "CAR_1", "object_version": 3, "x": "a few years"}]}))
+    (tmp_path / "IN" / "reply_04_output.json").write_text(json.dumps({"carousels": [{"carousel_id": "CAR_1", "object_version": 3, "x": "5 years"}]}))
+    monkeypatch.setattr(merge, "_toolkit", lambda: type("T", (), {"PROPOSAL_KEYS": ("carousels",)}))
+    r = {"task_id": "TSK_1", "out_dir": str(tmp_path / "OUT")}
+    assert merge.combine(r)["conflicts"]
+    c = merge.combine(dict(r, fix_from_reply=2))
+    assert c["conflicts"] == [] and c["proposal"]["carousels"] == [{"carousel_id": "CAR_1", "object_version": 3, "x": "5 years"}]
+
+
+def _tick_with(monkeypatch, run):
+    logs, calls = [], []
+    monkeypatch.setattr(auto.cfg, "load", lambda: {"auto_run": {"MERGE": True}})
+    monkeypatch.setattr(auto, "_open_run", lambda ep: run)
+    monkeypatch.setattr(auto, "_log", lambda ep, text, **k: logs.append((text, k.get("waiting"))))
+    return logs, calls
+
+
+def test_a_checked_video_script_is_run_by_itself(monkeypatch):
+    from app.engine import production
+    run = {"run_id": "R1", "task_id": "TSK_1", "status": "awaiting_execution", "production": {"problems": []}}
+    logs, calls = _tick_with(monkeypatch, run)
+    monkeypatch.setattr(production, "execute", lambda rid: calls.append(rid))
+    auto.tick("EP_X")
+    assert calls == ["R1"] and not logs[-1][1]
+
+
+def test_a_video_script_the_console_wont_run_is_done_again(monkeypatch):
+    run = {"run_id": "R1", "task_id": "TSK_1", "status": "awaiting_execution", "production": {"problems": ["curl"]}, "step": {}}
+    logs, calls = _tick_with(monkeypatch, run)
+    monkeypatch.setattr(runner, "runs_for", lambda ep: [])
+    monkeypatch.setattr(runner, "discard", lambda rid, why: calls.append(why))
+    auto.tick("EP_X")
+    assert calls and not logs[-1][1]
+
+
+def test_a_task_stopped_by_closing_the_console_carries_on_by_itself(monkeypatch):
+    run = {"run_id": "R1", "task_id": "TSK_1", "status": "interrupted"}
+    logs, calls = _tick_with(monkeypatch, run)
+    monkeypatch.setattr(runner, "resume", lambda rid: calls.append(rid))
+    auto.tick("EP_X")
+    assert calls == ["R1"] and not logs[-1][1]
 
 
 def test_stray_parts_of_replies_before_the_fix_are_left_behind(tmp_path, monkeypatch):

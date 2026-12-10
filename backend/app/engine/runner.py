@@ -160,7 +160,7 @@ def _active() -> dict | None:
 
 # ------------------------------------------------------------------ starting a run
 
-DISCARDABLE = ("replied", "failed_turn", "needs_you", "no_json", "interrupted", "paused_limit")
+DISCARDABLE = ("replied", "failed_turn", "needs_you", "no_json", "interrupted", "paused_limit", "awaiting_execution")
 
 
 def discard(run_id: str, why: str) -> dict:
@@ -273,7 +273,7 @@ def correct(run_id: str, text: str | None = None, *, background: bool = True) ->
     return get(run_id)
 
 
-MAX_FIXES = 2
+MAX_FIXES = 4  # different problems can each need a fix in one task (TSK_0082 used 2 before its third)
 
 
 def ask_to_fix(run_id: str, problems: list[str], *, background: bool = True) -> dict:

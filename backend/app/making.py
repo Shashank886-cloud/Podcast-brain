@@ -22,7 +22,10 @@ def stage(r: dict, seconds: float | None, now: float | None = None) -> dict:
         done = min(1.0, ((now or time.time()) - since) / _expected_seconds(seconds))
         return {"text": "Cutting the video", "percent": int(35 + 55 * done)}
     if s == "awaiting_viewing":
-        return {"text": "Video cut, checking it", "percent": 92}
+        ev = (r.get("production") or {}).get("evidence") or {}
+        return {"text": "Video cut. Watch it and say if it looks right", "percent": 92, "run_id": r.get("run_id"),
+                "watch": [o["file"] for o in ev.get("outputs") or []],
+                "clean": all(str(o.get("decode_check", "")).startswith("clean") for o in ev.get("outputs") or []) and ev.get("exit_code") == 0}
     if s in ("starting", "running") and r.get("evidence_text"):
         return {"text": "Checking the finished video", "percent": 95}
     if s == "awaiting_execution":

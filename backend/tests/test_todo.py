@@ -80,11 +80,13 @@ def test_a_claude_run_shows_as_working_and_a_paused_one_asks_for_resume(client, 
     assert "run-r1" not in {j["id"] for j in t["jobs"]}
 
     run.update(status="paused_limit", reset_hint="at 3pm")
+    monkeypatch.setattr(todo.auto, "state", lambda ep: {"on": True})
     t = client.get(f"/api/episodes/{EP}/todo").json()
-    job = {j["id"]: j for j in t["jobs"]}["run-r1"]
-    assert job["title"] == "Resume Claude after your plan's limit resets"
-    assert "at 3pm" in job["why"] and job["action"]["to"] == "run"
-    assert not any(w["id"] == "run-r1" for w in t["working"])
+    assert "run-r1" not in {j["id"] for j in t["jobs"]}  # auto-run resumes it after the reset
+    assert any("once your plan's limit resets" in w["text"] for w in t["working"])
+    monkeypatch.setattr(todo.auto, "state", lambda ep: {"on": False})
+    job = {j["id"]: j for j in client.get(f"/api/episodes/{EP}/todo").json()["jobs"]}["run-r1"]
+    assert job["title"] == "Auto-run is paused" and job["action"]["type"] == "auto_start"
 
 
 def test_a_picked_quote_leaves_the_todo_until_it_passes_qc(monkeypatch):

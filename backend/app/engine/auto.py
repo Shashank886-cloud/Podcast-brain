@@ -197,6 +197,15 @@ def _fix(ep: str, r: dict, probs: list[str], what: str) -> bool:
 RESTARTS = 1  # a task whose work can't go in after Claude's fixes is set aside and done again this many times
 
 
+def _cut_left_unfinished(r: dict) -> bool:
+    """A cut the editor approved whose replies never mark the task COMPLETED."""
+    if r.get("component") != "Production Engine" or "confirmed it looks right" not in (r.get("evidence_text") or ""):
+        return False
+    d = runner.runs_dir() / r["run_id"]
+    replies = " ".join(p.read_text(encoding="utf-8", errors="replace") for p in sorted(d.glob("reply_*.md")))
+    return not re.search(r'"production_status"\s*:\s*"COMPLETED"', replies)
+
+
 def _cut_failed(r: dict) -> bool:
     ev = (r.get("production") or {}).get("evidence") or {}
     return bool(ev) and (not ev.get("outputs") or ev.get("exit_code") not in (0, None))
@@ -232,6 +241,15 @@ def _auto_merge(ep: str, r: dict) -> bool:
     if gaps:
         _log(ep, "Score disagreement of 20 points or more: " + "; ".join(gaps), waiting=f"Review {r['task_id']}: the scores disagree.")
         return False
+    if _cut_left_unfinished(r):
+        # The editor said the video looks right, but Claude left the cut IN_PROGRESS (Dean reel 1, TSK_0108). Merging that
+        # makes the plan cut the reel all over again. Ask Claude to finish it with the frames in front of it instead.
+        from . import production
+        frames = production.share_frames(r["run_id"])
+        if _fix(ep, r, ["The editor watched the whole video and said it looks right, and the automatic checks are clean, "
+                        "but the production task is still not COMPLETED and the output isn't registered."
+                        + production.frames_note(frames)], "the video is made but its records weren't finished"):
+            return False
     info = merge.info(ep, r["run_id"])
     if info["conflicts"] or info["unknown"]:
         # Anything the console can't place goes back to Claude to restate, like any other failed check

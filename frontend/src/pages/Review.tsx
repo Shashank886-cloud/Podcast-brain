@@ -54,6 +54,7 @@ function Watch({ ep, m }: { ep: string; m: R }) {
   return (
     <div className="mt-3 space-y-3">
       {(m.watch as string[]).map((f) => <video key={f} src={mediaUrl(ep, { path: f })} controls preload="metadata" className="w-full max-w-[360px] rounded-xl bg-black" />)}
+      {m.finished ? <p className="text-[13.5px]">{m.percent === 100 ? 'This is the finished video.' : 'You said it looks right. Claude is finishing the paperwork; you don\'t need to do anything.'}</p> : <>
       {m.watch.length === 0 && <p className="text-[14px]">No video file came out of the cut. Say so below and Claude will look at it.</p>}
       {!m.clean && m.watch.length > 0 && <p className="text-[13.5px]">The automatic check flagged something in the file, so watch it closely.</p>}
       <div className="flex flex-wrap gap-2">
@@ -65,6 +66,7 @@ function Watch({ ep, m }: { ep: string; m: R }) {
         <button disabled={busy || note.trim().length < 5} onClick={() => send(false)} className="rounded-full bg-accent-strong px-4 py-2 text-[14px] font-semibold text-on-accent disabled:opacity-60">Send to Claude</button>
       </div>}
       {err && <p role="alert" className="text-[14px]">{err}</p>}
+      </>}
     </div>
   )
 }

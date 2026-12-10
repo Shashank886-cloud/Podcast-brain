@@ -151,3 +151,31 @@ def test_a_cut_that_made_no_video_is_done_again_not_handed_to_the_editor(tmp_pat
 def test_a_failed_cut_can_be_set_aside():
     from app.engine import runner
     assert "awaiting_viewing" in runner.DISCARDABLE  # else the redo of a failed cut is refused and Dean sits idle
+
+
+def test_an_approved_cut_is_finished_off_not_cut_again(tmp_path, monkeypatch):
+    # Dean reel 1 (TSK_0108): the editor said it looks right, Claude left the task IN_PROGRESS, and the reel was cut again
+    from app.engine import auto, runner
+    monkeypatch.setattr(runner, "runs_dir", lambda: tmp_path)
+    (tmp_path / "R1").mkdir()
+    (tmp_path / "R1" / "reply_02.md").write_text('{"production_status": "IN_PROGRESS"}')
+    r = {"run_id": "R1", "component": "Production Engine", "evidence_text": "… confirmed it looks right …"}
+    assert auto._cut_left_unfinished(r)
+    (tmp_path / "R1" / "reply_03.md").write_text('{"production_status": "COMPLETED"}')
+    assert not auto._cut_left_unfinished(r)
+    assert not auto._cut_left_unfinished({**r, "evidence_text": "found a problem"})
+
+
+def test_a_finished_video_stays_on_its_card(tmp_path, monkeypatch):
+    from app import making, store
+    monkeypatch.setattr(making.runner, "runs_for", lambda ep: [])
+    monkeypatch.setattr(store, "episode_dir", lambda ep: tmp_path)
+    (tmp_path / "Final Deliverables" / "PRD_1" / "work").mkdir(parents=True)
+    (tmp_path / "Final Deliverables" / "PRD_1" / "reel.mp4").write_bytes(b"x")
+    eid = {"reels": [{"reel_id": "REL_9", "object_version": 2}],
+           "production_tasks": [{"production_task_id": "PRD_1", "target_object_id": "REL_9", "target_object_version": 2,
+                                 "production_status": "IN_PROGRESS"}]}
+    m = making.for_episode("EP_X", eid=eid)["REL_9"]
+    assert m["finished"] and m["watch"] == ["Final Deliverables/PRD_1/reel.mp4"] and m["percent"] == 96
+    eid["production_tasks"][0]["production_status"] = "COMPLETED"
+    assert making.for_episode("EP_X", eid=eid)["REL_9"]["text"] == "Video ready"

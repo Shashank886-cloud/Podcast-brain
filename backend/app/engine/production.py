@@ -204,13 +204,45 @@ def verdict_text(r: dict, looks_right: bool, note: str = "") -> str:
     return f"{head} Automatic checks: execution exit code {ev.get('exit_code')}; {auto}."
 
 
+FRAMES_MAX = 60
+
+
+def share_frames(run_id: str) -> list[str]:
+    """Copy the frame grabs and contact sheets into the agent's folder, so Claude can open them itself. Claude's
+    session reads only its own folder; without this it asks the editor to describe every frame (Dean reel 1, TSK_0108)."""
+    import shutil
+    r = runner.get(run_id)
+    work = Path((r.get("production") or {}).get("work") or "")
+    if not work.is_dir():
+        return []
+    dest = runner.runs_dir() / run_id / "agent" / "frames"
+    dest.mkdir(parents=True, exist_ok=True)
+    pics = sorted((p for p in work.rglob("*") if p.suffix.lower() in IMAGE_EXT), key=lambda p: p.stat().st_mtime, reverse=True)
+    out = []
+    for p in pics[:FRAMES_MAX]:
+        name = "_".join(p.relative_to(work).parts)
+        shutil.copy2(p, dest / name)
+        out.append(f"frames/{name}")
+    return sorted(out)
+
+
+def frames_note(frames: list[str]) -> str:
+    if not frames:
+        return ""
+    return ("\n\nFRAME GRABS AND CONTACT SHEETS: these are in your folder; open them with Read and check the on-screen text, "
+            "framing, chapter cards and anything else you need to see yourself, instead of asking the editor: "
+            + ", ".join(frames) + ". The editor watched the whole video. If the frames and the evidence show it is right, "
+            "mark the task COMPLETED and register the output. Say FAILED only for a problem you can see.")
+
+
 def send_evidence(run_id: str, viewing: str, *, background: bool = True) -> dict:
     r = runner.get(run_id)
     if r["status"] != "awaiting_viewing":
         raise runner.RunProblem("The evidence is not ready to send.")
     if len((viewing or "").strip()) < 10:
         raise runner.RunProblem("Write the viewing checklist: what you watched and what you saw at each cut boundary.")
-    runner._update(run_id, evidence_text=evidence_text(r, viewing), status="running", message="Sending the evidence for pass 2…")
+    text = evidence_text(r, viewing) + frames_note(share_frames(run_id))
+    runner._update(run_id, evidence_text=text, status="running", message="Sending the evidence for pass 2…")
     if background:
         threading.Thread(target=runner._safe, args=(runner._talk, run_id), daemon=True).start()
     else:

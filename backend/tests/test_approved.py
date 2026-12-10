@@ -84,3 +84,27 @@ def test_a_video_being_cut_shows_on_its_piece_with_a_bar(monkeypatch):
     assert making.stage(run, 60, now=9999.0)["percent"] == 90  # never says done before it is
     monkeypatch.setattr(runner, "runs_for", lambda ep: [run, {**run, "status": "merged", "step": {"targets": {"object_id": "REL_8"}}}])
     assert set(making.for_episode(EP)) == {"REL_9"}
+
+
+def test_a_revised_piece_gets_a_video_task_for_its_new_version():
+    from app import production_replace
+    eid = {"reels": [{"reel_id": "REL_1", "object_version": 2}],
+           "production_tasks": [{"production_task_id": "PRD_1", "target_object_id": "REL_1", "target_object_type": "REEL",
+                                 "target_object_version": 1, "production_status": None}]}
+    assert [t["production_task_id"] for t in production_replace.stale(eid)] == ["PRD_1"]
+    eid["production_tasks"].append({"production_task_id": "PRD_2", "target_object_id": "REL_1", "target_object_type": "REEL",
+                                    "target_object_version": 2, "production_status": "NOT_READY"})
+    assert production_replace.stale(eid) == []
+
+
+def test_a_cut_video_waits_on_its_piece_page_with_looks_right(client, monkeypatch):
+    from app import making
+    from app.engine import production
+    run = {"run_id": "R7", "component": "Production Engine", "status": "awaiting_viewing", "task_id": "TSK_7",
+           "step": {"kind": "PRODUCTION", "targets": {"object_id": "REL_9"}},
+           "production": {"evidence": {"exit_code": 0, "outputs": [{"file": "Final Deliverables/PRD_1/reel.mp4", "decode_check": "clean (no decode errors)"}]}}}
+    m = making.stage(run, 60)
+    assert m["watch"] == ["Final Deliverables/PRD_1/reel.mp4"] and m["clean"] and m["run_id"] == "R7"
+    ok = production.verdict_text(run, True)
+    assert "looks right" in ok and "decode check clean" in ok
+    assert "cuts off the last word" in production.verdict_text(run, False, "it cuts off the last word")

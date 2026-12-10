@@ -159,13 +159,14 @@ def test_claude_is_asked_once_to_fix_records_that_fail_the_checks(monkeypatch):
     monkeypatch.setattr(runner, "_save", lambda r: None)
     monkeypatch.setattr(runner, "_log", lambda *a: None)
     monkeypatch.setattr(runner, "_active", lambda: None)
-    monkeypatch.setitem(runner._runs, "fx1", {"run_id": "fx1", "status": "replied", "log": []})
+    monkeypatch.setitem(runner._runs, "fx1", {"run_id": "fx1", "status": "replied", "log": [], "out_dir": "/nonexistent/TSK_1/OUT"})
     sent = []
     monkeypatch.setattr(runner, "_safe", lambda fn, rid: sent.append(rid))
     out = runner.ask_to_fix("fx1", ["stories/0/narrative_elements: characters is a list"], background=False)
     assert sent == ["fx1"] and out["status"] == "running" and out["fixes"] == 1
     assert "stories/0/narrative_elements" in out["extra_turns"][-1] and "object_version raised by 1" in out["extra_turns"][-1]
     out["status"] = "replied"
+    runner._runs["fx1"].update(status="replied", fixes=runner.MAX_FIXES)
     import pytest
     with pytest.raises(runner.RunProblem):
         runner.ask_to_fix("fx1", ["again"], background=False)

@@ -396,7 +396,8 @@ def _production(eid, steps, gates):
             newer = [x for x in prds if x.get("target_object_id") == tid and x.get("target_object_version") == cur_v]
             if not newer and st != "BLOCKED":
                 gates.append(Gate("PRODUCTION", f"{pid} targets {tid} v{t.get('target_object_version')}, but {tid} is now v{cur_v}",
-                                  "Doc 02 §28.4: the old task is blocked and a replacement task is needed", blocks=pid))
+                                  "Doc 02 §28.4: the old task is blocked and a replacement task is needed. Auto-run makes it by itself",
+                                  blocks=pid, targets={"production_task_id": pid, "auto": True}))
             continue
         ed_sum, _ = _latest_qc(eid, tid, cur_v)
         if not (ed_sum and ed_sum.get("qc_outcome") in ("PASS", "PASS_WITH_NOTES")) or not approved(tid, cur_v, "EDITORIAL"):

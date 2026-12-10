@@ -50,6 +50,7 @@ function Action({ ep, job, eid }: { ep: string; job: R; eid?: R }) {
     const flag = (eid?.sensitivity_flags as R[] | undefined)?.find((f) => f.flag_id === a.flag_id)
     return flag ? <FlagReviewAction ep={ep} flag={flag} label="Review it" /> : null
   }
+  if (a.type === 'watch') return <Link to={`/ep/${ep}/review/${a.review_id}`} className={primary}>{a.label}<ArrowRight size={16} aria-hidden /></Link>
   if (a.type === 'quote_pick') return <Link to={`/ep/${ep}/review/${a.review_id}`} className={primary}>See the versions<ArrowRight size={16} aria-hidden /></Link>
   return null
 }

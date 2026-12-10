@@ -194,6 +194,25 @@ def _fix(ep: str, r: dict, probs: list[str], what: str) -> bool:
     return True
 
 
+RESTARTS = 1  # a task whose work can't go in after Claude's fixes is set aside and done again this many times
+
+
+def _give_up(ep: str, r: dict, why: str, waiting: str):
+    """Claude's fixes didn't get the work in. Set the task aside and do the step again from the start, so the editor
+    isn't handed a task to sort out; only if that already happened for this step does it go to the to-do."""
+    step = r.get("step") or {}
+    again = [x for x in runner.runs_for(ep) if x.get("status") == "discarded" and runner._same_step(x.get("step") or {}, step)
+             and "Auto-run:" in (x.get("message") or "")]
+    if len(again) < RESTARTS:
+        try:
+            runner.discard(r["run_id"], f"Auto-run: {why} Set aside to do the step again.")
+            _log(ep, f"{r['task_id']}: {why} Setting it aside and doing the step again from the start.")
+            return
+        except runner.RunProblem:
+            pass
+    _log(ep, f"{r['task_id']}: {why}", waiting=waiting)
+
+
 def _auto_merge(ep: str, r: dict) -> bool:
     from . import merge
     st = cfg.load()
@@ -216,7 +235,7 @@ def _auto_merge(ep: str, r: dict) -> bool:
                  f"records the task's output format allows, or leave it out." for k, n in info["unknown"].items()]
         if _fix(ep, r, probs, "Claude's reply didn't match the expected format"):
             return False
-        _log(ep, f"{r['task_id']}: the replies disagree or hold parts the console can't merge.", waiting=f"Review {r['task_id']}.")
+        _give_up(ep, r, "the replies disagree or hold parts the console can't merge.", f"Review {r['task_id']}.")
         return False
     params = {"run_id": r["run_id"], "reject": {}, "apply_requests": [q["key"] for q in info["requests"] if q["can_apply"]],
               "reason": "Auto-merge: proposal check rules 22/28/44 PASS and validation clean (auto-run switched on by the editor)"}
@@ -227,7 +246,7 @@ def _auto_merge(ep: str, r: dict) -> bool:
         probs = [ln.lstrip("- ").strip() for ln in str(e).splitlines()[1:] if ln.strip() and "PASS" not in ln.split(";")[0]]
         if probs and _fix(ep, r, [str(e).splitlines()[0]] + probs, "Claude's work didn't pass a check"):
             return False
-        _log(ep, f"{r['task_id']} can't be merged automatically: {str(e)[:400]}", waiting=f"Review {r['task_id']}.")
+        _give_up(ep, r, f"it can't be merged automatically: {str(e)[:400]}", f"Review {r['task_id']}.")
         return False
     if not pv["can_confirm"]:
         probs = [f"{p_.get('path') or p_.get('object') or ''}"
@@ -236,7 +255,7 @@ def _auto_merge(ep: str, r: dict) -> bool:
                  for p_ in (pv.get("validation") or {}).get("new_problems") or []]
         if probs and _fix(ep, r, probs, f"{len(probs)} of Claude's records didn't pass the checks"):
             return False
-        _log(ep, f"{r['task_id']}: the merge would add validator errors, so it stopped.", waiting=f"Review {r['task_id']}: validator errors.")
+        _give_up(ep, r, "the merge would add validator errors.", f"Review {r['task_id']}: validator errors.")
         return False
     out = actions.confirm(ep, pv["preview_id"])
     if not out.get("ok"):
@@ -268,6 +287,33 @@ def tick(ep: str):
             _log(ep, f"{r['task_id']}: the reply had no JSON block, so the correction message was sent (DEF-003).")
             runner.correct(r["run_id"])
             return
+        if s == "interrupted":
+            # the console was closed while Claude worked: nothing is lost, carry on from its last answer
+            try:
+                runner.resume(r["run_id"])
+                _log(ep, f"{r['task_id']}: carrying on where Claude stopped when the console closed.")
+                return
+            except runner.RunProblem:
+                pass
+        if s in ("interrupted", "failed_turn", "needs_you", "no_json"):
+            _give_up(ep, r, f"Claude's task stopped ({(r.get('message') or s)[:200]}).", f"{r.get('task_id')}: look at the last reply.")
+            return
+        if s == "awaiting_execution":
+            from . import production
+            probs = (r.get("production") or {}).get("problems") or []
+            if probs:
+                _give_up(ep, r, "its video script has commands the console won't run (" + "; ".join(probs)[:300] + ").",
+                         f"{r['task_id']}: the video script needs a look.")
+                return
+            else:
+                # The console has checked every command in the script: it only cuts and checks the episode's own video.
+                production.execute(r["run_id"])
+                _log(ep, f"{r['task_id']}: cutting the video.")
+                return
+        if s == "awaiting_viewing":
+            _log(ep, f"{r['task_id']}: the video is cut. Watch it on its piece in Pieces and say if it looks right.",
+                 waiting="Watch the new video and say if it looks right.")
+            return
         words = {"awaiting_execution": "read and run the production script", "awaiting_viewing": "watch the output and send the evidence",
                  "needs_you": "look at the last reply", "failed_turn": "look at Claude's problem", "interrupted": "resume the task",
                  "no_json": "decide about the reply with no JSON"}
@@ -289,6 +335,23 @@ def tick(ep: str):
                     return
             except actions.ActionError as e:
                 _log(ep, f"Couldn't sign off the guest's words on {oid}: {str(e)[:300]}")
+    from .. import production_replace
+    try:
+        stale = production_replace.stale(store.load_eid(ep))
+    except (KeyError, FileNotFoundError):
+        stale = []
+    for t in stale:
+        # a revised piece gets a video task for its new version, by itself
+        try:
+            pv = actions.preview(ep, "replace_production_task", {"production_task_id": t["production_task_id"]})
+            if pv["can_confirm"]:
+                actions.confirm(ep, pv["preview_id"])
+                _log(ep, pv["summary"] + ".")
+                return
+            _log(ep, f"Couldn't make a new video task for {t['target_object_id']}: "
+                     + "; ".join(str(x.get("message"))[:200] for x in pv["validation"]["new_problems"][:3]))
+        except actions.ActionError as e:
+            _log(ep, f"Couldn't make a new video task for {t['target_object_id']}: {str(e)[:300]}")
     step = p["next"]
     if not step:
         gates = [g["title"] for g in p["gates"]]

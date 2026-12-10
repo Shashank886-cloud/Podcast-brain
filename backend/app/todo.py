@@ -193,6 +193,22 @@ def todo(ep: str) -> dict:
                 "Press the button and it tries again, asking Claude to fix whatever is wrong.",
                 {"type": "auto_start", "label": "Try again"},
                 f"{r.get('component')} · {r.get('task_id')} · {r.get('message') or ''}", [])
+        elif r.get("status") == "awaiting_viewing":
+            oid = (step.get("targets") or {}).get("object_id")
+            add(f"run-{r['run_id']}", "amber", f"Watch {nm.piece(oid).lower() if oid else 'the'} new video",
+                "Claude has cut it. Watch it on its page and say if it looks right; then it's finished.",
+                {"type": "watch", "review_id": oid, "label": "Watch it"},
+                f"{r.get('component')} · {r.get('task_id')} · {r.get('message') or ''}", [oid] if oid else [])
+        elif r.get("status") in ("interrupted", "paused_limit", "awaiting_execution") and auto.state(ep).get("on"):
+            working.append({"id": f"run-{r['run_id']}", "name": "Claude",
+                            "text": f"Claude carries on with {what} by itself"
+                                    + (" once your plan's limit resets." if r.get("status") == "paused_limit" else ".")
+                                    + " You don't need to do anything."})
+        elif r.get("status") in ("interrupted", "paused_limit", "awaiting_execution", "failed_turn", "needs_you", "no_json"):
+            add(f"run-{r['run_id']}", "amber", "Auto-run is paused",
+                f"Claude stopped while {what}. It carries on by itself as soon as auto-run is switched back on.",
+                {"type": "auto_start", "label": "Carry on"},
+                f"{r.get('component')} · {r.get('task_id')} · {r.get('message') or ''}", [])
         elif r.get("status") == "interrupted":
             add(f"run-{r['run_id']}", "amber", "Resume Claude where it stopped",
                 f"Claude stopped while {what}, because the console was closed. Nothing is lost: "

@@ -191,6 +191,19 @@ def evidence_text(r: dict, viewing: str) -> str:
             "(production task with its final status, and a source asset record for each rendered output, using the reserved AST IDs).")
 
 
+def verdict_text(r: dict, looks_right: bool, note: str = "") -> str:
+    """The editor watched the cut on its piece's page and pressed Looks right, or said what is wrong."""
+    ev = (r.get("production") or {}).get("evidence") or {}
+    auto = "; ".join(f"{Path(o['file']).name}: decode check {o.get('decode_check')}" for o in ev.get("outputs") or []) or "no output file"
+    if looks_right:
+        head = ("The editor watched the whole output on the piece's page in the Operator Console and confirmed it looks right: "
+                "it starts and ends at the intended words, nothing that should be there is cut off, picture and sound are in "
+                "sync, and any subtitles match the speech.")
+    else:
+        head = f"The editor watched the whole output and found a problem: {note.strip()}"
+    return f"{head} Automatic checks: execution exit code {ev.get('exit_code')}; {auto}."
+
+
 def send_evidence(run_id: str, viewing: str, *, background: bool = True) -> dict:
     r = runner.get(run_id)
     if r["status"] != "awaiting_viewing":

@@ -78,6 +78,33 @@ def reply_outputs(r: dict) -> list[Path]:
 LATER_WINS = {"production_tasks"}
 
 
+def _derived_fields() -> dict[str, set[str]]:
+    """Collection key -> fields the console computes itself (the toolkit's spec; read-only import)."""
+    tk = _toolkit()
+    import spec as tk_spec  # the toolkit folder is on sys.path after _toolkit()
+    coll_rec = {key: rec for key, kind, rec in tk_spec.ROOT}
+    return {k: {f.name for f in tk_spec.RECORDS[coll_rec[c]][3] if f.derived}
+            for k, c in tk.PROPOSAL_KEYS.items() if c in coll_rec and coll_rec[c] in tk_spec.RECORDS}
+
+
+def _clear_derived(out: dict) -> list[str]:
+    """A proposal may not set fields the console derives (rule 22). Agents restating a whole record copy them over
+    (Dean reel 1, TSK_0109: four fix rounds on timestamp_status and sensitivity_flag_ids). They carry no content of the
+    agent's, so the console blanks them, as the rule asks, instead of sending the work back. Listed for the editor."""
+    try:
+        derived = _derived_fields()
+    except Exception:  # noqa: BLE001 - without the spec, leave it to the proposal check as before
+        return []
+    done = []
+    for k, v in out.items():
+        for x in (v if isinstance(v, list) else [v] if isinstance(v, dict) else []):
+            for f in derived.get(k) or ():
+                if isinstance(x, dict) and x.get(f) not in (None, []):
+                    x[f] = [] if isinstance(x[f], list) else None
+                    done.append(f"{next((x[i] for i in x if i.endswith('_id')), '?')}.{f}")
+    return done
+
+
 def combine(r: dict) -> dict:
     """One proposal from every reply of the task, in reply order. Nothing is edited: records are copied as returned."""
     keys = set(_toolkit().PROPOSAL_KEYS)
@@ -160,7 +187,8 @@ def combine(r: dict) -> dict:
                         out[k] = rec
     if actions_:
         out["record_actions"] = list(actions_.values())
-    return {"proposal": out, "conflicts": conflicts, "unknown": unknown, "files": [f.name for f in files], "gate_results": gates,
+    cleared = _clear_derived(out)
+    return {"proposal": out, "derived_cleared": cleared, "conflicts": conflicts, "unknown": unknown, "files": [f.name for f in files], "gate_results": gates,
             "records": [{"object_id": oid, "object_type": PREFIX_TYPE.get(oid.split("_")[0], oid.split("_")[0]), "from": src,
                          "action": (actions_.get(oid) or {}).get("action"),
                          **({"revised_from": revised[oid][0]} if oid in revised else {})} for oid, (src, _) in seen.items()]}

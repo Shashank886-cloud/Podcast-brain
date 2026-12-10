@@ -491,6 +491,15 @@ def run_production_verdict(run_id: str, body: dict = Body(...)):
         raise HTTPException(409, str(e))
 
 
+@app.post("/api/runs/{run_id}/production/keep")
+def run_production_keep(run_id: str, body: dict = Body(default={})):
+    """Simple mode: Claude wouldn't finish a cut you approved; you decide to keep it as it is."""
+    try:
+        return engine_prod.keep_as_is(run_id, body.get("note") or "")
+    except engine_runner.RunProblem as e:
+        raise HTTPException(409, str(e))
+
+
 @app.post("/api/runs/{run_id}/production/evidence")
 def run_production_evidence(run_id: str, body: dict = Body(...)):
     try:

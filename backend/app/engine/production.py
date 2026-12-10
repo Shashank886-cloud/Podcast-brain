@@ -235,6 +235,34 @@ def frames_note(frames: list[str]) -> str:
             "mark the task COMPLETED and register the output. Say FAILED only for a problem you can see.")
 
 
+def refused(r: dict) -> str | None:
+    """Claude won't finish a cut the editor approved, for a problem it sees in the frames: its reason, in its words."""
+    if r.get("component") != "Production Engine" or r.get("status") != "replied" or r.get("editor_decided") \
+            or "confirmed it looks right" not in (r.get("evidence_text") or ""):
+        return None
+    from . import merge
+    try:
+        c = merge.combine(r)
+    except Exception:  # noqa: BLE001
+        return None
+    if not any(p.get("production_status") == "FAILED" for p in c["proposal"].get("production_tasks") or []):
+        return None
+    last = sorted((runner.runs_dir() / r["run_id"]).glob("reply_*.md"))
+    text = last[-1].read_text(encoding="utf-8", errors="replace") if last else ""
+    return text.split("```")[0].strip()[:1500] or "Claude found something in the video that doesn't match the reel's instructions."
+
+
+def keep_as_is(run_id: str, note: str = "") -> dict:
+    """The editor's decision: keep the video exactly as it is (Shashank, 2026-12-10, reel 1: "keep it as it is")."""
+    text = ("THE EDITOR'S DECISION: the editor has read what you found, watched the whole video again, and decided to keep it "
+            "exactly as it is. What you flagged stays in the reel (for example the episode's own illustrations, photos and "
+            "cards). " + (f"The editor's words: {note.strip()} " if note.strip() else "") +
+            "This decision overrides the editing notes for this render: record it in the execution log under deviations as "
+            "approved by the editor, mark the production task COMPLETED, and register the output with the reserved AST IDs. "
+            "Reply with one JSON block restating the production task and the new source asset record.")
+    return runner.tell(run_id, text)
+
+
 def send_evidence(run_id: str, viewing: str, *, background: bool = True) -> dict:
     r = runner.get(run_id)
     if r["status"] != "awaiting_viewing":

@@ -314,6 +314,33 @@ def ask_to_fix(run_id: str, problems: list[str], *, background: bool = True) -> 
     return get(run_id)
 
 
+def tell(run_id: str, text: str, *, background: bool = True) -> dict:
+    """Pass the editor's decision to Claude in the same conversation (not a fix round: no limit applies)."""
+    with _lock:
+        _load_all()
+        r = _runs.get(run_id)
+        if not r:
+            raise RunProblem("There is no such run.")
+        if r["status"] != "replied":
+            raise RunProblem("Claude is still working on this. Try again in a minute.")
+        if _active():
+            raise RunProblem("Another task is running. Try again in a minute.")
+        if not r.get("fix_from_reply"):
+            from . import merge
+            r["fix_from_reply"] = len(merge.reply_outputs(r)) + 1
+        r["status"] = "running"
+        r["message"] = "Passing your decision to Claude…"
+        r["extra_turns"] = (r.get("extra_turns") or []) + [text]
+        r["editor_decided"] = True
+        _save(r)
+    _log(run_id, "Passed the editor's decision to Claude.")
+    if background:
+        threading.Thread(target=_safe, args=(_talk, run_id), daemon=True).start()
+    else:
+        _safe(_talk, run_id)
+    return get(run_id)
+
+
 def log_defect(run_id: str, summary: str):
     """Write one row to the episode's defect log (Test Log/defect_log.csv), as EP_0001 did."""
     import csv

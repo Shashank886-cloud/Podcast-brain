@@ -36,6 +36,7 @@ function Action({ ep, job, eid }: { ep: string; job: R; eid?: R }) {
   const a = job.action
   if (a.type === 'auto_start') return <TryAgain ep={ep} label={a.label} />
   if (a.type === 'music_upload') return <AddMusic label={a.label} />
+  if (a.type === 'keep_cut') return <KeepCut ep={ep} runId={a.run_id} reviewId={a.review_id} label={a.label} />
   if (a.type === 'expert_link') return expert ? <Link to={`/ep/${ep}/${a.to}`} className={primary}>{a.label}<ArrowRight size={16} aria-hidden /></Link> : null
   if (a.type === 'link') return <Link to={`/ep/${ep}/${a.to}`} className={primary}>{a.label}<ArrowRight size={16} aria-hidden /></Link>
   if (a.type === 'approve') return (
@@ -189,6 +190,26 @@ function AddMusic({ label }: { label: string }) {
         {busy ? <Loader2 size={16} className="animate-spin" aria-hidden /> : null}{busy ? 'Adding…' : label}
         <input type="file" accept="audio/*,.mp3,.wav,.m4a" multiple className="sr-only" disabled={busy} onChange={(e) => go(e.target.files)} />
       </label>
+      {err && <span role="alert" className="text-[13px] text-bad-fg">{err}</span>}
+    </span>
+  )
+}
+
+
+/** Claude wouldn't finish a cut you approved: keep it as it is (Claude records your decision and finishes it). */
+function KeepCut({ ep, runId, reviewId, label }: { ep: string; runId: string; reviewId: string; label: string }) {
+  const qc = useQueryClient()
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const go = async () => {
+    setBusy(true); setErr('')
+    try { await post(`/api/runs/${runId}/production/keep`, {}); await qc.invalidateQueries() }
+    catch (e) { setErr(String((e as Error).message || e)) } finally { setBusy(false) }
+  }
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <button disabled={busy} onClick={go} className="rounded-full bg-go px-4 py-2 text-[14px] font-semibold text-white disabled:opacity-60">{busy ? 'Sending…' : label}</button>
+      <Link to={`/ep/${ep}/review/${reviewId}`} className="rounded-full bg-surface px-4 py-2 text-[14px] font-semibold text-ink ring-1 ring-line">Watch it again</Link>
       {err && <span role="alert" className="text-[13px] text-bad-fg">{err}</span>}
     </span>
   )

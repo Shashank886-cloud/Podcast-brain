@@ -33,6 +33,22 @@ def stage(r: dict, seconds: float | None, now: float | None = None) -> dict:
     return {"text": "Planning the cut", "percent": 12}
 
 
+def _made(ep: str, prds: list[dict]) -> str | None:
+    """The newest video file the console made for these production tasks (relative to the episode folder)."""
+    from . import store
+    from .engine.production import MEDIA_EXT
+    try:
+        base = store.episode_dir(ep)
+    except Exception:  # noqa: BLE001
+        return None
+    files = []
+    for p in prds:
+        d = base / "Final Deliverables" / str(p.get("production_task_id"))
+        if d.is_dir():
+            files += [f for f in d.iterdir() if f.is_file() and f.suffix.lower() in MEDIA_EXT]
+    return str(max(files, key=lambda f: f.stat().st_mtime).relative_to(base)) if files else None
+
+
 DONE_PRD = ("COMPLETE", "COMPLETED", "DELIVERED", "DONE", "RENDERED")
 
 
@@ -57,9 +73,18 @@ def for_episode(ep: str, seconds_of: dict[str, float | None] | None = None, eid:
         return out
     for r in eid.get("reels") or []:
         oid, v = r.get("reel_id"), r.get("object_version")
-        if oid in out or approved.missing(eid, oid):
+        if oid in out:
             continue
         prds = [p for p in eid.get("production_tasks") or [] if p.get("target_object_id") == oid]
+        made = _made(ep, [p for p in prds if p.get("target_object_version") in (None, v)])
+        if made:
+            # A finished video stays playable on its card, also while it is finished off or cut again (Shashank, 2026-12-10)
+            done = any(p.get("production_status") in DONE_PRD and p.get("target_object_version") in (None, v) for p in prds)
+            out[oid] = {"text": "Video ready" if done else "Video made. Claude is finishing it off", "percent": 100 if done else 96,
+                        "watch": [made], "clean": True, "finished": True}
+            continue
+        if approved.missing(eid, oid):
+            continue
         if any(p.get("production_status") in DONE_PRD and p.get("target_object_version") in (None, v) for p in prds):
             continue
         out[oid] = {"text": "Approved. In line to be cut", "percent": 3}

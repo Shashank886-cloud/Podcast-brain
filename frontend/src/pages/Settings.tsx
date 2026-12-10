@@ -49,9 +49,13 @@ export default function Settings() {
                 <input type="checkbox" role="switch" aria-label="Resume after the plan limit resets" checked={!!s.auto_resume_after_limit} onChange={() => { const next = { ...s, auto_resume_after_limit: !s.auto_resume_after_limit }; setS(next); save(next) }} className="h-4 w-4" />
               </label>
               <label className="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3 text-[13.5px]">
-                <span>Fact-check what the guest says<span className="block text-[12.5px] text-muted">Off: the guest's words are their own view and are used as they are. Pieces credit them to the guest. What the host says is still checked.</span></span>
-                <input type="checkbox" role="switch" aria-label="Fact-check what the guest says" checked={s.fact_check !== 'not_guest'}
-                  onChange={() => { const next = { ...s, fact_check: s.fact_check === 'not_guest' ? 'all' : 'not_guest' }; setS(next); save(next) }} className="h-4 w-4" />
+                <span>Fact-checking<span className="block text-[12.5px] text-muted">Off: nothing is fact-checked. Claims are used as said in the episode, and the quality check still makes sure captions and on-screen text match what was said.</span></span>
+                <select aria-label="Fact-checking" value={s.fact_check || 'all'} className="rounded-lg border border-line bg-surface px-2 py-1"
+                  onChange={(e) => { const next = { ...s, fact_check: e.target.value }; setS(next); save(next) }}>
+                  <option value="off">Off</option>
+                  <option value="not_guest">Only what the host says</option>
+                  <option value="all">Everything</option>
+                </select>
               </label>
             </Card>
           </section>

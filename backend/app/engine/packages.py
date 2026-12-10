@@ -394,6 +394,13 @@ def _discovery(ep, step, eid):
 def _guest_claims(ep, eid) -> str:
     """The editor's rule (Settings → Fact-checking): the guest's words are the guest's own view, not fact-checked."""
     from . import settings as cfg
+    if cfg.load().get("fact_check") == "off":
+        return ("Editor's instruction (set in the Operator Console): fact-checking is switched off for this show. Claims are not "
+                "fact-checked and stay NOT_CHECKED by the editor's decision; where the editor has signed one off with a "
+                "FACTUAL_VERIFICATION approval saying it is used as said in the episode, that is the person's decision Doc 05 §5A.2 "
+                "asks for, so treat it as resolved. Still check that everything the show writes itself (captions, on-screen text, "
+                "titles, slide lines) matches what was actually said in the episode: names, numbers and quotes exactly as spoken. "
+                "Present a speaker's claims as their words, not as facts in the show's voice. ")
     if cfg.load().get("fact_check") != "not_guest":
         return ""
     host = cfg.people_for(ep)["host"]

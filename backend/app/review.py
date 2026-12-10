@@ -13,7 +13,7 @@ from .todo import Namer, _first_sentence
 OUTCOME = {"PASS": "It passed its quality check.", "PASS_WITH_NOTES": "It passed its quality check, with small notes.",
            "REVISION_REQUIRED": "Its quality check asked for changes.", "FAIL": "It failed its quality check.",
            "HUMAN_REVIEW_REQUIRED": "Its quality check found nothing to fix, but it needs a decision from you first.",
-           "BLOCKED": "Its quality check is waiting for a fact-check to finish."}
+           "BLOCKED": "Its quality check is held up. Podcast Brain sorts this out by itself."}
 APPROVAL_LABEL = {"EDITORIAL": "Approve", "PRODUCTION": "OK to make", "PUBLICATION": "OK to post"}
 NEEDS = {"REEL": ["EDITORIAL", "PRODUCTION", "PUBLICATION"], "COMPILATION": ["EDITORIAL", "PRODUCTION", "PUBLICATION"],
          "CAROUSEL": ["EDITORIAL", "PUBLICATION"], "QUOTE_VERSION": ["EDITORIAL", "PUBLICATION"]}
@@ -28,7 +28,11 @@ def _claim_row(c: dict, pres: dict | None, nm: Namer, signed: bool, guest: bool 
     if guest and st not in ("VERIFIED", "PARTIALLY_VERIFIED", "CONTRADICTED", "UNVERIFIED", "FALSE"):
         # Shashank's rule: the guest's words are the guest's own story, used as said and not fact-checked
         kind = "guest"
-        if signed:
+        from .engine import settings as cfg
+        if cfg.load().get("fact_check") == "off":
+            tone, verdict = "green", (f"{who}'s words, used as said in the episode." if c.get("speaker_id") in nm.people
+                                      else "Used as said in the episode.") + " Fact-checking is off."
+        elif signed:
             tone, verdict = "green", f"{who}'s own story, signed off. Shown as the guest's words, not checked."
         elif c.get("is_high_impact"):
             tone, verdict = "green", f"{who}'s own story. Podcast Brain signs it off for you when the reel is checked."
@@ -127,7 +131,11 @@ def view(ep: str, oid: str) -> dict:
         checks.append({"text": f"{n_checked} fact{'s' if n_checked != 1 else ''} in it checked.", "ok": True})
     if n_guest:
         g = next(x["who"] for x in rows if x["kind"] == "guest")
-        checks.append({"text": f"{n_guest} thing{'s' if n_guest != 1 else ''} {g} says, used as the guest's own words (your rule for guests).", "ok": True})
+        from .engine import settings as cfg
+        checks.append({"text": (f"{n_guest} claim{'s' if n_guest != 1 else ''} used as said in the episode (fact-checking is off)."
+                                if cfg.load().get("fact_check") == "off" else
+                                f"{n_guest} thing{'s' if n_guest != 1 else ''} {g} says, used as the guest's own words (your rule for guests)."),
+                       "ok": True})
     if n_open:
         checks.append({"text": f"{n_open} fact{'s' if n_open != 1 else ''} still to be checked.", "ok": False})
     if r.get("timestamp_status") == "PROVISIONAL":

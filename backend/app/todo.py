@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 
 from . import change_request, derive, media, store, timing
-from .engine import plan, runner
+from .engine import auto, plan, runner
 
 PIECE = {"REL": "Reel", "CAR": "Carousel", "CMP": "Compilation", "QTV": "Quote card"}
 FLAG_TEXT = {
@@ -181,6 +181,11 @@ def todo(ep: str) -> dict:
             working.append({"id": f"run-{r['run_id']}", "name": "Claude",
                             "text": f"Claude has finished {what} and is checking its work and adding it to the episode. "
                                     "You don't need to do anything."})
+        elif r.get("status") == "replied" and not auto.state(ep).get("on"):
+            add(f"run-{r['run_id']}", "amber", "Auto-run is paused",
+                f"Claude has finished {what}. It goes into the episode by itself as soon as auto-run carries on.",
+                {"type": "auto_start", "label": "Carry on"},
+                f"{r.get('component')} · {r.get('task_id')} · {r.get('message') or ''}", [])
         elif r.get("status") == "replied":
             add(f"run-{r['run_id']}", "amber", "Claude's work couldn't go in by itself",
                 f"Claude has finished {what}, but Podcast Brain couldn't add it to the episode by itself"

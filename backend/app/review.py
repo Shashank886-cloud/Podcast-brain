@@ -11,7 +11,8 @@ from . import actions, change_request, derive, store
 from .todo import Namer, _first_sentence
 
 OUTCOME = {"PASS": "It passed its quality check.", "PASS_WITH_NOTES": "It passed its quality check, with small notes.",
-           "REVISION_REQUIRED": "Its quality check asked for changes.", "FAIL": "It failed its quality check."}
+           "REVISION_REQUIRED": "Its quality check asked for changes.", "FAIL": "It failed its quality check.",
+           "HUMAN_REVIEW_REQUIRED": "Its quality check found nothing to fix, but it needs a decision from you first."}
 APPROVAL_LABEL = {"EDITORIAL": "Approve", "PRODUCTION": "OK to make", "PUBLICATION": "OK to post"}
 NEEDS = {"REEL": ["EDITORIAL", "PRODUCTION", "PUBLICATION"], "COMPILATION": ["EDITORIAL", "PRODUCTION", "PUBLICATION"],
          "CAROUSEL": ["EDITORIAL", "PUBLICATION"], "QUOTE_VERSION": ["EDITORIAL", "PUBLICATION"]}

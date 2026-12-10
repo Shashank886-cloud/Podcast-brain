@@ -169,3 +169,19 @@ def test_an_approved_reel_shows_on_its_card_until_its_video_is_made(monkeypatch)
     assert making.for_episode("EP_X", eid=eid)["REL_9"]["text"].startswith("Approved")
     eid["production_tasks"][0]["production_status"] = "COMPLETED"
     assert "REL_9" not in making.for_episode("EP_X", eid=eid)
+
+
+def test_quote_cards_skip_the_quality_check():
+    # Shashank, 2026-12-10: "skip quality checks for the quote cards, we don't need it for those, make it a permanent fix"
+    eid = {"quote_versions": [{"quote_version_id": "QTV_9", "object_version": 2}], "qc_records": [
+        {"object_id": "QTV_9", "qc_type": "EVALUATION_SUMMARY", "evaluation_stage": "INITIAL", "object_version": 2,
+         "qc_outcome": "REVISION_REQUIRED"}]}
+    assert approved.ready_for_editor(None, eid, "QTV_9")
+
+
+def test_a_reel_ready_to_cut_goes_before_other_work():
+    from app.engine import orchestration, plan
+    s = plan.Step("STATUS_WRITE", "Orchestration", "Mark PRD_1 ready for production (status READY)", "",
+                  {"production_task_id": "PRD_1", "format": "REEL"}, needs_agent=False)
+    assert plan._is_reel(s)
+    assert orchestration.params_for({"kind": "STATUS_WRITE", "targets": s.targets})["kind"] == "PRODUCTION_READY"

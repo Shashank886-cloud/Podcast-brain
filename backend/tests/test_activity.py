@@ -99,3 +99,13 @@ def test_steps_say_what_is_being_made():
     assert _what({"kind": "DEVELOP", "title": "x", "targets": {"format": "QUOTE"}}) == "creating a quote card"
     assert _what({"kind": "QC", "title": "Quality check QTV_0011 (initial)"}) == "quality-checking the quote card"
     assert _what({"kind": "PRODUCTION", "title": "Produce REL_0002"}) == "cutting the reel videos"
+
+
+def test_the_headline_names_the_piece_and_its_title(client, monkeypatch):
+    from app import activity
+    monkeypatch.setattr(activity, "_named", lambda step, eid: ("Carousel 1", "Build first. Show later"))
+    _patch(monkeypatch, runs=[_run(step={"kind": "QC", "title": "Quality check CAR_0002 (revision)", "targets": {"object_id": "CAR_0002"}})])
+    assert client.get(f"/api/episodes/{EP}/activity").json()["now"]["title"] == "Claude is quality-checking Carousel 1: “Build first. Show later”"
+    _patch(monkeypatch, runs=[_run(step={"kind": "PRODUCTION", "title": "Render REL_0003 v1", "targets": {"object_id": "REL_0003"}})])
+    monkeypatch.setattr(activity, "_named", lambda step, eid: ("Reel 2", "The video of who you could have been"))
+    assert client.get(f"/api/episodes/{EP}/activity").json()["now"]["title"].startswith("Claude is cutting Reel 2's video: ")

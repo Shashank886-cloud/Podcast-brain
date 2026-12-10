@@ -31,12 +31,17 @@ def pending(ep: str, eid: dict, oid: str) -> list[dict]:
             for p in sl.get("claim_presentations") or []:
                 pres.setdefault(p["claim_id"], p)
     claims = {c["claim_id"]: c for c in eid.get("factual_claims") or []}
+    off = cfg.load().get("fact_check") == "off"
     out = []
     for cid in dict.fromkeys((rec.get("claim_ids") or []) + list(pres)):
         c = claims.get(cid)
-        if not c or not c.get("is_high_impact") or c.get("verification_status") in DONE:
-            continue
-        if (pres.get(cid) or {}).get("presentation_mode") not in (None, "ATTRIBUTED"):
+        if not c or (c.get("verification_status") in DONE
+                     and c.get("verified_claim_version") in (None, c.get("object_version"))):
+            continue  # checked, and the check is for this version of the claim
+        mode = (pres.get(cid) or {}).get("presentation_mode")
+        if off and mode == "ASSERTED":
+            pass  # the show's own text: with fact-checking off it is signed off as said (QC still checks it matches)
+        elif not c.get("is_high_impact") or mode not in (None, "ATTRIBUTED"):
             continue
         if cfg.skips_fact_check(ep, eid, c) and not _signed(eid, c):
             out.append(c)
@@ -50,16 +55,26 @@ def build_guest_words(b, p: dict) -> str:
         raise actions.ActionError("There's nothing left to sign off on this piece.")
     names = {s["speaker_id"]: s.get("display_name") for s in b.eid.get("speakers") or []}
     who = names.get(todo[0].get("speaker_id")) or "the guest"
+    off = cfg.load().get("fact_check") == "off"
     for c in todo:
-        note = (f"Used as {who}'s own words, attributed to {who}, not fact-checked: the editor's rule is that what the guest says "
-                f"is the guest's own view and content for the show. Signed off for {oid}.")
+        spk = names.get(c.get("speaker_id"))
+        if off:
+            note = (f"Used as said in the episode{f' by {spk}' if spk else ''}, not fact-checked: the editor has switched "
+                    f"fact-checking off. Signed off for {oid}.")
+            cond = [f"Attributed to {spk}; never stated as fact in the show's voice" if spk else "Must match what was said in the episode"]
+        else:
+            note = (f"Used as {who}'s own words, attributed to {who}, not fact-checked: the editor's rule is that what the guest says "
+                    f"is the guest's own view and content for the show. Signed off for {oid}.")
+            cond = [f"Attributed to {who} only; never stated as fact in the show's voice"]
         apr = b.approval(c["claim_id"], "FACTUAL_CLAIM", c.get("object_version"), "FACTUAL_VERIFICATION", "APPROVED",
-                         [f"Attributed to {who} only; never stated as fact in the show's voice"], note, "authorised editor")
+                         cond, note, "authorised editor")
         b.activity("APPROVAL_GRANTED", c["claim_id"], "FACTUAL_CLAIM", c.get("object_version"), None, apr,
                    f"Guest's own story, signed off for {oid}", "authorised editor")
     b.decision(f"{len(todo)} of {who}'s claims in {oid} used as {who}'s own words, not fact-checked",
                ", ".join(c["claim_id"] for c in todo), "Editor's rule: the guest's words are the guest's own view (Settings → Fact-checking)",
                oid)
+    if off:
+        return f"Signed off {len(todo)} claim(s) in {oid} as said in the episode (fact-checking is off)"
     return f"Signed off {len(todo)} of {who}'s claims in {oid} as {who}'s own words"
 
 

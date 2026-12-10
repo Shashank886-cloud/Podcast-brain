@@ -237,7 +237,7 @@ def plan(ep: str, eid: dict | None = None) -> dict:
         todo = [f for f in fmts if f in FORMAT_COMPONENT and not assets_for(eid, o, f)]
         if not todo:
             continue
-        swept = any("CLAIM_SWEEP" in s and oid in s for s in starters.values())
+        swept = any("CLAIM_SWEEP" in s and oid in s for s in starters.values()) or cfg.load().get("fact_check") == "off"
         if not swept:
             steps.append(Step("CLAIM_SWEEP", "Content Intelligence", f"Check {oid}'s segments for claims not registered yet",
                               "DEF-007: sweep the segments each selected idea uses before development",
@@ -309,6 +309,13 @@ def plan(ep: str, eid: dict | None = None) -> dict:
                 steps.append(Step("REVISION", comp, f"Revise {aid} after QC", "Doc 06 §6.3: QC asked for a revision",
                                   {"object_id": aid, "object_type": otype, "qc_evaluation_id": cur_sum.get("qc_evaluation_id")}))
                 continue
+            if not historic and cfg.load().get("fact_check") == "off":
+                from .. import guest_words
+                if guest_words.pending(ep, eid, aid):
+                    # fact-checking is off: the claims this piece uses are signed off as said in the episode before QC
+                    gates.append(Gate("GUEST_WORDS", f"Sign off {aid}'s claims as said in the episode",
+                                      "Fact-checking is off (your setting)", blocks=aid, targets={"object_id": aid}))
+                    continue
             in_piece = list(dict.fromkeys((a.get("claim_ids") or []) + [p_.get("claim_id") for p_ in a.get("claim_presentations") or []]))
             used = [cid for cid in in_piece if cid in claims and (
                 claims[cid].get("verification_status") not in DONE_VERIFICATION

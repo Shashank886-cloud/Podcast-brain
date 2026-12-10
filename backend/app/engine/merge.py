@@ -397,6 +397,10 @@ def build_merge(b, p: dict) -> str:
         kind = "UPDATE" if old_rec else "NEW"
         if kind == "UPDATE" and new_rec is not None and new_rec.get("object_version") == old_rec.get("object_version"):
             new_rec["object_version"] = (old_rec.get("object_version") or 0) + 1
+            if pre == "CLM" and new_rec.get("verified_claim_version") == old_rec.get("object_version"):
+                # The fact-check is what makes this new version, so its result applies to it. Without this the check
+                # pointed at the version before, counted as out of date, and the same claim was checked again and again.
+                new_rec["verified_claim_version"] = new_rec["object_version"]
         b.changes.append({"object_id": oid, "object_type": PREFIX_TYPE.get(pre, pre),
                           "field": "(new record)" if kind == "NEW" else "(updated record)", "before": None,
                           "after": f"{kind} v{new_rec.get('object_version') if new_rec else '?'}",

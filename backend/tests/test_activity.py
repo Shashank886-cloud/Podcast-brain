@@ -78,6 +78,10 @@ def test_a_run_stopped_by_closing_the_console_asks_for_resume(client, monkeypatc
 def test_a_finished_run_asks_you_to_review_and_merge(client, monkeypatch):
     from app import todo
     monkeypatch.setattr(todo.runner, "runs_for", lambda ep: [_run(status="replied")])
+    monkeypatch.setattr(todo.auto, "state", lambda ep: {"on": False})
+    paused = {j["id"]: j for j in client.get(f"/api/episodes/{EP}/todo").json()["jobs"]}["run-r1"]
+    assert paused["title"] == "Auto-run is paused" and paused["action"]["label"] == "Carry on"  # paused, not broken
+    monkeypatch.setattr(todo.auto, "state", lambda ep: {"on": True, "waiting_for_you": "Review TSK_0001."})
     jobs = {j["id"]: j for j in client.get(f"/api/episodes/{EP}/todo").json()["jobs"]}
     job = jobs["run-r1"]
     assert job["title"] == "Claude's work couldn't go in by itself"

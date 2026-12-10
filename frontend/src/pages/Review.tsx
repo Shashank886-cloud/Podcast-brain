@@ -82,14 +82,11 @@ export default function Review() {
               <div key={c.id} className="pb-rise flex gap-3 rounded-2xl bg-surface p-4 ring-1 ring-line" style={{ animationDelay: `${0.08 * n}s` }} data-testid="review-claim">
                 <span aria-hidden className={clsx('mt-1.5 h-3 w-3 shrink-0 rounded-full', DOT[c.tone])} />
                 <div className="min-w-0 space-y-1">
-                  <p className="font-semibold">{c.verdict}</p>
+                  <p className="deva text-[15px]">“{c.said}”</p>
+                  <p className="text-[14px] font-semibold">{c.verdict}</p>
                   {c.backed && <p className="text-[14px] text-muted"><span className="font-semibold text-ink">Backed by research: </span>{c.backed}</p>}
                   {c.not_backed && <p className="text-[14px] text-muted"><span className="font-semibold text-ink">Not backed: </span>{c.not_backed}</p>}
-                  <details className="text-[13.5px] text-muted">
-                    <summary className="cursor-pointer underline underline-offset-4">What {c.who} says, word for word</summary>
-                    <p className="deva mt-1" lang="hi">{c.said}</p>
-                    {expert && <p className="mt-1 font-mono text-[12px]">{c.tech}</p>}
-                  </details>
+                  {expert && <p className="mt-1 font-mono text-[12px] text-muted">{c.tech}</p>}
                 </div>
               </div>
             ))}

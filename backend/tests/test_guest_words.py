@@ -17,3 +17,17 @@ def test_only_the_guests_unsigned_high_impact_attributed_claims_are_pending(monk
     assert [c["claim_id"] for c in guest_words.pending("EP_X", eid, "REL_1")] == ["C1"]
     eid["approvals"].append({"object_id": "C1", "approval_type": "FACTUAL_VERIFICATION", "approval_status": "APPROVED", "object_version": 1})
     assert guest_words.pending("EP_X", eid, "REL_1") == []
+
+
+def test_with_fact_checking_off_every_claim_is_skipped_and_show_text_is_signed_off(monkeypatch):
+    monkeypatch.setattr(cfg, "load", lambda: {"fact_check": "off"})
+    assert cfg.skips_fact_check("EP_X", {}, {"speaker_id": None}) is True
+    eid = {"reels": [{"reel_id": "REL_1", "claim_ids": [],
+                      "claim_presentations": [{"claim_id": "C1", "presentation_mode": "ASSERTED"},
+                                              {"claim_id": "C2", "presentation_mode": "ASSERTED"}]}],
+           "factual_claims": [
+               {"claim_id": "C1", "is_high_impact": False, "verification_status": "VERIFIED", "verified_claim_version": 3, "object_version": 4},
+               {"claim_id": "C2", "is_high_impact": False, "verification_status": "VERIFIED", "verified_claim_version": 4, "object_version": 4}],
+           "approvals": []}
+    # C1's check is for an older version (the loop on Dean's reel 1), so it is signed off; C2's check stands
+    assert [c["claim_id"] for c in guest_words.pending("EP_X", eid, "REL_1")] == ["C1"]

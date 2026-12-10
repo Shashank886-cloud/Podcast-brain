@@ -21,7 +21,7 @@ DEFAULTS = {"auto_run": {k: False for k in AUTO_KINDS}, "models": {c: "" for c i
             "people": {"host": "Himeesh", "episodes": {}},
             # which claims are fact-checked: "all", or "not_guest" (the guest's words are the guest's own view)
             "fact_check": "all"}
-FACT_CHECK = ["all", "not_guest"]
+FACT_CHECK = ["all", "not_guest", "off"]
 TRANSCRIBE_QUALITY = ["best", "fast"]
 PIECE_KEYS = ["ideas", "REEL", "CAROUSEL", "COMPILATION", "QUOTE"]
 PIECE_MAX = 50
@@ -42,7 +42,10 @@ def people_for(ep: str) -> dict[str, str]:
 def skips_fact_check(ep: str, eid: dict, claim: dict) -> bool:
     """The editor's rule: anything the guest says is the guest's own view and content for the show, so it isn't
     fact-checked. Only when the setting says so, and only for claims whose speaker is named and isn't the host."""
-    if load().get("fact_check") != "not_guest":
+    mode = load().get("fact_check")
+    if mode == "off":  # Shashank, 2026-12-10: "remove fact checking completely, we don't need it"
+        return True
+    if mode != "not_guest":
         return False
     host = people_for(ep)["host"]
     names = {s["speaker_id"]: s.get("display_name") for s in eid.get("speakers") or []

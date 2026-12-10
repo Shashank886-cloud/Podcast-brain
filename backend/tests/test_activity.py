@@ -31,9 +31,9 @@ def test_a_running_step_has_a_progress_bar_and_plain_lines(client, monkeypatch):
     assert now["detail"] == "Waiting for Claude's answer to message 6 of 20."
     assert (now["done"], now["total"], now["percent"], now["unit"]) == (5, 20, 25, "messages")
     texts = [l["text"] for l in a["lines"]]
-    assert texts[:3] == ["Started reading the transcript and working out who is speaking.",
-                         "Prepared the files for Claude and saved a checkpoint.", "Claude has read its instructions."]
-    assert "Claude answered message 5 of 20." in texts
+    assert texts[0] == "Started reading the transcript and working out who is speaking."
+    assert not any("checkpoint" in t or "instructions" in t for t in texts)  # no behind-the-scenes lines
+    assert "Reading the transcript and working out who is speaking: part 5 of 20 done." in texts
     assert [l["at"] for l in a["lines"]] == sorted(l["at"] for l in a["lines"])
     assert not any(CODE.search(t) for t in texts)
     assert a["episode"]["total"] == 12
@@ -83,3 +83,11 @@ def test_a_finished_run_asks_you_to_review_and_merge(client, monkeypatch):
     assert job["title"] == "Claude's work couldn't go in by itself"
     assert job["action"] == {"type": "auto_start", "label": "Try again"}  # one button, no merge screen, no task codes
     assert "TSK_" not in job["why"]
+
+
+def test_steps_say_what_is_being_made():
+    from app.activity import _what
+    assert _what({"kind": "DEVELOP", "title": "Develop the carousel for OPP_0307", "targets": {"format": "CAROUSEL"}}) == "creating a carousel"
+    assert _what({"kind": "DEVELOP", "title": "x", "targets": {"format": "QUOTE"}}) == "creating a quote card"
+    assert _what({"kind": "QC", "title": "Quality check QTV_0011 (initial)"}) == "quality-checking the quote card"
+    assert _what({"kind": "PRODUCTION", "title": "Produce REL_0002"}) == "cutting the reel videos"

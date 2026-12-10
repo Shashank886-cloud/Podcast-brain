@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from . import derive, drive, transcribe
+from . import derive, drive, store, transcribe
 from .engine import runner
 
 # What a Claude run is doing, by engine step kind
@@ -37,9 +37,50 @@ RUN_ENDED = {
 }
 
 
+FORMAT_WORDS = {"REEL": "a reel", "CAROUSEL": "a carousel", "QUOTE": "a quote card", "QUOTE_CARD": "a quote card",
+                "COMPILATION": "a compilation"}
+PREFIX_WORDS = {"REL": "reel", "CAR": "carousel", "QTV": "quote card", "QOT": "quote card", "CMP": "compilation"}
+
+
+def _piece_of(step: dict) -> str | None:
+    """'a carousel', 'the reel' and so on, from the step's targets or the codes in its title."""
+    t = step.get("targets") or {}
+    fmt = (t.get("format") or "").upper()
+    if fmt in FORMAT_WORDS:
+        return FORMAT_WORDS[fmt]
+    for code in re.findall(r"\b(REL|CAR|QTV|QOT|CMP)_\d{4}\b", " ".join([step.get("title") or "", str(t.get("object_id") or "")])):
+        return "the " + PREFIX_WORDS[code]
+    return None
+
+
 def _what(step: dict | None) -> str:
+    """What Claude is doing, in words anyone gets at a glance: 'creating a carousel', 'cutting the reel'."""
     step = step or {}
-    return STEP_WORDS.get(step.get("kind") or "", (step.get("title") or "the next step").rstrip(".").lower())
+    kind, piece = step.get("kind") or "", _piece_of(step or {})
+    if kind == "DEVELOP" and piece:
+        return f"creating {piece}"
+    if kind == "QC" and piece:
+        return f"quality-checking {piece}"
+    if kind == "REVISION" and piece:
+        return f"fixing {piece}"
+    if kind == "PRODUCTION":
+        return "cutting the reel videos" if piece in (None, "a reel", "the reel") else f"making {piece}"
+    if kind == "STATUS_WRITE" and piece:
+        return f"sending {piece} for its quality check"
+    if kind == "VERIFY" and piece:
+        return f"fact-checking a claim in {piece}"
+    if kind == "CLAIM_SWEEP":
+        return "noting the facts said in an idea's clips"
+    return STEP_WORDS.get(kind, (step.get("title") or "the next step").rstrip(".").lower())
+
+
+def _idea(step: dict | None, eid: dict) -> str | None:
+    oid = ((step or {}).get("targets") or {}).get("opportunity_id")
+    if not oid:
+        m = re.search(r"\bOPP_\d{4}\b", (step or {}).get("title") or "")
+        oid = m.group(0) if m else None
+    o = next((x for x in eid.get("content_opportunities") or [] if x.get("opportunity_id") == oid), None)
+    return (o or {}).get("working_title")
 
 
 def _plain(text: str) -> str:
@@ -59,18 +100,14 @@ def _run_lines(r: dict) -> list[dict]:
     lines = [{"at": r.get("started_at"), "text": f"Started {what}."}]
     for entry in r.get("log") or []:
         t = entry.get("text") or ""
-        if "reserved, checkpointed and transferred" in t:
-            lines.append({"at": entry["at"], "text": "Prepared the files for Claude and saved a checkpoint."})
-        elif t.startswith("Claude confirmed the instructions"):
-            lines.append({"at": entry["at"], "text": "Claude has read its instructions."})
-        elif t.startswith("Message ") and "not answered" in t:
+        if t.startswith("Message ") and "not answered" in t:
             lines.append({"at": entry["at"], "text": "Claude couldn't answer a message."})
         elif t.startswith("Dispatch status change"):
             lines.append({"at": entry["at"], "text": "Updated the episode's records."})
     for rep in r.get("replies") or []:
         n = rep.get("after_message")
         of = f" of {total}" if total else ""
-        lines.append({"at": rep.get("at"), "text": f"Claude answered message {n}{of}." if n else "Claude answered."})
+        lines.append({"at": rep.get("at"), "text": f"{what[0].upper()}{what[1:]}: part {n}{of} done." if n else "Claude answered."})
     status = r.get("status")
     if status in RUN_ENDED:
         lines.append({"at": r.get("finished_at") or r.get("paused_at") or (lines[-1]["at"] if lines else None),
@@ -79,6 +116,11 @@ def _run_lines(r: dict) -> list[dict]:
 
 
 def activity(ep: str) -> dict:
+    from .engine import auto
+    try:
+        eid = store.load_eid(ep)
+    except Exception:  # noqa: BLE001 - an episode without a dossier yet
+        eid = {}
     lines: list[dict] = []
     now = None  # what is happening right now, with a progress bar
 
@@ -88,7 +130,8 @@ def activity(ep: str) -> dict:
             sent, total = r.get("turns_sent") or 0, r.get("turns_total") or 0
             m = re.search(r"Message (\d+) of (\d+)", r.get("message") or "")
             current = f"Waiting for Claude's answer to message {m.group(1)} of {m.group(2)}." if m else _plain(r.get("message"))
-            now = {"title": f"Claude is {_what(r.get('step'))}", "detail": current,
+            idea = _idea(r.get("step"), eid)
+            now = {"title": f"Claude is {_what(r.get('step'))}" + (f": “{idea}”" if idea else ""), "detail": current,
                    "done": sent, "total": total or None, "unit": "messages"}
         elif r.get("status") in ("paused_limit", "interrupted") and now is None:
             now = {"title": f"{'Paused' if r['status'] == 'paused_limit' else 'Stopped'} while {_what(r.get('step'))}",
@@ -122,8 +165,13 @@ def activity(ep: str) -> dict:
     lines = sorted((x for x in lines if x.get("at")), key=lambda x: x["at"])[-40:]
     stages = derive.pipeline(ep)["stages"]
     done = sum(s["status"] == "DONE" for s in stages)
+    auto_on = bool(auto.state(ep).get("on"))
+    if now is None and auto_on:
+        # between two steps: auto-run picks the next one within seconds, so don't say nothing is happening
+        now = {"title": "Getting the next step ready", "detail": "Claude's last step is done. The next one starts in a few seconds.",
+               "done": 0, "total": None, "unit": "messages"}
     if now and now.get("total"):
         now["percent"] = max(0, min(100, round(100 * now["done"] / now["total"])))
-    return {"episode_id": ep, "now": now, "lines": lines,
+    return {"episode_id": ep, "now": now, "lines": lines, "auto_on": auto_on,
             "episode": {"done": done, "total": len(stages),
                         "next": next((s["label"] for s in stages if s["status"] != "DONE"), None)}}

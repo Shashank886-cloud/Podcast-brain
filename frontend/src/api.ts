@@ -66,7 +66,7 @@ export const useValidation = (ep: string) => useQuery({ queryKey: ['validation',
 export const useInbox = (ep: string) => useQuery({ queryKey: ['inbox', ep], queryFn: () => get<R[]>(`/api/episodes/${ep}/inbox`), ...long })
 // Polls every 3 s while something is happening, every 30 s otherwise (so a run started elsewhere shows up).
 export const useActivity = (ep: string) => useQuery({ queryKey: ['activity', ep], queryFn: () => get<R>(`/api/episodes/${ep}/activity`),
-  refetchInterval: (q) => ((q.state.data as R | undefined)?.now && !(q.state.data as R).now.paused ? 3000 : 30_000) })
+  refetchInterval: (q) => { const d = q.state.data as R | undefined; return (d?.now && !d.now.paused) || d?.auto_on ? 3000 : 30_000 } })
 export const usePeople = (ep: string) => useQuery({ queryKey: ['people', ep], queryFn: () => get<R>(`/api/episodes/${ep}/people`), ...long })
 export const usePieces = (ep: string) => useQuery({ queryKey: ['pieces', ep], queryFn: () => get<R>(`/api/episodes/${ep}/pieces`), ...long })
 export const useTodo = (ep: string) => useQuery({ queryKey: ['todo', ep], queryFn: () => get<R>(`/api/episodes/${ep}/todo`), ...long })

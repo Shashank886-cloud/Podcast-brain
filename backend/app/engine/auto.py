@@ -205,6 +205,15 @@ def _auto_merge(ep: str, r: dict) -> bool:
     try:
         pv = actions.preview(ep, "merge_task", params)
     except actions.ActionError as e:
+        # e.g. the proposal check (rules 22/28/44) or a timestamp later than the reply: Claude can fix those itself
+        probs = [ln.lstrip("- ").strip() for ln in str(e).splitlines()[1:] if ln.strip() and "PASS" not in ln.split(";")[0]]
+        if probs and (r.get("fixes") or 0) < runner.MAX_FIXES:
+            try:
+                runner.ask_to_fix(r["run_id"], [str(e).splitlines()[0]] + probs)
+                _log(ep, f"{r['task_id']}: Claude's work didn't pass a check, so Claude was asked to fix it.")
+                return False
+            except runner.RunProblem:
+                pass
         _log(ep, f"{r['task_id']} can't be merged automatically: {str(e)[:400]}", waiting=f"Review {r['task_id']}.")
         return False
     if not pv["can_confirm"]:

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useEid, type R } from './api'
 import { ActionDialog } from './ActionDialog'
 import { IdChip, Status, Verbatim } from './ui'
@@ -246,5 +247,33 @@ export function QuotePickAction({ ep, onDone }: { ep: string; onDone?: () => voi
         </div>
       )}
     </div>
+  )
+}
+
+// ---------------------------------------------------------------- Simple mode: one Approve button
+
+export function ApproveAll({ ep, objectId, label = 'Approve' }: { ep: string; objectId: string; label?: string }) {
+  const qc = useQueryClient()
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const go = async () => {
+    setBusy(true); setErr('')
+    try {
+      const pv = await fetch(`/api/episodes/${ep}/actions/approve_all/preview`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ object_id: objectId }) })
+      const d = await pv.json()
+      if (!pv.ok) throw new Error(d.detail)
+      if (!d.can_confirm) throw new Error("It couldn't be approved yet: one of its checks isn't done.")
+      const c = await fetch(`/api/episodes/${ep}/actions/confirm`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ preview_id: d.preview_id }) })
+      if (!c.ok) throw new Error((await c.json()).detail)
+      await qc.invalidateQueries()
+    } catch (e) { setErr(String((e as Error).message || e)) } finally { setBusy(false) }
+  }
+  return (
+    <>
+      <button className={btn} disabled={busy} onClick={go}>{busy ? 'Approving…' : label}</button>
+      {err && <p role="alert" className="text-[13px] text-bad-fg">{err}</p>}
+    </>
   )
 }

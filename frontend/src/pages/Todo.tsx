@@ -8,7 +8,7 @@ import AskForChanges from '../AskForChanges'
 import HowMuchToMake from '../HowMuchToMake'
 import WhoIsTalking, { GuestName, SwapSpeakers } from '../WhoIsTalking'
 import { post, useEid, useTodo, type R } from '../api'
-import { ApprovalAction, FlagReviewAction, QuotePickAction, TranscriptAcceptAction } from '../actionForms'
+import { ApprovalAction, ApproveAll, FlagReviewAction, QuotePickAction, TranscriptAcceptAction } from '../actionForms'
 import { useExpert } from '../mode'
 import { ErrorBox, IdChip, Loading } from '../ui'
 
@@ -40,7 +40,8 @@ function Action({ ep, job, eid }: { ep: string; job: R; eid?: R }) {
   if (a.type === 'approve') return (
     <>
       <Link to={`/ep/${ep}/review/${a.object_id}`} className={primary}>Review<ArrowRight size={16} aria-hidden /></Link>
-      {a.buttons.map((b: R) => <ApprovalAction key={b.kind} ep={ep} objectId={a.object_id} type={b.kind} label={b.label} />)}
+      {expert ? a.buttons.map((b: R) => <ApprovalAction key={b.kind} ep={ep} objectId={a.object_id} type={b.kind} label={b.label} />)
+        : <ApproveAll ep={ep} objectId={a.object_id} />}
     </>
   )
   if (a.type === 'swap') return <SwapSpeakers ep={ep} />

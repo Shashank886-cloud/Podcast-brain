@@ -1,8 +1,8 @@
 import { clsx } from 'clsx'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Check, Film } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Circle, Film, Info } from 'lucide-react'
 import { mediaUrl, useCarouselImages, useReview, type R } from '../api'
-import { ApprovalAction } from '../actionForms'
+import { ApprovalAction, ApproveAll } from '../actionForms'
 import AskForChanges from '../AskForChanges'
 import CarouselImages from '../CarouselImages'
 import { useExpert } from '../mode'
@@ -44,7 +44,11 @@ export default function Review() {
   if (q.isLoading) return <Loading what="Opening the piece" />
   if (q.error) return <ErrorBox error={q.error} what="this piece" />
   const p = q.data!
-  const [badgeCls, badgeText] = BADGE[p.tone]
+  const s = p.simple as R
+  const [badgeCls, badgeText] = expert ? BADGE[p.tone]
+    : s.state === 'approved' ? BADGE.green.slice(0, 1).concat('Approved') as [string, string]
+    : s.state === 'waiting' ? ['bg-info-bg text-info-fg', s.badge] as [string, string]
+    : BADGE[p.tone]
   return (
     <div className="-mx-10 -mb-10" data-testid="review">
       <nav aria-label="Pieces" className="mx-10 mb-4 flex flex-wrap gap-2">
@@ -93,12 +97,18 @@ export default function Review() {
 
           <section className="space-y-2">
             <h2 className="font-display text-[18px] font-bold">Checks already done</h2>
-            <ul className="space-y-1.5">{p.checks.map((k: string) => <li key={k} className="flex items-start gap-2.5 text-[15px]"><Check size={18} className="mt-0.5 shrink-0 text-go" aria-hidden />{k}</li>)}</ul>
+            <ul className="space-y-1.5">{p.checks.map((k: R) => (
+              <li key={k.text} className="flex items-start gap-2.5 text-[15px]">
+                {k.ok === true ? <Check size={18} className="mt-0.5 shrink-0 text-go" aria-label="Done" />
+                  : k.ok === false ? <Circle size={16} className="mt-1 shrink-0 text-wait" aria-label="Not yet" />
+                  : <Info size={17} className="mt-0.5 shrink-0 text-muted" aria-hidden />}{k.text}</li>))}</ul>
           </section>
 
           <div className="flex flex-wrap items-center gap-3 border-t border-line pt-5">
-            {p.needs.map((n: R) => <ApprovalAction key={n.kind} ep={ep} objectId={p.id} type={n.kind} label={n.label} />)}
-            {p.needs.length === 0 && <span className="pb-pop rounded-full bg-ok-bg px-4 py-2 font-semibold text-ok-fg">All approvals given</span>}
+            {expert && p.needs.map((n: R) => <ApprovalAction key={n.kind} ep={ep} objectId={p.id} type={n.kind} label={n.label} />)}
+            {!expert && s.state === 'ready' && <ApproveAll ep={ep} objectId={p.id} />}
+            {!expert && s.state === 'waiting' && <span className="text-[14px] text-muted">{s.note}</span>}
+            {p.needs.length === 0 && <span className="pb-pop rounded-full bg-ok-bg px-4 py-2 font-semibold text-ok-fg">Approved</span>}
             {!p.asked && <AskForChanges ep={ep} objectId={p.id} name={p.name} />}
           </div>
           <div className="flex justify-between text-[14px] font-semibold">

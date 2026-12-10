@@ -83,7 +83,7 @@ def test_a_video_being_cut_shows_on_its_piece_with_a_bar(monkeypatch):
     assert making.stage(run, 60, now=1150.0)["percent"] == 62
     assert making.stage(run, 60, now=9999.0)["percent"] == 90  # never says done before it is
     monkeypatch.setattr(runner, "runs_for", lambda ep: [run, {**run, "status": "merged", "step": {"targets": {"object_id": "REL_8"}}}])
-    assert set(making.for_episode(EP)) == {"REL_9"}
+    assert set(making.for_episode(EP, eid={})) == {"REL_9"}
 
 
 def test_a_revised_piece_gets_a_video_task_for_its_new_version():
@@ -156,3 +156,16 @@ def test_approve_is_offered_exactly_when_it_goes_through(outcome):
     except actions.ActionError:
         went_through = False
     assert offered == went_through == (outcome in ("PASS", "PASS_WITH_NOTES", "HUMAN_REVIEW_REQUIRED"))
+
+
+def test_an_approved_reel_shows_on_its_card_until_its_video_is_made(monkeypatch):
+    # Shashank, 2026-12-10: "i have approved it, why don't i see a progress bar for cutting"
+    from app import making
+    monkeypatch.setattr(making.runner, "runs_for", lambda ep: [])
+    eid = {"reels": [{"reel_id": "REL_9", "object_version": 2}], "production_tasks": [
+        {"target_object_id": "REL_9", "target_object_version": 2, "production_status": "NOT_READY"}],
+        "approvals": [{"object_id": "REL_9", "object_version": 2, "approval_type": k, "approval_status": "APPROVED"}
+                      for k in ("EDITORIAL", "PRODUCTION", "PUBLICATION")]}
+    assert making.for_episode("EP_X", eid=eid)["REL_9"]["text"].startswith("Approved")
+    eid["production_tasks"][0]["production_status"] = "COMPLETED"
+    assert "REL_9" not in making.for_episode("EP_X", eid=eid)

@@ -33,13 +33,34 @@ def stage(r: dict, seconds: float | None, now: float | None = None) -> dict:
     return {"text": "Planning the cut", "percent": 12}
 
 
-def for_episode(ep: str, seconds_of: dict[str, float | None] | None = None) -> dict[str, dict]:
-    """object_id -> {"text", "percent"} for every piece whose video is being made right now."""
+DONE_PRD = ("COMPLETE", "COMPLETED", "DELIVERED", "DONE", "RENDERED")
+
+
+def for_episode(ep: str, seconds_of: dict[str, float | None] | None = None, eid: dict | None = None) -> dict[str, dict]:
+    """object_id -> {"text", "percent"} for every piece whose video is being made, from the editor's Approve on
+    (Shashank, 2026-12-10: "i have approved it, why don't i see a progress bar for cutting")."""
     out: dict[str, dict] = {}
     for r in runner.runs_for(ep):
         step = r.get("step") or {}
-        oid = (step.get("targets") or {}).get("object_id")
-        if r.get("component") != "Production Engine" or not oid or r.get("status") not in ACTIVE or oid in out:
+        t = step.get("targets") or {}
+        oid = t.get("object_id")
+        if not oid or r.get("status") not in ACTIVE or oid in out:
             continue
-        out[oid] = stage(r, (seconds_of or {}).get(oid))
+        if r.get("component") == "Production Engine":
+            out[oid] = stage(r, (seconds_of or {}).get(oid))
+        elif t.get("stage") == "PRE_PRODUCTION":
+            out[oid] = {"text": "Quick check before cutting", "percent": 8}
+    try:
+        from . import approved, store
+        eid = eid if eid is not None else store.load_eid(ep)
+    except Exception:  # noqa: BLE001 - the bar is a nicety; never break the page for it
+        return out
+    for r in eid.get("reels") or []:
+        oid, v = r.get("reel_id"), r.get("object_version")
+        if oid in out or approved.missing(eid, oid):
+            continue
+        prds = [p for p in eid.get("production_tasks") or [] if p.get("target_object_id") == oid]
+        if any(p.get("production_status") in DONE_PRD and p.get("target_object_version") in (None, v) for p in prds):
+            continue
+        out[oid] = {"text": "Approved. In line to be cut", "percent": 3}
     return out

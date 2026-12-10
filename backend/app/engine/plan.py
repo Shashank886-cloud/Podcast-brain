@@ -291,6 +291,9 @@ def plan(ep: str, eid: dict | None = None) -> dict:
                 continue
             if cur_sum and cur_sum.get("qc_outcome") == "HUMAN_REVIEW_REQUIRED" and not historic and \
                     cfg.load().get("fact_check") == "off":
+                if any(x.get("object_id") == aid and x.get("approval_type") == "EDITORIAL" and x.get("object_version") == v
+                       and x.get("approval_status") == "APPROVED" for x in eid.get("approvals") or []):
+                    continue  # the editor approved it: that was the review, so it goes on to production
                 gates.append(Gate("HUMAN_REVIEW", f"{aid}: your Approve is the review its quality check asked for",
                                   "Shashank, 2026-12-10: the editor's Approve counts as QC's human review", blocks=aid,
                                   targets={"object_id": aid}))
@@ -434,7 +437,8 @@ def _production(eid, steps, gates, ep_for_carry=None):
         if not ed_sum and ep_for_carry:
             from .. import approved as approved_mod
             ed_sum = approved_mod.carried_qc(ep_for_carry, eid, tid)
-        if not (ed_sum and ed_sum.get("qc_outcome") in ("PASS", "PASS_WITH_NOTES")) or not approved(tid, cur_v, "EDITORIAL"):
+        from ..approved import READY as EDITOR_READY  # the same rule as the editor's Approve (PR 43)
+        if not (ed_sum and ed_sum.get("qc_outcome") in EDITOR_READY) or not approved(tid, cur_v, "EDITORIAL"):
             continue                                   # still in editorial review: section 5 handles it
         if not media:
             gates.append(Gate("PRODUCTION", f"{pid} needs the episode's video or audio",

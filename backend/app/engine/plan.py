@@ -330,13 +330,14 @@ def plan(ep: str, eid: dict | None = None) -> dict:
                 # This version already had a QC that didn't pass and nothing above applies. Check it again only if something
                 # changed since (a sign-off or a fact-check); otherwise the same QC would give the same answer again.
                 since = cur_sum.get("reviewed_at") or ""
-                newer = any((x.get("decision_at") or "") > since for x in eid.get("approvals") or []
-                            if x.get("object_id") in [aid] + in_piece) or \
-                    any((x.get("timestamp") or "") > since for x in eid.get("activity_log") or []
-                        if x.get("object_id") in in_piece and x.get("action") in ("OBJECT_UPDATED", "VERIFICATION_RECORDED", "STATUS_CHANGED_BY_RULE"))
+                signed = any((x.get("decision_at") or "") > since for x in eid.get("approvals") or []
+                             if x.get("object_id") in [aid] + in_piece)
+                updated = any((x.get("timestamp") or "") > since for x in eid.get("activity_log") or []
+                              if x.get("object_id") in in_piece and x.get("action") in ("OBJECT_UPDATED", "VERIFICATION_RECORDED", "STATUS_CHANGED_BY_RULE"))
                 same_v = [q for q in eid.get("qc_records") or [] if q.get("object_id") == aid
                           and q.get("qc_type") == "EVALUATION_SUMMARY" and q.get("object_version") == v]
-                if not newer or len(same_v) >= 3:
+                # A sign-off after the last check always earns one more check; other record changes at most 3 checks a version
+                if not (signed or (updated and len(same_v) < 3)):
                     gates.append(Gate("QC_STUCK", f"{aid}'s quality check came back {cur_sum.get('qc_outcome')} and checking again won't change it",
                                       (cur_sum.get("notes") or "")[:400], blocks=aid, targets={"object_id": aid}))
                     continue

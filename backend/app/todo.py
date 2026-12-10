@@ -271,7 +271,7 @@ def todo(ep: str) -> dict:
             oid = rec[idf]
             if oid.startswith("QTV") and not picks.get(oid):
                 continue  # quote versions are picked first (below)
-            need = approved.waiting_on_editor(eid, oid)
+            need = approved.waiting_on_editor(eid, oid, ep)
             if not need:
                 continue
             words = " and ".join(APPROVAL_WORDS.get(x, x.lower()) for x in need)
@@ -279,7 +279,8 @@ def todo(ep: str) -> dict:
             outcome = rec.get("qc_outcome") or "PASS"
             check = "It passed its checks, with small notes." if outcome == "PASS_WITH_NOTES" else "It passed its checks."
             why = " ".join(x for x in [f"“{title}”" if title else None, f"From {nm.when(oid)}." if nm.when(oid) else None, check] if x)
-            add(f"approve-{oid}", "amber", f"Approve {nm.piece(oid).lower()} for {words}", why,
+            full = len(need) == len(approved.NEEDS.get(approved.KIND_OF.get(oid[:3]), need))
+            add(f"approve-{oid}", "amber", f"Approve {nm.piece(oid).lower()}" + ("" if full else f" for {words}"), why,
                 {"type": "approve", "object_id": oid, "review": True,
                  "buttons": [{"kind": x, "label": APPROVAL_BUTTON.get(x, "Approve")} for x in need]},
                 f"{oid} needs: {', '.join(need)}", [oid])
@@ -298,6 +299,16 @@ def todo(ep: str) -> dict:
         return "fixed" if disp.startswith(("FIXED", "CLOSED")) else "accepted" if disp.startswith("ACCEPTED") else "open"
     states = [state(d) for d in defects]
     problems = {"total": len(defects), "fixed": states.count("fixed"), "accepted": states.count("accepted"), "open": states.count("open")}
+
+    # Never silent: if auto-run is on but stopped and nothing above says why, say it here, in plain words, with a button
+    # that tries again (Shashank, 2026-12-10: "fix this issue for good").
+    st = auto.state(ep)
+    if st.get("on") and st.get("waiting_for_you") and not jobs and not working:
+        said = re.sub(r"\b(?:REL|CAR|CMP|QTV)_\d{4}\b", lambda m: nm.piece(m.group(0)), st["waiting_for_you"])
+        said = re.sub(r"\s*\((?:status|rule)[^)]*\)", "", re.sub(r"\b[A-Z]{3}_\d{4}\b:?\s*", "", said)).strip()
+        add("auto-waiting", "amber", "Podcast Brain has stopped",
+            f"It stopped at: {said[:300]} Press Try again; if it stops at the same place, Claude looks into it.",
+            {"type": "auto_start", "label": "Try again"}, st["waiting_for_you"], [])
 
     order = {"red": 0, "amber": 1, "green": 2}
     jobs.sort(key=lambda j: order[j["tone"]])

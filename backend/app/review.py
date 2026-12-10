@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from . import actions, change_request, derive, store
+from . import actions, approved, change_request, derive, making, store
 from .todo import Namer, _first_sentence
 
 OUTCOME = {"PASS": "It passed its quality check.", "PASS_WITH_NOTES": "It passed its quality check, with small notes.",
@@ -15,8 +15,7 @@ OUTCOME = {"PASS": "It passed its quality check.", "PASS_WITH_NOTES": "It passed
            "HUMAN_REVIEW_REQUIRED": "Its quality check found nothing to fix, but it needs a decision from you first.",
            "BLOCKED": "Its quality check is held up. Podcast Brain sorts this out by itself."}
 APPROVAL_LABEL = {"EDITORIAL": "Approve", "PRODUCTION": "OK to make", "PUBLICATION": "OK to post"}
-NEEDS = {"REEL": ["EDITORIAL", "PRODUCTION", "PUBLICATION"], "COMPILATION": ["EDITORIAL", "PRODUCTION", "PUBLICATION"],
-         "CAROUSEL": ["EDITORIAL", "PUBLICATION"], "QUOTE_VERSION": ["EDITORIAL", "PUBLICATION"]}
+from .approved import NEEDS
 
 
 def _claim_row(c: dict, pres: dict | None, nm: Namer, signed: bool, guest: bool = False) -> dict:
@@ -73,10 +72,7 @@ def build_approve_all(b, p: dict) -> str:
         raise actions.ActionError("That isn't a piece that can be approved.")
     rec = b.find(meta[0], meta[1], oid)
     v = rec.get("object_version")
-    kind = {"REEL": "REEL", "CAROUSEL": "CAROUSEL", "COMPILATION": "COMPILATION", "QUOTE_VERSION": "QUOTE_VERSION"}.get(meta[2], meta[2])
-    got = {a["approval_type"] for a in b.eid.get("approvals") or [] if a.get("object_id") == oid
-           and a.get("approval_status") == "APPROVED" and str(a.get("object_version")) == str(v)}
-    todo = [k for k in NEEDS.get(kind, []) if k not in got]
+    todo = approved.missing(b.eid, oid)
     if not todo:
         raise actions.ActionError("It's already approved.")
     done = [actions.build_approval(b, {"object_id": oid, "approval_type": k, "notes": "Approved in the Operator Console (Simple mode)."})
@@ -140,11 +136,15 @@ def view(ep: str, oid: str) -> dict:
         checks.append({"text": f"{n_open} fact{'s' if n_open != 1 else ''} still to be checked.", "ok": False})
     if r.get("timestamp_status") == "PROVISIONAL":
         checks.append({"text": "Times come from the captions, so check the cut points against the recording.", "ok": None})
-    got = {a["approval_type"] for a in aprs if a.get("object_id") == oid and str(a.get("object_version")) == str(v)}
-    need = [k for k in NEEDS.get(kind, []) if k not in got]
+    got = approved.given(eid, oid)
+    need = approved.missing(eid, oid)
     said_yes = bool(got)  # any OK from the editor on this version, e.g. a quote card picked and approved before its check
-    if "EDITORIAL" in got:
+    if not need:
+        checks.append({"text": "You've approved it.", "ok": True})
+    elif "EDITORIAL" in got:
         checks.append({"text": "You have accepted it.", "ok": True})
+    elif said_yes and qc_ok:
+        checks.append({"text": "You've said yes to it. One more press of Approve finishes it.", "ok": True})
     elif said_yes:
         checks.append({"text": "You've said yes to it. Your final OK comes once it passes its quality check.", "ok": True})
     # Simple mode: one state and at most one button
@@ -158,6 +158,7 @@ def view(ep: str, oid: str) -> dict:
     asked = change_request.open_for(ep, eid).get(oid)
 
     order = [derive.asset_id(x) for _, x in pieces]
+    making_now = making.for_episode(ep, {derive.asset_id(x): x.get("estimated_duration_seconds") for _, x in pieces})
     i = order.index(oid)
     return {
         "id": oid, "kind": kind, "name": nm.piece(oid), "title": r.get("working_title") or (r.get("quote_text") or "")[:80],
@@ -170,7 +171,8 @@ def view(ep: str, oid: str) -> dict:
         "asked": asked,
         "tone": "red" if any(c["tone"] == "red" for c in rows) else ("green" if not need else "amber"),
         "prev": order[i - 1] if i > 0 else None, "next": order[i + 1] if i + 1 < len(order) else None,
-        "all": [{"id": x, "name": nm.piece(x)} for x in order],
+        "all": [{"id": x, "name": nm.piece(x), "making": making_now.get(x)} for x in order],
+        "making": making_now.get(oid),
         "tech": f"{oid} v{v} · {kind} · QC {cur[-1].get('qc_evaluation_id') if cur else 'none'} · approvals on this version: "
                 f"{', '.join(sorted(got)) or 'none'}",
     }

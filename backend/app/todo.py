@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from . import change_request, derive, media, store, timing
+from . import approved, change_request, derive, media, store, timing
 from .engine import auto, plan, runner
 
 PIECE = {"REL": "Reel", "CAR": "Carousel", "CMP": "Compilation", "QTV": "Quote card"}
@@ -242,27 +242,31 @@ def todo(ep: str) -> dict:
                 why += " " + nm.text(i["note"]) + "."
             add(f"claim-{objs[0]}", "amber", "Sign off a fact-check", why,
                 {"type": "link", "to": f"claims/{objs[0]}", "label": "Open the fact-check"}, tech, objs)
-        elif k == "APPROVAL" and (not objs[0].startswith("QTV") or picks.get(objs[0])):
-            oid = objs[0]
-            kinds = i.get("approval_kinds") or []
-            words = " and ".join(APPROVAL_WORDS.get(x, x.lower()) for x in kinds) or "use"
-            when = nm.when(oid)
-            title = nm.title(oid)
-            rec = nm.records.get(oid, {})
-            qc = rec.get("qc_outcome")
-            if qc not in ("PASS", "PASS_WITH_NOTES"):
-                continue  # still with Claude (quality check or revision): nothing for the editor to approve yet
-            check = ("It passed its checks." if qc == "PASS" else
-                     "It passed its checks, with small notes." if qc == "PASS_WITH_NOTES" else
-                     "It hasn't passed its checks yet.")
-            why = " ".join(x for x in [f"“{title}”" if title else None, f"From {when}." if when else None, check] if x)
-            add(f"approve-{oid}", "amber", f"Approve {nm.piece(oid).lower()} for {words}", why,
-                {"type": "approve", "object_id": oid, "review": True,
-                 "buttons": [{"kind": x, "label": APPROVAL_BUTTON.get(x, "Approve")} for x in kinds]}, tech, objs)
+        elif k == "APPROVAL" and objs[0][:3] in approved.KIND_OF:
+            continue  # pieces are asked for below, from one shared record of what each still needs
         elif k == "VALIDATOR_ERROR" and not i.get("note"):
             add(f"check-{objs[0]}", "red", f"A record check failed on {nm.piece(objs[0]).lower()}",
                 "Something in its record doesn't add up. Ask Claude to fix it before it is made.",
                 {"type": "link", "to": "validation", "label": "See the check"}, tech, objs)
+
+    # One item per piece that has passed its quality check and still needs the editor's OK (approved.py)
+    for coll, idf in approved.COLL.values():
+        for rec in eid.get(coll) or []:
+            oid = rec[idf]
+            if oid.startswith("QTV") and not picks.get(oid):
+                continue  # quote versions are picked first (below)
+            need = approved.waiting_on_editor(eid, oid)
+            if not need:
+                continue
+            words = " and ".join(APPROVAL_WORDS.get(x, x.lower()) for x in need)
+            title = nm.title(oid)
+            outcome = rec.get("qc_outcome") or "PASS"
+            check = "It passed its checks, with small notes." if outcome == "PASS_WITH_NOTES" else "It passed its checks."
+            why = " ".join(x for x in [f"“{title}”" if title else None, f"From {nm.when(oid)}." if nm.when(oid) else None, check] if x)
+            add(f"approve-{oid}", "amber", f"Approve {nm.piece(oid).lower()} for {words}", why,
+                {"type": "approve", "object_id": oid, "review": True,
+                 "buttons": [{"kind": x, "label": APPROVAL_BUTTON.get(x, "Approve")} for x in need]},
+                f"{oid} needs: {', '.join(need)}", [oid])
 
     if quote_items:
         ids = [q["objects"][0] for q in quote_items]

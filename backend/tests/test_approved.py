@@ -1,0 +1,86 @@
+"""One shared record of what a piece still needs from the editor. The to-do, the Review page and its Approve button all
+read approved.py, so a piece clears from the to-do the moment it is approved, whichever button recorded it
+(Shashank, 2026-12-10: reel 2 stayed on the to-do after he approved it)."""
+import copy
+
+import pytest
+
+from app import approved, review, store
+from app.engine import runner
+
+EP = "EP_0001"
+
+
+def _piece_eid(approvals, qc="PASS_WITH_NOTES", advisory=True):
+    eid = {"reels": [{"reel_id": "REL_9", "object_version": 2, "working_title": "Test reel"}],
+           "qc_records": [{"object_id": "REL_9", "qc_type": "EVALUATION_SUMMARY", "object_version": 2, "qc_outcome": qc}],
+           "approvals": [{"object_id": "REL_9", "approval_type": k, "approval_status": "APPROVED", "object_version": v}
+                         for k, v in approvals]}
+    return eid
+
+
+def test_missing_counts_only_approvals_on_the_current_version():
+    assert approved.missing(_piece_eid([]), "REL_9") == ["EDITORIAL", "PRODUCTION", "PUBLICATION"]
+    assert approved.missing(_piece_eid([("EDITORIAL", 1)]), "REL_9") == ["EDITORIAL", "PRODUCTION", "PUBLICATION"]
+    assert approved.missing(_piece_eid([("EDITORIAL", 2), ("PRODUCTION", 2)]), "REL_9") == ["PUBLICATION"]
+
+
+def test_nothing_is_asked_before_the_quality_check_passes():
+    assert approved.waiting_on_editor(_piece_eid([], qc="BLOCKED"), "REL_9") == []
+    assert approved.waiting_on_editor(_piece_eid([]), "REL_9") == ["EDITORIAL", "PRODUCTION", "PUBLICATION"]
+
+
+# Every way the editor can approve ends in approval records. Whichever recorded them, the to-do and the Review page agree.
+PATHS = {
+    "approve-all button (simple mode)": [("EDITORIAL", 2), ("PRODUCTION", 2), ("PUBLICATION", 2)],
+    "one button at a time (expert mode)": [("PUBLICATION", 2), ("EDITORIAL", 2), ("PRODUCTION", 2)],
+    "production OK from the quote pick, then approve": [("PRODUCTION", 2), ("EDITORIAL", 2), ("PUBLICATION", 2)],
+}
+
+
+@pytest.fixture
+def ep_with(client, monkeypatch):
+    real = store.load_eid(EP)
+
+    def use(approvals):
+        eid = copy.deepcopy(real)
+        p = _piece_eid(approvals)
+        for k in ("reels", "qc_records", "approvals"):
+            eid[k] = [x for x in eid.get(k) or [] if not str(x.get("object_id") or x.get("reel_id") or "").startswith(("REL",))] + p[k]
+        monkeypatch.setattr(store, "load_eid", lambda ep: eid)
+        monkeypatch.setattr(runner, "runs_for", lambda ep: [])
+        return eid
+    return use
+
+
+@pytest.mark.parametrize("path", list(PATHS))
+def test_every_approve_path_clears_the_to_do_and_the_review_page(client, ep_with, path):
+    steps = PATHS[path]
+    for n in range(len(steps) + 1):
+        ep_with(steps[:n])
+        jobs = {j["id"]: j for j in client.get(f"/api/episodes/{EP}/todo").json()["jobs"]}
+        page = review.view(EP, "REL_9")
+        still = [k for k in ("EDITORIAL", "PRODUCTION", "PUBLICATION") if k not in {s[0] for s in steps[:n]}]
+        assert [x["kind"] for x in page["needs"]] == still
+        if still:
+            assert "approve-REL_9" in jobs and [b["kind"] for b in jobs["approve-REL_9"]["action"]["buttons"]] == still
+        else:
+            assert "approve-REL_9" not in jobs, path  # approved: gone from the to-do at once
+            assert page["simple"]["state"] == "approved"
+
+
+def test_advisory_validator_lines_do_not_bring_an_approved_piece_back(client, ep_with, monkeypatch):
+    ep_with(PATHS["approve-all button (simple mode)"])
+    jobs = {j["id"] for j in client.get(f"/api/episodes/{EP}/todo").json()["jobs"]}
+    assert "approve-REL_9" not in jobs
+
+
+def test_a_video_being_cut_shows_on_its_piece_with_a_bar(monkeypatch):
+    from app import making
+    run = {"component": "Production Engine", "status": "executing", "executing_since": 1000.0,
+           "step": {"targets": {"object_id": "REL_9"}}}
+    assert making.stage(run, 60, now=1000.0) == {"text": "Cutting the video", "percent": 35}
+    assert making.stage(run, 60, now=1150.0)["percent"] == 62
+    assert making.stage(run, 60, now=9999.0)["percent"] == 90  # never says done before it is
+    monkeypatch.setattr(runner, "runs_for", lambda ep: [run, {**run, "status": "merged", "step": {"targets": {"object_id": "REL_8"}}}])
+    assert set(making.for_episode(EP)) == {"REL_9"}

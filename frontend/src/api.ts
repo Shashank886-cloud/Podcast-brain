@@ -70,7 +70,9 @@ export const useActivity = (ep: string) => useQuery({ queryKey: ['activity', ep]
 export const usePeople = (ep: string) => useQuery({ queryKey: ['people', ep], queryFn: () => get<R>(`/api/episodes/${ep}/people`), ...long })
 export const usePieces = (ep: string) => useQuery({ queryKey: ['pieces', ep], queryFn: () => get<R>(`/api/episodes/${ep}/pieces`), ...long })
 export const useTodo = (ep: string) => useQuery({ queryKey: ['todo', ep], queryFn: () => get<R>(`/api/episodes/${ep}/todo`), ...long })
-export const useReview = (ep: string, id: string) => useQuery({ queryKey: ['review', ep, id], queryFn: () => get<R>(`/api/episodes/${ep}/review/${id}`), ...long })
+export const useReview = (ep: string, id: string) => useQuery({ queryKey: ['review', ep, id], queryFn: () => get<R>(`/api/episodes/${ep}/review/${id}`), ...long,
+  // while a video is being cut, keep its bar moving
+  refetchInterval: (q) => ((q.state.data as R | undefined)?.all?.some((x: R) => x.making) ? 4000 : false) })
 export const useDecisionLog = (ep: string) => useQuery({ queryKey: ['decisions', ep], queryFn: () => get<string>(`/api/episodes/${ep}/logs/decisions`), ...long })
 export const useDefects = (ep: string) => useQuery({ queryKey: ['defects', ep], queryFn: () => get<R[]>(`/api/episodes/${ep}/logs/defects`), ...long })
 export const useWorkspaceHistory = () => useQuery({ queryKey: ['wshistory'], queryFn: () => get<R>('/api/workspace/history'), ...long })

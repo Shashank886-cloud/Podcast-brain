@@ -83,6 +83,22 @@ def _idea(step: dict | None, eid: dict) -> str | None:
     return (o or {}).get("working_title")
 
 
+def _named(step: dict | None, eid: dict) -> tuple[str | None, str | None]:
+    """The piece a step works on, as the editor sees it on Pieces ("Carousel 1"), and its title."""
+    t = (step or {}).get("targets") or {}
+    oid = t.get("object_id")
+    if not oid:
+        m = re.search(r"\b(?:REL|CAR|QTV|CMP)_\d{4}\b", (step or {}).get("title") or "")
+        oid = m.group(0) if m else None
+    if not oid:
+        return None, None
+    from .todo import Namer
+    nm = Namer(eid)
+    name = nm.piece(oid)
+    title = nm.title(oid) or next((q.get("quote_text") for q in eid.get("quote_versions") or [] if q.get("quote_version_id") == oid), None)
+    return (name if name != oid else None), (title[:90] if title else None)
+
+
 def _plain(text: str) -> str:
     return re.sub(r"\s+", " ", CODE_RE.sub("", text or "")).strip()
 
@@ -131,7 +147,13 @@ def activity(ep: str) -> dict:
             m = re.search(r"Message (\d+) of (\d+)", r.get("message") or "")
             current = f"Waiting for Claude's answer to message {m.group(1)} of {m.group(2)}." if m else _plain(r.get("message"))
             idea = _idea(r.get("step"), eid)
-            now = {"title": f"Claude is {_what(r.get('step'))}" + (f": “{idea}”" if idea else ""), "detail": current,
+            what = _what(r.get("step"))
+            name, title = _named(r.get("step"), eid)
+            if name:  # say which piece: "quality-checking Carousel 1: “Build first…”" (Shashank, 2026-12-10)
+                what = (f"cutting {name}'s video" if (r.get("step") or {}).get("kind") == "PRODUCTION"
+                        else re.sub(r"\b(?:a|the) (?:reel|carousel|quote card|compilation)\b", name, what, count=1))
+                idea = idea or title
+            now = {"title": f"Claude is {what}" + (f": “{idea}”" if idea else ""), "detail": current,
                    "done": sent, "total": total or None, "unit": "messages"}
         elif r.get("status") in ("paused_limit", "interrupted") and now is None:
             now = {"title": f"{'Paused' if r['status'] == 'paused_limit' else 'Stopped'} while {_what(r.get('step'))}",

@@ -188,6 +188,10 @@ def activity(ep: str) -> dict:
     stages = derive.pipeline(ep)["stages"]
     done = sum(s["status"] == "DONE" for s in stages)
     auto_on = bool(auto.state(ep).get("on"))
+    waiting = auto.state(ep).get("waiting_for_you")
+    if now is None and auto_on and waiting:
+        # auto-run is on but stopped at something: say so, never "the next step starts in a few seconds"
+        now = {"title": "Waiting", "detail": _plain(waiting), "done": 0, "total": None, "unit": "messages", "paused": True}
     if now is None and auto_on:
         # between two steps: auto-run picks the next one within seconds, so don't say nothing is happening
         now = {"title": "Getting the next step ready", "detail": "Claude's last step is done. The next one starts in a few seconds.",

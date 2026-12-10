@@ -344,7 +344,9 @@ def plan(ep: str, eid: dict | None = None) -> dict:
                                       (cur_sum.get("notes") or "")[:400], blocks=aid, targets={"object_id": aid}))
                     continue
             stage = "REVISION" if last_sum and last_sum.get("object_version") != v else "INITIAL"
-            if a.get("recommendation_status") not in ("UNDER_REVIEW", None) and otype != "QUOTE_VERSION":
+            # A piece the editor already accepted keeps ACCEPTED while a revision of it is checked (ACCEPTED can't go back
+            # to UNDER_REVIEW): its quality check runs straight away (Dean's reels after format A, 2026-12-10)
+            if a.get("recommendation_status") not in ("UNDER_REVIEW", "ACCEPTED", None) and otype != "QUOTE_VERSION":
                 steps.append(Step("STATUS_WRITE", "Orchestration", f"Send {aid} to QC (status UNDER_REVIEW)",
                                   "Doc 04: Orchestration sets UNDER_REVIEW before QC", {"object_id": aid}, needs_agent=False))
                 continue

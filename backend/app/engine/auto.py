@@ -197,6 +197,11 @@ def _fix(ep: str, r: dict, probs: list[str], what: str) -> bool:
 RESTARTS = 1  # a task whose work can't go in after Claude's fixes is set aside and done again this many times
 
 
+def _cut_failed(r: dict) -> bool:
+    ev = (r.get("production") or {}).get("evidence") or {}
+    return bool(ev) and (not ev.get("outputs") or ev.get("exit_code") not in (0, None))
+
+
 def _give_up(ep: str, r: dict, why: str, waiting: str):
     """Claude's fixes didn't get the work in. Set the task aside and do the step again from the start, so the editor
     isn't handed a task to sort out; only if that already happened for this step does it go to the to-do."""
@@ -310,6 +315,13 @@ def tick(ep: str):
                 production.execute(r["run_id"])
                 _log(ep, f"{r['task_id']}: cutting the video.")
                 return
+        if s == "awaiting_viewing" and _cut_failed(r):
+            # Nothing to watch: the script stopped before making a video. Don't ask the editor; do the cut again with
+            # the failure in front of Claude (Shashank, 2026-12-10: no silent stops, nothing he can't act on).
+            ev = (r.get("production") or {}).get("evidence") or {}
+            _give_up(ep, r, f"the video script stopped (exit code {ev.get('exit_code')}) before making a video.",
+                     f"{r['task_id']}: the video couldn't be cut, even after a second try.")
+            return
         if s == "awaiting_viewing":
             _log(ep, f"{r['task_id']}: the video is cut. Watch it on its piece in Pieces and say if it looks right.",
                  waiting="Watch the new video and say if it looks right.")

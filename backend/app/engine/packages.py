@@ -638,6 +638,20 @@ def _post_evidence(ep, eid, t):
             + f". Execution log and evidence: {ev.relative_to(store.episode_dir(ep)) if ev.exists() else 'not found'} (attached).")
 
 
+def _last_failure(paths: dict) -> str:
+    """An earlier attempt at this cut stopped before making a video: show Claude how, so the new script avoids it."""
+    log = Path(paths["work"]) / "execution_log.txt"
+    if not log.exists():
+        return ""
+    text = log.read_text(encoding="utf-8", errors="replace")
+    if "with exit code 0 ===" in text.split("=== validate.sh")[0]:
+        return ""
+    tail = "\n".join(text.split("=== validate.sh")[0].splitlines()[-25:])
+    return ("\n\nAN EARLIER ATTEMPT AT THIS CUT STOPPED BEFORE MAKING A VIDEO. The end of its execution log:\n```\n" + tail +
+            "\n```\nFind the cause and write a script that avoids it. Check what the tools in EXECUTION ENVIRONMENT really "
+            "support before deciding something is missing.")
+
+
 def _production(ep, step, eid):
     import platform
     import shutil
@@ -704,7 +718,10 @@ def _production(ep, step, eid):
          "OPERATOR INSTRUCTIONS": "Put the execution script in one ```bash block whose first line is '# EXECUTION SCRIPT', the validation script in "
                                   "one ```bash block whose first line is '# VALIDATION SCRIPT', and the subtitle file (if any) in one ```srt block. "
                                   "Use the absolute paths above. The script runs from the working folder with bash after the editor reads it. "
-                                  "Write outputs only in the output folder."}
+                                  "Write outputs only in the output folder. Under `set -o pipefail` never pipe into `grep -q` "
+                                  "(grep exits early, the writer gets SIGPIPE and the pipeline fails): capture the output first, "
+                                  "e.g. `f=$(ffmpeg -hide_banner -filters 2>/dev/null); grep -qE '...' <<<\"$f\"`."
+                                  + _last_failure(paths)}
     return Package("Production Engine", "PRODUCTION", prd.get("task_type") or "PRODUCTION", v, {"AST": 3}, {name: rec}, [EVIDENCE_TURN],
                    "PRODUCTION", facts=[f"Production task {pid}", f"Target {prd['target_object_id']} v{target.get('object_version')}",
                                         f"{len(rec['cuts'])} cuts", "ffprobe: " + ("found" if probes else "missing")])

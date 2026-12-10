@@ -112,8 +112,8 @@ def test_the_headline_names_the_piece_and_its_title(client, monkeypatch):
 
 
 def test_a_stop_while_auto_run_is_on_is_shown_not_hidden(client, monkeypatch):
-    from app import activity
+    from app.engine import auto
     _patch(monkeypatch, runs=[])
-    monkeypatch.setattr(activity.auto, "state", lambda ep: {"on": True, "waiting_for_you": "Send REL_0002 to QC (status UNDER_REVIEW)"})
+    monkeypatch.setattr(auto, "state", lambda ep: {"on": True, "waiting_for_you": "Send REL_0002 to QC (status UNDER_REVIEW)"})
     now = client.get(f"/api/episodes/{EP}/activity").json()["now"]
     assert now["title"] == "Waiting" and "few seconds" not in now["detail"]

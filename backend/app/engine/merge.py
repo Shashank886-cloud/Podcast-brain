@@ -86,6 +86,7 @@ def combine(r: dict) -> dict:
     conflicts, unknown = [], {}
     revised: dict[str, tuple[str, str]] = {}
     actions_: dict[str, dict] = {}
+    gates: list[dict] = []  # QC's gate results: copied onto the asset by the console (Runbook §7, G-20), not a proposal record
     files = reply_outputs(r)
     for f in files:
         d = json.loads(f.read_text(encoding="utf-8"))
@@ -113,6 +114,9 @@ def combine(r: dict) -> dict:
                                 cur.setdefault(kk, []).extend(vv)
                             elif cur.get(kk) != vv:
                                 conflicts.append(f"{k}.{kk}: {f.name} differs from an earlier reply")
+                continue
+            if k == "gate_results" and isinstance(v, list):
+                gates += [g for g in v if isinstance(g, dict)]
                 continue
             if k not in keys:
                 if v not in (None, [], {}):
@@ -153,7 +157,7 @@ def combine(r: dict) -> dict:
                         out[k] = rec
     if actions_:
         out["record_actions"] = list(actions_.values())
-    return {"proposal": out, "conflicts": conflicts, "unknown": unknown, "files": [f.name for f in files],
+    return {"proposal": out, "conflicts": conflicts, "unknown": unknown, "files": [f.name for f in files], "gate_results": gates,
             "records": [{"object_id": oid, "object_type": PREFIX_TYPE.get(oid.split("_")[0], oid.split("_")[0]), "from": src,
                          "action": (actions_.get(oid) or {}).get("action"),
                          **({"revised_from": revised[oid][0]} if oid in revised else {})} for oid, (src, _) in seen.items()]}
@@ -307,6 +311,34 @@ def _flag_reviews_cover_pieces(b, accept: list[str], task_id: str):
                        f"The editor approved {f['flag_id']} in flag review ({(f.get('review_notes') or '').strip()})", f"{task_id}; {apr}")
 
 
+QC_GATES = ("MISREPRESENTATION", "CLAIM_UNRESOLVED", "CLAIM_UNREGISTERED", "ATTRIBUTION_MISSING", "SENSITIVITY_UNRESOLVED",
+            "CONTEXT_MISSING")
+
+
+def _copy_qc_gates(b, r: dict, gates: list[dict], task_id: str):
+    """Runbook §7: copy each QC gate result into the asset's gate_results exactly as QC gave it, for the version QC
+    evaluated. Only QC's own gates; the mechanical ones stay the validator's."""
+    if not gates:
+        return
+    oid = ((r.get("step") or {}).get("targets") or {}).get("object_id")
+    if not oid:
+        m = re.search(r"\b(REL|CAR|CMP|QTV)_\d{4}\b", (r.get("step") or {}).get("title") or "")
+        oid = m.group(0) if m else None
+    meta = actions.ASSETS.get((oid or "").split("_")[0])
+    rec = _locate(b.eid, oid) if meta else None
+    if not rec:
+        raise actions.ActionError(f"QC returned gate results, but the piece it checked ({oid or 'unknown'}) isn't in the dossier.")
+    v = rec.get("object_version")
+    mine = [g for g in gates if g.get("gate_code") in QC_GATES and str(g.get("evaluated_object_version", v)) == str(v)]
+    if not mine:
+        return
+    new = [g for g in rec.get("gate_results") or [] if not (isinstance(g, dict) and g.get("gate_code") in {x["gate_code"] for x in mine})] + mine
+    b.set_field(rec, oid, meta[2], "gate_results", new)
+    b.activity("OBJECT_UPDATED", oid, meta[2], v, None,
+               f"gate_results: {len(mine)} QC gate result(s) copied from {task_id} (no version increment, Runbook §7)",
+               f"{task_id} QC gate results", "authorised editor")
+
+
 def build_merge(b, p: dict) -> str:
     r = _merge_run(b.ep, runner.get(p.get("run_id") or ""), p)
     task_id, comp = r["task_id"], r["component"]
@@ -389,6 +421,7 @@ def build_merge(b, p: dict) -> str:
         _stamp(b, task_id, actor)
 
     _flag_reviews_cover_pieces(b, accept, task_id)
+    _copy_qc_gates(b, r, c.get("gate_results") or [], task_id)
 
     # link requests, only those the editor ticked
     applied, left = [], []

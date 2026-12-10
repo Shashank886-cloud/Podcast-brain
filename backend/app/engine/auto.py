@@ -269,6 +269,18 @@ def tick(ep: str):
     if runner._active():
         return
     p = plan.plan(ep)
+    for g in p["gates"]:
+        if g.get("kind") == "GUEST_WORDS" and actions.convention_of(ep):
+            # Shashank's standing rule (2026-12-10): a guest's own claims are signed off as the guest's own story, every time
+            oid = (g.get("targets") or {}).get("object_id")
+            try:
+                pv = actions.preview(ep, "guest_words_ok", {"object_id": oid})
+                if pv["can_confirm"]:
+                    actions.confirm(ep, pv["preview_id"])
+                    _log(ep, f"{pv['summary']}, by your standing rule (the guest's words are the guest's own story).")
+                    return
+            except actions.ActionError as e:
+                _log(ep, f"Couldn't sign off the guest's words on {oid}: {str(e)[:300]}")
     step = p["next"]
     if not step:
         gates = [g["title"] for g in p["gates"]]

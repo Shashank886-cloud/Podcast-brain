@@ -404,7 +404,8 @@ def _guest_claims(ep, eid) -> str:
     return (f" Editor's instruction (set in the Operator Console): claims spoken by the guest ({', '.join(guests)}) are the guest's "
             "own views and are not fact-checked; they stay NOT_CHECKED by the editor's decision. Present them as the guest's words, "
             f"attributed to the guest, never as statements of fact in the voice of the show or of {host}. Claims {host} makes are "
-            "checked as usual. ")
+            "checked as usual. Where the editor has signed off a guest's claim with a FACTUAL_VERIFICATION approval saying it is used as "
+            "the guest's own words, that is the person's decision Doc 05 §5A.2 asks for: treat the claim as resolved for an ATTRIBUTED use. ")
 
 
 def _idea_limit(ep) -> str:

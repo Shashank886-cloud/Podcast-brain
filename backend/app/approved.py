@@ -42,8 +42,18 @@ def qc_passed(eid: dict, oid: str, ep: str | None = None) -> bool:
     return bool(sums) and sums[-1].get("qc_outcome") in ("PASS", "PASS_WITH_NOTES")
 
 
+NO_QC = ("QTV",)  # quote cards (Shashank, 2026-12-10: "skip quality checks for the quote cards ... make it a permanent fix")
+
+
+def skips_qc(oid: str) -> bool:
+    return (oid or "")[:3] in NO_QC
+
+
 def editorial_outcome(ep: str | None, eid: dict, oid: str) -> str | None:
-    """The outcome of the piece's full quality check on its current version (or the one carried over to it)."""
+    """The outcome of the piece's full quality check on its current version (or the one carried over to it).
+    Quote cards have no quality check: they are ready for the editor as they are."""
+    if skips_qc(oid):
+        return "PASS"
     rec = record(eid, oid) or {}
     v = rec.get("object_version")
     sums = [q for q in eid.get("qc_records") or [] if q.get("object_id") == oid and q.get("qc_type") == "EVALUATION_SUMMARY"

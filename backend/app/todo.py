@@ -277,7 +277,8 @@ def todo(ep: str) -> dict:
             words = " and ".join(APPROVAL_WORDS.get(x, x.lower()) for x in need)
             title = nm.title(oid)
             outcome = approved.editorial_outcome(ep, eid, oid) or "PASS"
-            check = ("Its check asks you to look it over: pressing Approve confirms you're happy with it, and that what "
+            check = ("Quote cards skip the quality check (your rule)." if approved.skips_qc(oid) else
+                     "Its check asks you to look it over: pressing Approve confirms you're happy with it, and that what "
                      "the guest says in it is used as he said it." if outcome == "HUMAN_REVIEW_REQUIRED"
                      else "It passed its checks, with small notes." if outcome == "PASS_WITH_NOTES" else "It passed its checks.")
             why = " ".join(x for x in [f"“{title}”" if title else None, f"From {nm.when(oid)}." if nm.when(oid) else None, check] if x)

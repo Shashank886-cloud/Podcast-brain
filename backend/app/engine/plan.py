@@ -271,6 +271,17 @@ def plan(ep: str, eid: dict | None = None) -> dict:
                                   "You asked for changes (decision log)",
                                   {"object_id": aid, "object_type": otype, "change_request": asked[aid]}))
                 continue
+            if otype == "QUOTE_VERSION" and not historic:
+                # Shashank's rule (2026-12-10): quote cards skip the quality check; his Approve is the only gate
+                if picks.get(aid) is False:
+                    continue
+                ed = [x for x in eid.get("approvals") or [] if x.get("object_id") == aid and x.get("approval_type") == "EDITORIAL"
+                      and x.get("object_version") == v]
+                if not ed:
+                    gates.append(Gate("APPROVAL", f"Accept {aid} (quote cards skip the quality check: your rule)",
+                                      "Shashank, 2026-12-10: quote cards don't get a quality check", blocks=aid,
+                                      targets={"object_id": aid, "approval_type": "EDITORIAL"}))
+                continue
             if not cur_sum and not historic:
                 from .. import approved as approved_mod
                 cur_sum = approved_mod.carried_qc(ep, eid, aid)  # format/timing change only: the last full check stands
@@ -465,7 +476,7 @@ def _production(eid, steps, gates, ep_for_carry=None):
         if st in READY_FROM:
             steps.append(Step("STATUS_WRITE", "Orchestration", f"Mark {pid} ready for production (status READY)",
                               "Doc 02 §28.3: Orchestration sets READY once approvals, QC and media are in place",
-                              {"production_task_id": pid}, needs_agent=False))
+                              {"production_task_id": pid, "format": t.get("target_object_type")}, needs_agent=False))
             continue
         if st in ("READY", "IN_PROGRESS"):
             steps.append(Step("PRODUCTION", "Production Engine", f"Render {tid} v{cur_v} ({pid})",

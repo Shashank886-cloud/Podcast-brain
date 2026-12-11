@@ -515,7 +515,7 @@ def _develop(ep, step, eid):
     if revision:
         qc = [q for q in eid.get("qc_records") or [] if q.get("object_id") == aid and q.get("qc_evaluation_id") == t.get("qc_evaluation_id")]
         rec["qc_records_to_address"] = qc
-        if fmt == "REEL" and asset:
+        if fmt in ("REEL", "COMPILATION") and asset:
             from .. import reel_prep
             wt = {c: json.loads(f.read_text(encoding="utf-8")) for c in asset.get("cut_ids") or []
                   if (f := reel_prep._cache(ep) / f"{c}.json").exists()}
@@ -723,7 +723,7 @@ def _production(ep, step, eid):
                                   "(grep exits early, the writer gets SIGPIPE and the pipeline fails): capture the output first, "
                                   "e.g. `f=$(ffmpeg -hide_banner -filters 2>/dev/null); grep -qE '...' <<<\"$f\"`."
                                   + _last_failure(paths)
-                                  + (music_mod.instructions() if prd.get("target_object_type") == "REEL" else "")}
+                                  + (music_mod.instructions() if prd.get("target_object_type") in ("REEL", "COMPILATION") else "")}
     return Package("Production Engine", "PRODUCTION", prd.get("task_type") or "PRODUCTION", v, {"AST": 3}, {name: rec}, [EVIDENCE_TURN],
                    "PRODUCTION", facts=[f"Production task {pid}", f"Target {prd['target_object_id']} v{target.get('object_version')}",
                                         f"{len(rec['cuts'])} cuts", "ffprobe: " + ("found" if probes else "missing")])

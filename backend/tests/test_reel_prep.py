@@ -23,3 +23,24 @@ def test_the_request_carries_format_a_and_the_word_times(monkeypatch):
 
 def test_the_check_before_cutting_asks_for_its_own_checks():
     assert packages.QC_PRE_PRODUCTION == ["TIMESTAMP_INTEGRITY", "PRODUCTION_FEASIBILITY", "APPROVAL_VALIDITY"]
+
+
+def test_a_compilation_waits_for_its_format_then_gets_the_same_prep(monkeypatch):
+    from app import reel_prep
+    from app.engine import settings as cfg
+    eid = {"compilations": [{"compilation_id": "CMP_1", "object_version": 3}], "qc_records": [
+        {"object_id": "CMP_1", "qc_type": "EVALUATION_SUMMARY", "evaluation_stage": "PRE_PRODUCTION", "object_version": 3,
+         "qc_outcome": "REVISION_REQUIRED", "issues": ["aspect ratio undefined"]}]}
+    base = cfg.load()
+    monkeypatch.setattr(cfg, "load", lambda: {**base, "compilation_format": None})
+    assert reel_prep.pending(eid) == []
+    fmt = {**base["reel_format"], "aspect_ratio": "16:9", "resolution": "1920x1080"}
+    monkeypatch.setattr(cfg, "load", lambda: {**base, "compilation_format": fmt})
+    assert [r["compilation_id"] for r, _ in reel_prep.pending(eid)] == ["CMP_1"]
+    assert "compilation format" in reel_prep.request_text(["x"], "compilations") and "16:9" in reel_prep.request_text(["x"], "compilations")
+
+
+def test_a_stop_reads_in_plain_words():
+    from app import todo
+    assert todo.plain_words("Pre-production QC of Compilation 1 returned REVISION_REQUIRED") == \
+        "The check before cutting of Compilation 1 asked for changes"

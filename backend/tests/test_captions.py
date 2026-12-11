@@ -54,12 +54,12 @@ def test_a_script_that_draws_its_own_captions_is_left_alone():
 
 def test_the_look_is_a_setting_with_plain_names(client):
     d = client.get("/api/settings").json()
-    assert d["settings"]["captions"]["look"] == "highlight"
+    assert d["settings"]["captions"]["look"] == "pop"  # his choice, 2026-12-11
     assert [x["name"] for x in d["caption_looks"]] == ["Word highlight", "Pop", "Classic", "Boxed"]
     assert client.put("/api/settings", json={"captions": {"look": "sparkly"}}).status_code == 400
-    assert client.put("/api/settings", json={"captions": {"look": "pop"}}).json()["settings"]["captions"]["look"] == "pop"
-    assert captions.chosen() == "pop"
-    client.put("/api/settings", json={"captions": {"look": "highlight"}})
+    assert client.put("/api/settings", json={"captions": {"look": "boxed"}}).json()["settings"]["captions"]["look"] == "boxed"
+    assert captions.chosen() == "boxed"
+    client.put("/api/settings", json={"captions": {"look": "pop"}})
 
 
 @needs_ffmpeg
@@ -67,7 +67,7 @@ def test_production_is_told_to_leave_the_picture_clean():
     if not captions.available():
         pytest.skip("this FFmpeg has no subtitle renderer")
     text = captions.instructions()
-    assert captions.MARK in text and "Do NOT burn" in text and "Word highlight" in text
+    assert captions.MARK in text and "Do NOT burn" in text and "Pop" in text
 
 
 @needs_ffmpeg
@@ -104,7 +104,7 @@ def test_the_cut_comes_out_captioned_with_a_clean_copy_kept(env):
     r = runner.get("caprun")
     assert r["status"] == "awaiting_viewing", r["message"]
     ev = r["production"]["evidence"]
-    assert ev["captions"][0]["look_name"] == "Word highlight" and ev["captions"][0]["cues"] == 2
+    assert ev["captions"][0]["look_name"] == "Pop" and ev["captions"][0]["cues"] == 2
     final, clean = out["output"] / "PRD_0007_reel.mp4", out["work"] / "clean" / "PRD_0007_reel.mp4"
     assert clean.exists() and (out["output"] / "PRD_0007_reel.srt").exists()
     assert _frame(final, 1.0) != _frame(clean, 1.0)          # words drawn while someone speaks

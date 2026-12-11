@@ -83,7 +83,7 @@ export default function Settings() {
               </p>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" role="radiogroup" aria-label="Caption look">
                 {((d.caption_looks as R[]) ?? []).map((l) => {
-                  const on = (s.captions?.look ?? 'highlight') === l.key
+                  const on = (s.captions?.look ?? 'pop') === l.key
                   return (
                     <button key={l.key} type="button" role="radio" aria-checked={on} title={l.says}
                       onClick={() => { const next = { ...s, captions: { ...(s.captions ?? {}), look: l.key } }; setS(next); save(next) }}

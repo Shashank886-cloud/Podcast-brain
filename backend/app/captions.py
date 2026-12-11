@@ -49,7 +49,7 @@ LOOKS = {
                     "(the look the show used first).", 0, "", False, False, 0.046),
     "boxed": Look("Boxed", "White words on a dark see-through bar, a whole phrase at a time, like film subtitles.", 0, "", False, True, 0.044),
 }
-DEFAULT = "highlight"
+DEFAULT = "pop"  # Shashank, 2026-12-11: "I like the pop style"
 
 
 def chosen() -> str:

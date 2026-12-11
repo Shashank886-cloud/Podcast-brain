@@ -34,7 +34,7 @@ DEFAULTS = {"auto_run": {k: False for k in AUTO_KINDS}, "models": {c: "" for c i
                                                      "words as spoken",
                                    "music": "the same soft background music as the reels"},
             # the caption look the console burns into every finished video (app/captions.py; Shashank, 2026-12-11)
-            "captions": {"look": "highlight"},
+            "captions": {"look": "pop"},
             # how much Claude makes per episode: 0 means no limit (pieces_for)
             "pieces": {"episodes": {}},
             # who is on the show: the host is the same every episode, the guest is typed per episode (people_for)

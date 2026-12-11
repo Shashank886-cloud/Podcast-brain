@@ -431,9 +431,13 @@ def _after_reserve(run_id, ep, eid, pkg, task_id, blocks, steps, ws, lib, tk, op
             att.append(str(p))
         steps.append(_tk_run([opk, "checkpoint", str(ws), "--note",
                               f"{ep}: {task_id} {pkg.component} reserved ({', '.join(f'{a}–{b[-4:]}' for a, b in blocks.values())})"]))
-        tr = _tk_run([opk, "transfer", str(ws), "--episode", ep, "--task", task_id, "--component", pkg.component,
-                      "--starter", str(starter), *(["--attach", *att] if att else []),
-                      "--expected", pkg.expected or "Structured handoff ending with one JSON block"])
+        cmd = [opk, "transfer", str(ws), "--episode", ep, "--task", task_id, "--component", pkg.component,
+               "--starter", str(starter), *(["--attach", *att] if att else []),
+               "--expected", pkg.expected or "Structured handoff ending with one JSON block"]
+        tr = _tk_run(cmd)
+        if tr["exit_code"] != 0 and only_outside_episodes(tr.get("output") or ""):
+            steps.append(tr)
+            tr = _tk_run(cmd + ["--allow-unchecked"])
         steps.append(tr)
         if any(s["exit_code"] != 0 for s in steps[1:]):
             raise RunProblem(f"A toolkit step failed while preparing {task_id}. Nothing was sent to Claude and the "
@@ -445,6 +449,19 @@ def _after_reserve(run_id, ep, eid, pkg, task_id, blocks, steps, ws, lib, tk, op
             planned_turns=pkg.turns, redact=pkg.redact_preliminary)
     _agent_folder(run_id, out_dir, pkg.redact_preliminary)
     return task_id
+
+
+OUTSIDE_EPISODES = ("Podcast Brain/Cross-episode Compilations/",)
+
+
+def only_outside_episodes(output: str) -> bool:
+    """The toolkit refuses a transfer while any workspace file changed since the checkpoint. A cross-episode compilation
+    being cut writes its video for minutes, so every episode task failed to start meanwhile (Ritu, 2026-12-11). Those
+    files are outside every episode and its dossier, so they don't block an episode's task."""
+    if "UNCHECKPOINTED CHANGES" not in output:
+        return False
+    paths = re.findall(r"^\s*(?:changed/new|missing)\s+(.+?)\s*$", output, re.M)
+    return bool(paths) and all(p.startswith(OUTSIDE_EPISODES) for p in paths)
 
 
 def _agent_folder(run_id: str, out_dir: Path, redact):

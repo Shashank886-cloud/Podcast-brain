@@ -61,3 +61,25 @@ def test_no_fact_check_reaches_the_to_do_when_fact_checking_is_off(monkeypatch):
     for mode, shown in (("off", False), ("all", True)):
         monkeypatch.setattr(cfg, "load", lambda m=mode: {**base, "fact_check": m})
         assert cfg.skips_fact_check("EP_X", eid, eid["factual_claims"][0]) is (not shown)
+
+
+def test_a_cross_episode_cut_does_not_stop_episode_tasks():
+    # Ritu, 2026-12-11: a cross-episode compilation was being cut, and every episode task failed to start
+    from app.engine import runner
+    out = ("UNCHECKPOINTED CHANGES: 1 changed/new, 0 missing\n"
+           "  changed/new  Podcast Brain/Cross-episode Compilations/work/compilation-2/cut/final.mp4\n"
+           "Checkpoint the workspace before building a transfer package (or pass --allow-unchecked).")
+    assert runner.only_outside_episodes(out)
+    assert not runner.only_outside_episodes(out + "\n  changed/new  Podcast Brain/Episode Workspaces/EP_0001/x.json")
+    assert not runner.only_outside_episodes("some other failure")
+
+
+def test_a_stop_shows_even_after_auto_run_turned_itself_off(monkeypatch):
+    # Ritu, 2026-12-11: the home page said "Nothing needs you" after auto-run gave up on a step
+    from app import todo
+    from app.engine import auto
+    monkeypatch.setattr(auto, "state", lambda ep: {"on": False, "log": [],
+                                                   "waiting_for_you": "Develop the reel for OPP_0012: it keeps failing to start."})
+    jobs = todo.todo("EP_0003")["jobs"]
+    stop = [j for j in jobs if j["id"] == "auto-waiting"]
+    assert stop and "one of your post ideas" in stop[0]["why"] and "OPP_" not in stop[0]["why"]

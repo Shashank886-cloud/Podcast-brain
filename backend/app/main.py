@@ -390,6 +390,28 @@ def settings_put(body: dict = Body(...)):
         raise HTTPException(400, str(e))
 
 
+@app.get("/api/playbook")
+def playbook_get():
+    """The show's reel playbook, whether the editor has changed it, and what Claude has learned from their decisions."""
+    from . import playbook
+    return playbook.info()
+
+
+@app.put("/api/playbook")
+def playbook_put(body: dict = Body(...)):
+    from . import playbook
+    try:
+        return playbook.save(str(body.get("text") or ""))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/playbook/reset")
+def playbook_reset():
+    from . import playbook
+    return playbook.reset()
+
+
 @app.get("/api/episodes/{ep}/pieces")
 def pieces_get(ep: str):
     """How much Claude makes for this episode: ideas to find and pieces per format (0 = no limit)."""

@@ -377,7 +377,8 @@ def _discovery(ep, step, eid):
          "TOPICS": "NONE", "STORIES": "NONE", "INSIGHTS": "NONE", "SPEAKER CLAIMS": "NONE", "SENSITIVITY FLAGS": "NONE",
          "OPPORTUNITIES": "NONE", "QUOTES": "NONE", "DEVELOPMENT SELECTION MODE": "HUMAN_SHORTLIST",
          "AUTO_THRESHOLD CONFIGURATION": "Not applicable",
-         "EDITORIAL CONFIGURATION": "No brand, audience or platform configuration has been approved. Apply the Document 03 defaults and do not invent brand settings.",
+         "EDITORIAL CONFIGURATION": _reel_playbook("discovery") + "\n\nNo other brand, audience or platform configuration has been approved. "
+                                    "Apply the Document 03 defaults for everything the playbook doesn't cover and do not invent brand settings.",
          "QTV": "NONE (discovery creates no quote versions, Section 17.8)",
          "ADDITIONAL RESERVED IDS": "NONE. Activity entries are written by the operator at synchronisation.",
          "ACCEPTED QUOTE RECOMMENDATIONS (QUOTE_DEVELOPMENT only)": "Not applicable",
@@ -414,6 +415,12 @@ def _guest_claims(ep, eid) -> str:
             f"attributed to the guest, never as statements of fact in the voice of the show or of {host}. Claims {host} makes are "
             "checked as usual. Where the editor has signed off a guest's claim with a FACTUAL_VERIFICATION approval saying it is used as "
             "the guest's own words, that is the person's decision Doc 05 §5A.2 asks for: treat the claim as resolved for an ATTRIBUTED use. ")
+
+
+def _reel_playbook(stage: str) -> str:
+    """The show's reel playbook and the editor's past reel decisions (app/playbook.py; Shashank, 2026-12-11)."""
+    from .. import playbook
+    return playbook.for_claude(stage)
 
 
 def _idea_limit(ep) -> str:
@@ -555,9 +562,11 @@ def _develop(ep, step, eid):
               f"CURRENT {label} OBJECT VERSION": str(asset.get("object_version")) if asset else "NONE",
               "CURRENT TRANSCRIPT VERSION ID": str((eid.get("episode") or {}).get("current_transcript_version_id")),
               "SOURCE ASSET IDS": ", ".join(a["asset_id"] for a in eid.get("source_assets") or []),
-              "OPERATOR CONFIGURATION": _operator_config(fmt),
+              "OPERATOR CONFIGURATION": _operator_config(fmt) + ("\nCreative direction for choosing and cutting the moment: the show's reel "
+                                                                 "playbook, given in full under OPERATOR INSTRUCTIONS." if fmt == "REEL" else ""),
               "ADDITIONAL IDS": "NONE",
-              "OPERATOR INSTRUCTIONS": qc_note + _guest_claims(ep, eid) + "Run pass 1, then pass 2, in this one conversation. " + _facts_block(eid, _unattributed(eid))})
+              "OPERATOR INSTRUCTIONS": qc_note + _guest_claims(ep, eid) + "Run pass 1, then pass 2, in this one conversation. " + _facts_block(eid, _unattributed(eid))
+                                       + ("\n\n" + _reel_playbook("reel") if fmt == "REEL" else "")})
     for lab in kit.labels(kit.starter_path(comp).read_text(encoding="utf-8")):
         if lab in ("SOURCE SEGMENTS", "SPEAKER RECORDS", "OPPORTUNITY RECORD", "RELATED TOPICS", "RELATED STORIES", "RELATED INSIGHTS",
                    "QUOTE VERSIONS", "CLAIM RECORDS", "SENSITIVITY FLAGS", "RELATED TOPICS, STORIES AND INSIGHTS", "CONVERSATION MAP"):
@@ -612,7 +621,8 @@ def _qc(ep, step, eid):
          "OPERATOR INSTRUCTIONS": quick + "You see only the records, never the developing agent's conversation (QC independence). "
                                   "Do not change editorial records, verification statuses, dispositions or approvals. Propose QC records only."
                                   + (_guest_claims(ep, eid) + "A guest claim that is NOT_CHECKED for this reason is not a QC failure by "
-                                     "itself when the piece attributes it to the guest." if _guest_claims(ep, eid) else "")}
+                                     "itself when the piece attributes it to the guest." if _guest_claims(ep, eid) else "")
+                                  + ("\n\n" + _reel_playbook("qc") if otype == "REEL" and stage not in ("PRE_PRODUCTION", "POST_PRODUCTION") else "")}
     return Package("Quality Control", "QC", f"QC_{stage}", v, {"QC": len(checks) + 2}, {name: rec}, [], "QC",
                    facts=[f"{len(checks)} required checks", f"Stage {stage}"])
 

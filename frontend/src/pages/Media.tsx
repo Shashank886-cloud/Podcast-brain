@@ -2,7 +2,7 @@ import { useExpert } from '../mode'
 import { useEffect, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Film, Image as ImageIcon, Music, Upload } from 'lucide-react'
+import { FileText, Film, FolderClosed, Image as ImageIcon, Music, Play, Upload } from 'lucide-react'
 import { type R } from '../api'
 import { Card, Empty, ErrorBox, H2, IdChip, Loading, PageHeader } from '../ui'
 import { fmtBytes } from './Sources'
@@ -59,15 +59,17 @@ export default function Media() {
     x.onerror = () => { setBusy(false); setMsg({ ok: false, text: 'The upload was cut off. Try again.' }) }
     x.send(file)
   }
-  const groups = [['Source Media', 'Episode media'], ['Final Deliverables', 'Rendered outputs and frame grabs']] as const
   return (
     <div>
-      <PageHeader eyebrow={expert ? <span><span className="font-mono">{ep}</span> › Media</span> : undefined} title={expert ? 'Media' : 'Media'}
-        sub="Upload the episode's video or audio, and watch the media and the rendered outputs. An upload goes into Source Media; the Input Manager registers it as a source asset in its next task." />
+      <PageHeader eyebrow={expert ? <span><span className="font-mono">{ep}</span> › Media</span> : undefined} title="Media"
+        sub={expert ? "Upload the episode's video or audio, and watch the media and the rendered outputs. An upload goes into Source Media; the Input Manager registers it as a source asset in its next task."
+          : "Everything made for this episode, sorted by piece. Click any picture or video to see it large."} />
       <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,0.9fr)] gap-6">
         <div>
-          <H2>Player</H2>
-          <Card>{playing ? <><div className="mb-2 font-mono text-[12.5px]">{playing.path}</div><Player key={playing.path} ep={ep} item={playing} /></> : <Empty title="No video or audio yet." next="Upload it on the right." />}</Card>
+          <H2>{playing ? 'Now showing' : 'Player'}</H2>
+          <Card>{playing ? <><div className="mb-2 text-[13.5px]" title={playing.path}>
+            {expert ? <span className="font-mono text-[12.5px]">{playing.path}</span> : <><span className="font-semibold">{playing.group_title}</span> · {playing.style ? `${playing.style} look · ` : ''}{playing.label}</>}
+          </div><Player key={playing.path} ep={ep} item={playing} /></> : <Empty title="No video or audio yet." next="Upload it on the right." />}</Card>
         </div>
         <div>
           <H2>Upload from this computer</H2>
@@ -79,27 +81,124 @@ export default function Media() {
             {msg && <p role={msg.ok ? 'status' : 'alert'} className={msg.ok ? 'text-ok-fg' : 'text-bad-fg'}>{msg.text}</p>}
             <p className="text-[12px] text-muted">The console checks the file with ffprobe and keeps its fingerprint. It does not send media anywhere.</p>
           </Card>
-          {q.isLoading && <Loading />}
-          {q.error && <ErrorBox error={q.error} what="the media" />}
-          {groups.map(([folder, label]) => {
-            const list = items.filter((i) => i.folder === folder)
-            return (
-              <div key={folder}>
-                <H2>{label}</H2>
-                {list.length === 0 ? <p className="text-[13px] text-muted">None.</p> : (
-                  <div className="space-y-1.5">{list.map((i) => (
-                    <button key={i.path} onClick={() => setSp({ play: i.path })} className={`flex w-full items-start gap-2 rounded-lg border px-3 py-2 text-left text-[13px] ${playing?.path === i.path ? 'border-accent bg-accent-soft' : 'border-line bg-surface hover:border-accent'}`}>
-                      {i.kind === 'video' ? <Film size={15} className="mt-0.5 shrink-0" aria-hidden /> : i.kind === 'image' ? <ImageIcon size={15} className="mt-0.5 shrink-0" aria-hidden /> : <Music size={15} className="mt-0.5 shrink-0" aria-hidden />}
-                      <span className="min-w-0 flex-1"><span className="block truncate font-mono text-[12px]">{i.path.replace(folder + '/', '')}</span>
-                        <span className="text-[12px] text-muted">{fmtBytes(i.bytes)}{i.summary?.duration_seconds ? ` · ${Math.round(i.summary.duration_seconds)} s` : ''}{i.summary?.width ? ` · ${i.summary.width}×${i.summary.height}` : ''} · {i.registered ? <>registered as <IdChip id={i.asset_id} link={false} /></> : 'not registered yet'}</span></span>
-                    </button>
-                  ))}</div>
-                )}
-              </div>
-            )
-          })}
         </div>
       </div>
+      {q.isLoading && <Loading />}
+      {q.error && <ErrorBox error={q.error} what="the media" />}
+      <Library ep={ep} items={items} playing={playing?.path} expert={expert} onPick={(i) => { setSp({ play: i.path }); window.scrollTo({ top: 0, behavior: 'smooth' }) }} />
     </div>
   )
+}
+
+const SECTIONS: [string, string, string][] = [
+  ['recording', 'Episode recording', 'The video, audio and subtitles the episode was made from.'],
+  ['reels', 'Reels', 'Short vertical videos, one card per reel.'],
+  ['compilations', 'Compilations', 'Longer cuts that join several moments.'],
+  ['carousels', 'Carousels', 'Slide images, in each look.'],
+  ['quotes', 'Quote cards', 'Single images with a line from the episode.'],
+  ['other', 'Other finished files', 'Files that don\'t belong to one piece.'],
+]
+const ASPECT: Record<string, string> = { recording: '16 / 9', reels: '9 / 16', compilations: '16 / 9', carousels: '4 / 5', quotes: '4 / 5', other: '1 / 1', working: '16 / 9' }
+
+type Pick = (i: R) => void
+interface Group { key: string; title: string; items: R[] }
+
+function groupsOf(list: R[]): Group[] {
+  const m = new Map<string, Group>()
+  for (const i of list) {
+    const k = i.group ?? 'other'
+    if (!m.has(k)) m.set(k, { key: k, title: i.group_title ?? 'Other', items: [] })
+    m.get(k)!.items.push(i)
+  }
+  return [...m.values()].sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }))
+}
+
+function Library({ ep, items, playing, expert, onPick }: { ep: string; items: R[]; playing?: string; expert: boolean; onPick: Pick }) {
+  const [showWork, setShowWork] = useState(false)
+  if (!items.length) return null
+  const working = items.filter((i) => i.section === 'working')
+  return (
+    <div aria-label="Media library">
+      {SECTIONS.map(([key, title, hint]) => {
+        const list = items.filter((i) => (i.section ?? 'other') === key)
+        if (!list.length) return null
+        const gs = groupsOf(list)
+        return (
+          <section key={key} aria-label={title}>
+            <H2 right={<span className="text-[12.5px] text-muted">{hint}</span>}>{title} <span className="ml-1 text-[13px] font-medium text-muted">{key === 'recording' ? list.length : gs.length}</span></H2>
+            <div className="space-y-4">{gs.map((g) => <GroupCard key={g.key} ep={ep} g={g} section={key} playing={playing} expert={expert} onPick={onPick} />)}</div>
+          </section>
+        )
+      })}
+      {working.length > 0 && (
+        <section aria-label="Working files" className="mt-8">
+          <button aria-expanded={showWork} onClick={() => setShowWork(!showWork)} className="flex w-full items-center gap-2 rounded-xl border border-dashed border-line bg-surface-2 px-4 py-3 text-left text-[13.5px]">
+            <span aria-hidden className={`inline-block transition-transform ${showWork ? 'rotate-90' : ''}`}>›</span>
+            <FolderClosed size={16} aria-hidden className="text-muted" />
+            <span className="font-semibold">Working files</span><span className="text-muted">({working.length})</span>
+            <span className="ml-auto text-[12.5px] text-muted">Frames and drafts Claude used while cutting. Kept for checking; you don't need them.</span>
+          </button>
+          {showWork && <div className="mt-3 space-y-4">{groupsOf(working).map((g) => <GroupCard key={g.key} ep={ep} g={g} section="working" playing={playing} expert={expert} onPick={onPick} small />)}</div>}
+        </section>
+      )}
+    </div>
+  )
+}
+
+function GroupCard({ ep, g, section, playing, expert, onPick, small }: { ep: string; g: Group; section: string; playing?: string; expert: boolean; onPick: Pick; small?: boolean }) {
+  const styles = [...new Set(g.items.map((i) => i.style).filter(Boolean))] as string[]
+  const rows: [string | null, R[]][] = styles.length ? styles.map((s) => [s, g.items.filter((i) => i.style === s)]) : [[null, g.items]]
+  const videos = g.items.filter((i) => i.kind === 'video').sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0))
+  const newest = section !== 'working' && section !== 'recording' && videos.length > 1 ? videos[0].path : null
+  return (
+    <Card className="p-4" aria-label={g.title}>
+      {section !== 'recording' && <h3 className="mb-3 font-display text-[15px] font-bold">{g.title}</h3>}
+      <div className="space-y-3">{rows.map(([style, list]) => (
+        <div key={style ?? 'all'}>
+          {style && <div className="mb-1.5 text-[12.5px] font-semibold text-muted">{style} look</div>}
+          <div className={`grid gap-3 ${small ? 'grid-cols-[repeat(auto-fill,minmax(120px,1fr))]' : section === 'reels' || section === 'carousels' || section === 'quotes' ? 'grid-cols-[repeat(auto-fill,minmax(130px,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(180px,1fr))]'}`}>
+            {[...list].sort((a, b) => (a.kind === 'video' && b.kind === 'video' ? (b.modified ?? 0) - (a.modified ?? 0) : 0)).map((i) => (
+              <Tile key={i.path} ep={ep} i={i} section={section} on={playing === i.path} expert={expert} onPick={onPick}
+                badge={newest === null ? undefined : i.path === newest ? 'Newest' : i.kind === 'video' ? 'Earlier cut' : undefined} />
+            ))}
+          </div>
+        </div>
+      ))}</div>
+    </Card>
+  )
+}
+
+function Tile({ ep, i, section, on, expert, onPick, badge }: { ep: string; i: R; section: string; on: boolean; expert: boolean; onPick: Pick; badge?: string }) {
+  const w = i.summary?.width, h = i.summary?.height
+  const aspect = w && h && i.kind !== 'audio' ? `${w} / ${h}` : ASPECT[section] ?? '16 / 9'
+  const meta = [i.summary?.duration_seconds ? fmtDur(i.summary.duration_seconds) : null, fmtBytes(i.bytes)].filter(Boolean).join(' · ')
+  return (
+    <button onClick={() => onPick(i)} title={i.path} aria-label={`${i.group_title ?? ''} ${i.style ? i.style + ' ' : ''}${i.label ?? i.name}`.trim()}
+      className={`group flex flex-col overflow-hidden rounded-xl border text-left ${on ? 'border-accent ring-2 ring-accent' : 'border-line hover:border-accent'}`}>
+      <div className="relative flex w-full items-center justify-center overflow-hidden bg-[#15151c]" style={{ aspectRatio: aspect, maxHeight: 300 }}>
+        {i.kind === 'image' ? <img src={src(ep, i.path)} alt="" loading="lazy" className="h-full w-full object-contain" />
+          : i.kind === 'video' ? <>
+            <video src={`${src(ep, i.path)}#t=0.5`} preload="metadata" muted playsInline className="h-full w-full object-contain" aria-hidden />
+            <span className="absolute inset-0 flex items-center justify-center"><span className="rounded-full bg-black/55 p-3 text-white group-hover:bg-accent-strong"><Play size={20} aria-hidden fill="currentColor" /></span></span>
+          </>
+          : i.kind === 'audio' ? <Music size={32} className="text-white/70" aria-hidden />
+          : <FileText size={32} className="text-white/70" aria-hidden />}
+        {badge && <span className={`absolute left-2 top-2 rounded-full px-2 py-0.5 text-[11px] font-semibold ${badge === 'Newest' ? 'bg-accent-strong text-on-accent' : 'bg-black/60 text-white'}`}>{badge}</span>}
+      </div>
+      <div className="w-full bg-surface px-2.5 py-2">
+        <div className="flex items-center gap-1.5 text-[13px] font-semibold">
+          {i.kind === 'video' ? <Film size={13} aria-hidden className="shrink-0 text-muted" /> : i.kind === 'image' ? <ImageIcon size={13} aria-hidden className="shrink-0 text-muted" /> : <Music size={13} aria-hidden className="shrink-0 text-muted" />}
+          <span className="truncate">{i.label ?? i.name}</span>
+        </div>
+        <div className="truncate text-[11.5px] text-muted">{meta}{i.note ? ` · ${i.note}` : ''}</div>
+        {expert && <div className="mt-0.5 truncate font-mono text-[11px] text-muted">{i.path.replace(i.folder + '/', '')}</div>}
+        {expert && <div className="text-[11px] text-muted">{i.registered ? <>registered as <IdChip id={i.asset_id} link={false} /></> : 'not registered yet'}</div>}
+      </div>
+    </button>
+  )
+}
+
+function fmtDur(s: number) {
+  const t = Math.round(s)
+  return t < 60 ? `${t} s` : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`
 }

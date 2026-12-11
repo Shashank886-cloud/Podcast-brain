@@ -162,9 +162,9 @@ def test_cut_makes_a_wide_video_without_captions(cx, monkeypatch, tmp_path):
             "opening": cx.resolve({"episode_id": EP, "from": host["id"], "to": host["id"]}, {}),
             "parts": [dict(cx.resolve({"episode_id": EP, "from": guest["id"], "to": guest["id"]}, {}), chapter="c")]}
     st = cx.load()
-    st["compilations"].insert(0, {"id": "compilation-1", "number": 1, "status": "cutting", "plan": plan})
+    st["compilations"].insert(0, {"id": "compilation-1", "number": 1, "status": "cutting", "plan": plan, "cut_run": "r1"})
     cx.save(st)
-    cx._cut("compilation-1")
+    cx._cut("compilation-1", "r1")
     c = cx._get("compilations", "compilation-1")
     assert c["status"] == "made", c["message"]
     out = cx.file_path(c["video"])
@@ -174,7 +174,7 @@ def test_cut_makes_a_wide_video_without_captions(cx, monkeypatch, tmp_path):
     folder = out.parent
     assert (folder / "YouTube timestamps.txt").read_text().startswith("0:00 The question")
     assert not out.with_suffix(".srt").exists()
-    assert not (cx.root() / "work" / "compilation-1" / "cut").exists()      # the big clips don't stay behind
+    assert not list((cx.root() / "work" / "compilation-1").glob("cut*"))      # the big clips don't stay behind
     with pytest.raises(cx.CrossProblem):
         cx.file_path("../../etc/passwd")
 
@@ -189,3 +189,56 @@ def test_api_lists_episodes(client):
     d = client.get("/api/compilations").json()
     assert {"episodes", "ready", "busy", "latest_scan", "compilations"} <= set(d)
     assert client.post("/api/compilations/compilation-99/cut").status_code == 400
+
+
+def _stuck(cx, status="cutting", **kw):
+    st = cx.load()
+    st["compilations"].insert(0, dict({"id": "compilation-1", "number": 1, "status": status, "plan": {"title": "t"}}, **kw))
+    cx.save(st)
+
+
+def test_a_job_left_running_by_a_closed_console_never_blocks(cx):
+    """Found on the Mac, 2026-12-11: a compilation left "cutting" blocked every new cut."""
+    _stuck(cx)
+    assert cx.busy() is None
+    c = cx._get("compilations", "compilation-1")
+    assert c["status"] == "cut_failed" and "Press the button again" in c["message"]
+    _stuck(cx, "planning")
+    cx.recover()
+    assert cx._get("compilations", "compilation-1")["status"] == "plan_failed"
+
+
+def test_a_running_cut_cant_be_started_twice(cx, monkeypatch):
+    _stuck(cx, "planned", plan={"title": "t", "episodes": []})
+    monkeypatch.setattr(cx.shutil, "which", lambda x: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(cx, "episodes", lambda: [])
+    started = []
+    monkeypatch.setattr(cx, "_start", lambda kind, oid, fn, *a, background=True: started.append(a))
+    cx.cut("compilation-1")
+    assert cx.busy()["id"] == "compilation-1"          # this console is doing it
+    with pytest.raises(cx.CrossProblem, match="already working"):
+        cx.cut("compilation-1")
+    assert len(started) == 1
+    cx._running.discard("compilation-1")
+
+
+def test_an_old_cut_never_overwrites_a_newer_one(cx, monkeypatch):
+    _stuck(cx, "cutting", cut_run="new", plan={"title": "t", "episodes": [], "parts": [], "opening": None})
+    monkeypatch.setattr(cx, "_run", lambda *a, **k: None)
+    monkeypatch.setattr(cx, "_clip", lambda *a, **k: None)
+    cx._cut("compilation-1", "old")
+    c = cx._get("compilations", "compilation-1")
+    assert c["status"] == "cutting" and not c.get("video")    # the newer cut's status is left alone
+
+
+def test_a_leftover_ffmpeg_is_stopped(cx):
+    import shutil as sh
+    if not sh.which("ffmpeg"):
+        pytest.skip("FFmpeg isn't installed here")
+    folder = cx.root() / "work" / "compilation-1" / "cut-old"
+    folder.mkdir(parents=True)
+    p = subprocess.Popen(["ffmpeg", "-v", "error", "-re", "-f", "lavfi", "-i", "color=c=black:s=64x64:d=60", "-f", "null", "-"])
+    (folder / cx.PIDFILE).write_text(str(p.pid))
+    assert cx.stop_leftover_cuts() == 1
+    p.wait(timeout=10)
+    assert not folder.exists()

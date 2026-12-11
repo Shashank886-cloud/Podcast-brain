@@ -107,7 +107,7 @@ def test_the_cut_comes_out_captioned_with_a_clean_copy_kept(env):
     assert ev["captions"][0]["look_name"] == "Pop" and ev["captions"][0]["cues"] == 2
     final, clean = out["output"] / "PRD_0007_reel.mp4", out["work"] / "clean" / "PRD_0007_reel.mp4"
     assert clean.exists() and (out["output"] / "PRD_0007_reel.srt").exists()
-    assert _frame(final, 1.0) != _frame(clean, 1.0)          # words drawn while someone speaks
+    assert _frame(final, 1.3) != _frame(clean, 1.3)  # words drawn while someone speaks
     assert ev["outputs"][0]["decode_check"].startswith("clean")
     assert (out["work"] / "captioned_PRD_0007_reel.png").exists()  # Claude's quality check sees the captions
     assert "Captions added by the console" in production.evidence_text(r, "Watched it.")

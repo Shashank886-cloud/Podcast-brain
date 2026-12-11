@@ -4,6 +4,7 @@ The planner only reads. It returns the next runnable steps and the human gates t
 anything back. It never decides a human gate (Doc 04 §2.7, Doc 06 §8.4)."""
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import asdict, dataclass, field
 
@@ -81,9 +82,26 @@ def _wrapped_up(ep) -> str | None:
             cells = [c.strip() for c in line.strip().strip("|").split("|")]
             if len(cells) > 2 and cells[1].startswith("Change request:"):
                 return None   # newer than any wrap-up (rows are newest first): the editor reopened the episode
+            if len(cells) > 2 and cells[1].lower().startswith("reopen"):
+                return None   # the editor reopened the episode
             if len(cells) > 2 and cells[1].lower().startswith("wrap up"):
+                if _added_since(ep, cells[0]):
+                    return None   # a new video or audio added after the wrap-up reopens it (Shashank, 2026-12-11)
                 return f"{cells[0][:16].replace('T', ' ')}: “{cells[1]}”"
     return None
+
+
+def _added_since(ep, when: str) -> bool:
+    """Was a video, audio or transcript imported after this time? Ritu (EP_0001) was wrapped up as a test with no audio;
+    adding her master cut later must bring the episode back, not leave it stopped."""
+    for rec in (store.episode_dir(ep) / "Source Media").glob("*.import.json"):
+        try:
+            r = json.loads(rec.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if (r.get("imported_at") or "") > when and (rec.parent / (r.get("file_name") or "")).is_file():
+            return True
+    return False
 
 
 def quote_picks(ep: str) -> dict[str, bool]:

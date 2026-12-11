@@ -33,3 +33,19 @@ def test_a_stop_with_nothing_else_on_the_to_do_is_shown_there(client, monkeypatc
     if t["jobs"] and job is None:
         pytest.skip("the fixture episode has other to-do items, which already tell the editor what to do")
     assert job and job["action"]["type"] == "auto_start" and "REL_0002" not in job["why"] and "status" not in job["why"]
+
+
+def test_a_new_video_reopens_a_wrapped_up_episode(tmp_path, monkeypatch):
+    # Shashank, 2026-12-11: Ritu was wrapped up as a test with no audio; uploading her video must bring her back.
+    import json
+    from app import store
+    from app.engine import plan
+    monkeypatch.setattr(store, "episode_dir", lambda ep: tmp_path)
+    (tmp_path / "Human Decisions and Approvals").mkdir()
+    (tmp_path / "Human Decisions and Approvals" / "decision_log.md").write_text(
+        "| 2026-12-07T18:11:09+05:30 | Wrap up the test now | EP_X | scope | S | r |\n", encoding="utf-8")
+    assert plan._wrapped_up("EP_X")
+    (tmp_path / "Source Media").mkdir()
+    (tmp_path / "Source Media" / "v.mp4").write_bytes(b"x")
+    (tmp_path / "Source Media" / "v.mp4.import.json").write_text(json.dumps({"file_name": "v.mp4", "imported_at": "2026-12-11T18:38:15+05:30"}))
+    assert plan._wrapped_up("EP_X") is None

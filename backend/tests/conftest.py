@@ -21,10 +21,26 @@ def tree_hashes(root: Path) -> dict[str, str]:
 os.environ.setdefault("PB_ROMANIZE", "builtin")   # captions: no Claude call in tests (app/romanize.py)
 
 
+BIG = 20 * 1024 * 1024
+
+
+def _copy(src, dst):
+    """Episode videos are linked, not copied: each test run copied the whole workspace (2 GB+ with the videos) and the
+    leftover runs filled Shashank's disk on 2026-12-11. Tests never write to a video; the real-workspace hash check
+    would catch it if one did."""
+    if os.path.getsize(src) > BIG:
+        try:
+            os.link(src, dst)
+            return dst
+        except OSError:
+            pass
+    return shutil.copy2(src, dst)
+
+
 @pytest.fixture(scope="session")
 def scratch_ws(tmp_path_factory) -> Path:
     dst = tmp_path_factory.mktemp("ws") / "Podcast_Brain_Workspace"
-    shutil.copytree(REAL_WS, dst, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(REAL_WS, dst, ignore=shutil.ignore_patterns("__pycache__"), copy_function=_copy)
     # The console's own run records and settings stay out of tests too: loading the real runs folder
     # in a second process marks a run that the open console is still doing as interrupted.
     os.environ.setdefault("PB_RUNS_DIR", str(dst.parent / "runs"))

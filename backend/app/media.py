@@ -3,6 +3,7 @@ them to the built-in player. Uploading only puts the file in Source Media; the I
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from pathlib import Path
 
@@ -48,6 +49,62 @@ def safe_path(ep: str, rel: str) -> Path:
     return p
 
 
+SECTIONS = {"REL": "reels", "CMP": "compilations", "CAR": "carousels", "QTV": "quotes"}
+
+
+def _placer(eid: dict):
+    """Where a file belongs on the Media page, in plain words: which section, which piece, what it is.
+    Shashank (2026-12-11): the list of raw paths was cluttered; group it with proper headings."""
+    from .todo import Namer
+    nm = Namer(eid)
+    prd = {str(p.get("production_task_id")): p for p in eid.get("production_tasks") or []}
+
+    def piece(oid: str | None, version=None) -> str:
+        if not oid:
+            return "A piece"
+        name, title = nm.piece(oid), nm.title(oid)
+        return f"{name}{f' · version {version}' if version not in (None, '', 1, '1') else ''}{f': {title}' if title else ''}"
+
+    def place(folder: str, parts: tuple[str, ...], kind: str) -> dict:
+        stem = Path(parts[-1]).stem
+        if folder == "Source Media":
+            label = {"video": "Episode video", "audio": "Episode audio", "subtitles": "Subtitles", "image": "Picture"}[kind]
+            return {"section": "recording", "group": "recording", "group_title": "Episode recording", "label": label}
+        if parts[0] == "Carousel images" and len(parts) >= 2:
+            cid, _, ver = parts[1].partition(" v")
+            if len(parts) == 4 and kind == "image":
+                m = re.search(r"slide_(\d+)", stem)
+                return {"section": "carousels", "group": parts[1], "group_title": piece(cid, ver), "style": parts[2],
+                        "label": f"Slide {int(m.group(1))}" if m else stem}
+            return {"section": "working", "group": parts[1], "group_title": piece(cid, ver), "label": stem}
+        p = prd.get(parts[0])
+        if p is not None or re.fullmatch(r"PRD_\d+", parts[0]):
+            oid = (p or {}).get("target_object_id")
+            ver = (p or {}).get("target_object_version")
+            title = piece(oid) if oid else "Made by the console"
+            sec = SECTIONS.get((oid or "")[:3], "other")
+            if len(parts) == 2:
+                label = {"video": "Finished video", "audio": "Finished audio", "image": "Picture" if sec != "quotes" else "Quote card",
+                         "subtitles": "Captions"}[kind]
+                return {"section": sec, "group": oid or parts[0], "group_title": title, "label": label,
+                        "note": f"version {ver}" if ver not in (None, "") else None}
+            m = re.match(r"(\d+)_", stem)
+            label = f"Frame {int(m.group(1))}" if kind == "image" and m else stem
+            sub = parts[-2].replace("_", " ")
+            return {"section": "working", "group": oid or parts[0], "group_title": title, "label": label,
+                    "note": f"{sub}{f', version {ver}' if ver not in (None, '') else ''}"}
+        return {"section": "other", "group": parts[0] if len(parts) > 1 else "other",
+                "group_title": parts[0] if len(parts) > 1 else "Other finished files", "label": stem}
+    return place
+
+
+def _safe_place(place, folder: str, parts: tuple[str, ...], kind: str) -> dict:
+    try:
+        return place(folder, parts, kind)
+    except Exception:  # noqa: BLE001 - an odd file name must never break the Media page
+        return {"section": "other", "group": "other", "group_title": "Other finished files", "label": Path(parts[-1]).stem}
+
+
 def listing(ep: str) -> dict:
     base = store.episode_dir(ep)
     eid = store.load_eid(ep)
@@ -55,6 +112,7 @@ def listing(ep: str) -> dict:
     for a in eid.get("source_assets") or []:
         loc = (a.get("file_location") or "").split(f"{ep}/", 1)[-1]
         by_loc[loc] = a
+    place = _placer(eid)
     items = []
     for folder in ("Source Media", "Final Deliverables"):
         d = base / folder
@@ -66,11 +124,14 @@ def listing(ep: str) -> dict:
             rel = str(p.relative_to(base))
             probe = p.parent / (p.name + ".ffprobe.json")
             a = by_loc.get(rel)
-            items.append({"path": rel, "name": p.name, "folder": folder, "bytes": p.stat().st_size,
-                          "kind": "video" if p.suffix.lower() in PLAYABLE[:5] else "audio" if p.suffix.lower() in PLAYABLE else
-                          "image" if p.suffix.lower() in IMAGES else "subtitles",
+            st = p.stat()
+            kind = ("video" if p.suffix.lower() in PLAYABLE[:5] else "audio" if p.suffix.lower() in PLAYABLE else
+                    "image" if p.suffix.lower() in IMAGES else "subtitles")
+            items.append({"path": rel, "name": p.name, "folder": folder, "bytes": st.st_size, "modified": st.st_mtime,
+                          "kind": kind,
                           "asset_id": a.get("asset_id") if a else None, "asset_type": a.get("asset_type") if a else None,
                           "registered": bool(a),
+                          **_safe_place(place, folder, p.relative_to(d).parts, kind),
                           "summary": drive.media_summary(json.loads(probe.read_text(encoding="utf-8")))
                           if probe.exists() and probe.read_text(encoding="utf-8").strip() not in ("", "null") else None})
     return {"episode_id": ep, "items": items}

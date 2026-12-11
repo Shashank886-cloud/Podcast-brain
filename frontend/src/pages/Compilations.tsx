@@ -178,6 +178,19 @@ export default function Compilations() {
     <div>
       <PageHeader title="Compilations" sub={<>One video on one idea, with every guest's view. Podcast Brain reads all the episodes' transcripts and suggests ideas two or more guests talk about. Each compilation opens on Himeesh asking the question, then the guests answer. It is made for YouTube: about {d.min_minutes} to {d.max_minutes} minutes, wide, with a title card, the guests' names and soft music (no captions on screen).</>} />
 
+      <ol className="mb-6 grid gap-3 md:grid-cols-3" aria-label="How it works" data-testid="how-it-works">
+        {[
+          ['Find ideas', 'Press Find ideas. Claude reads every episode and lists ideas that two or more guests talk about.'],
+          ['Pick one', 'Press Make this compilation on the idea you like. Claude puts the moments in order. Read the list; ask for changes in your own words if you want.'],
+          ['Cut it', 'Press Cut this video. The finished video appears here to watch, with the timestamps ready to copy into YouTube.'],
+        ].map(([t, d], i) => (
+          <li key={t} className="flex gap-3 rounded-2xl border border-line bg-surface p-4">
+            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent-soft font-display text-[14px] font-bold text-accent-strong">{i + 1}</span>
+            <div><div className="text-[14.5px] font-semibold">{t}</div><div className="mt-0.5 text-[13px] text-muted">{d}</div></div>
+          </li>
+        ))}
+      </ol>
+
       <Card>
         <div className="flex items-start justify-between gap-6">
           <div>

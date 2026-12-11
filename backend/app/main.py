@@ -13,12 +13,13 @@ from fastapi.staticfiles import StaticFiles
 
 from . import actions, change_request, derive, drive, search, store
 from . import episodes as new_episode
-from . import activity, carousel_images, episode_delete, guest_words, media, production_replace, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
+from . import activity, carousel_images, crossep, episode_delete, guest_words, media, production_replace, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
 from .engine import auto as engine_auto, orchestration as engine_orch, production as engine_prod, settings as engine_settings
 from .engine import dryrun as engine_dryrun, merge as engine_merge, plan as engine_plan, runner as engine_runner
 
 actions.register("merge_task", engine_merge.build_merge, engine_merge.after_confirm)
 engine_auto.resume_after_restart()
+crossep.recover()
 from .config import ROOT, workspace_root
 
 app = FastAPI(title="Podcast Brain Operator Console", docs_url="/api/docs", openapi_url="/api/openapi.json")
@@ -601,6 +602,47 @@ def media_file(ep: str, path: str):
     try:
         return FileResponse(media.safe_path(_ep(ep), path))
     except media.MediaProblem as e:
+        raise HTTPException(404, str(e))
+
+
+# ---- compilations across episodes (app/crossep.py)
+def _cross(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except crossep.CrossProblem as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/compilations")
+def compilations_status():
+    return crossep.status()
+
+
+@app.post("/api/compilations/find")
+def compilations_find():
+    return _cross(crossep.find_ideas)
+
+
+@app.post("/api/compilations/pick")
+def compilations_pick(body: dict = Body(...)):
+    return _cross(crossep.pick, str(body.get("scan_id") or ""), int(body.get("n") or 0))
+
+
+@app.post("/api/compilations/{cid}/changes")
+def compilations_changes(cid: str, body: dict = Body(...)):
+    return _cross(crossep.ask_for_changes, cid, str(body.get("text") or ""))
+
+
+@app.post("/api/compilations/{cid}/cut")
+def compilations_cut(cid: str):
+    return _cross(crossep.cut, cid)
+
+
+@app.get("/api/compilations/file")
+def compilations_file(path: str):
+    try:
+        return FileResponse(crossep.file_path(path))
+    except crossep.CrossProblem as e:
         raise HTTPException(404, str(e))
 
 

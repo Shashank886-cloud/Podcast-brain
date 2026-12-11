@@ -107,6 +107,8 @@ def test_the_cut_comes_out_captioned_with_a_clean_copy_kept(env):
     assert ev["captions"][0]["look_name"] == "Pop" and ev["captions"][0]["cues"] == 2
     final, clean = out["output"] / "PRD_0007_reel.mp4", out["work"] / "clean" / "PRD_0007_reel.mp4"
     assert clean.exists() and (out["output"] / "PRD_0007_reel.srt").exists()
+    shipped = (out["output"] / "PRD_0007_reel.srt").read_text(encoding="utf-8")
+    assert "topik" in shipped and not any("\u0900" <= ch <= "\u097f" for ch in shipped)   # Roman script, never Devanagari
     assert _frame(final, 1.3) != _frame(clean, 1.3)  # words drawn while someone speaks
     assert ev["outputs"][0]["decode_check"].startswith("clean")
     assert (out["work"] / "captioned_PRD_0007_reel.png").exists()  # Claude's quality check sees the captions
@@ -114,3 +116,49 @@ def test_the_cut_comes_out_captioned_with_a_clean_copy_kept(env):
     # another look, no new cut
     done = captions.restyle(out["output"], out["work"], "boxed")
     assert done and done[0]["look"] == "boxed"
+
+
+def test_hinglish_captions_are_in_roman_script():
+    from app import romanize
+    assert romanize.transliterate("और हर साल की तरह") == "aur har saal ki tarah"
+    assert romanize.transliterate("मैंने नहीं समझना") == "maine nahin samajhna"
+    out = romanize.srt(SRT)
+    assert not romanize.has_devanagari(out)
+    assert "00:00:02,200 --> 00:00:03,800" in out and out.startswith("1\n")
+    assert romanize.srt("1\n00:00:00,000 --> 00:00:01,000\nAll English\n") .endswith("All English\n")
+
+
+def test_claude_spelling_is_used_and_saved(monkeypatch, tmp_path):
+    from app import romanize
+    monkeypatch.setattr(romanize, "_ask", lambda lines: ["ye topic bahut interesting hai" if "टॉपिक" in x else "to chaliye start karte hain"
+                                                         for x in lines])
+    cache = tmp_path / "c.json"
+    out = romanize.srt(SRT, cache)
+    assert "ye topic bahut interesting hai" in out and "to chaliye start karte hain" in out
+    monkeypatch.setattr(romanize, "_ask", lambda lines: None)
+    assert romanize.srt(SRT, cache) == out          # saved: no second call
+
+
+@needs_ffmpeg
+def test_wide_videos_get_no_captions(tmp_path):
+    v = tmp_path / "wide.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=320x180:d=1:r=10", "-pix_fmt", "yuv420p", str(v)], check=True)
+    done = captions.finish(tmp_path, tmp_path / "work", [v], SRT)
+    assert "wide YouTube video" in done[0]["skipped"]
+    assert not v.with_suffix(".srt").exists()
+    from app.engine import settings
+    assert settings.load()["compilation_format"]["subtitle_style"].startswith("none")
+
+
+@needs_ffmpeg
+def test_vertical_reels_get_roman_captions(tmp_path):
+    if not captions.available():
+        pytest.skip("this FFmpeg has no subtitle renderer")
+    v = tmp_path / "reel.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=180x320:d=4:r=10", "-pix_fmt", "yuv420p", str(v)], check=True)
+    done = captions.finish(tmp_path, tmp_path / "work", [v], SRT)
+    assert done[0]["cues"] == 2
+    shipped = v.with_suffix(".srt").read_text(encoding="utf-8")
+    assert "topik" in shipped and not any("\u0900" <= ch <= "\u097f" for ch in shipped)
+    ass = (tmp_path / "work" / "captions.ass").read_text(encoding="utf-8")
+    assert not any("\u0900" <= ch <= "\u097f" for ch in ass)

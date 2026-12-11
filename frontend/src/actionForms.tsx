@@ -53,7 +53,7 @@ export function ShortlistAction({ ep, label = 'Decide shortlist' }: { ep: string
                 </div>
                 {c.decision === 'SELECT' && (
                   <div className="mt-2 flex flex-wrap gap-3 text-[13px]">
-                    {(o.format_recommendations as R[]).map((f) => (
+                    {(o.format_recommendations as R[]).filter((f) => f.format !== 'COMPILATION').map((f) => (
                       <label key={f.format} className="flex items-center gap-1.5 rounded-lg border border-line px-2 py-1">
                         <input type="checkbox" checked={c.formats.includes(f.format)} onChange={(e) => set(o.opportunity_id, { formats: e.target.checked ? [...c.formats, f.format] : c.formats.filter((x) => x !== f.format) })} />
                         {plain(f.format)} <span className="font-mono text-muted">{f.scoring_reference?.total_score ?? '—'}</span> {f.recommended ? <span className="text-ok-fg">recommended</span> : <span className="text-muted">not recommended</span>}

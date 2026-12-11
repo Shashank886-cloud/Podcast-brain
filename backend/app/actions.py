@@ -204,7 +204,11 @@ def build_shortlist(b: Builder, p: dict) -> str:
         note = (it.get("notes") or "").strip() or None
         if decision == "SELECT":
             fmts = _clean_list(it.get("formats"))
-            offered = [f["format"] for f in o.get("format_recommendations") or []]
+            offered = [f["format"] for f in o.get("format_recommendations") or [] if f.get("format") != "COMPILATION"]
+            if "COMPILATION" in fmts:
+                # Shashank, 2026-12-11: compilations are made across episodes only (Home > Compilations)
+                raise ActionError(f"{oid}: compilations aren't made from one episode any more. Make them across episodes "
+                                  "from Compilations on the home page.")
             bad = [f for f in fmts if f not in offered]
             if not fmts or bad:
                 raise ActionError(f"{oid}: choose formats from its recommendations ({', '.join(offered)}).")

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { NavLink, Navigate, Outlet, Route, Routes, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   BookOpenText, CheckCheck, CloudDownload, ClipboardList, FileSearch, Home as HomeIcon, Inbox, Layers, Moon, ScrollText, Search, Play,
-  ShieldCheck, Sparkles, Sun, Workflow, Clapperboard, Settings as SettingsIcon, ListChecks,
+  ShieldCheck, Sparkles, Sun, Workflow, Clapperboard, Settings as SettingsIcon, ListChecks, Film,
 } from 'lucide-react'
 import { useEpisodes, useInbox, useTodo } from './api'
 import { EpContext } from './ui'
@@ -26,6 +26,7 @@ import TaskDetail from './pages/TaskDetail'
 import MediaPage from './pages/Media'
 import Todo from './pages/Todo'
 import Review from './pages/Review'
+import Compilations from './pages/Compilations'
 import { episodeName } from './pages/Home'
 import { ModeSwitch, useExpert } from './mode'
 
@@ -139,6 +140,7 @@ function Shell() {
         <SearchBox />
         <nav className="mt-4 flex-1 space-y-0.5 overflow-y-auto">
           <NavItem to="/" end icon={HomeIcon}>Home</NavItem>
+          <NavItem to="/compilations" icon={Film}>Compilations</NavItem>
           <div className="px-2.5 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-muted">Episodes</div>
           {episodes.data?.map((e) => (
             <div key={e.episode_id}>
@@ -177,6 +179,7 @@ export default function App() {
         <Route path="search" element={<SearchPage />} />
         <Route path="new-episode" element={<NewEpisode />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="compilations" element={<Compilations />} />
         <Route path="ep/:ep" element={<Shell2 />}>
           <Route index element={<EpisodeStart />} />
           <Route path="pipeline" element={<Overview />} />

@@ -74,12 +74,24 @@ def instructions() -> str:
     if not available():
         return ""
     look = LOOKS[chosen()]
-    return (f"\n\n{MARK} (the editor's standard for every reel and compilation). Do NOT burn subtitles or any caption "
+    return (f"\n\n{MARK} (the editor's standard for every vertical reel). Do NOT burn subtitles or any caption "
             "text into the video yourself, even where the format says burned-in subtitles: leave the picture clean. "
             "Give the subtitle file in the ```srt block instead, timed to the FINISHED video (0 = the first frame of "
-            "the output), one cue per short spoken phrase of at most about eight words, the words exactly as spoken, "
-            "in the episode's own script. After your script runs, the console burns them in, in the lower third, in "
-            f"the show's caption look ({look.name}: {look.says}). Make one video file per production task.")
+            "the output), one cue per short spoken phrase of at most about eight words, the words exactly as spoken. "
+            f"{ROMAN_RULE} After your script runs, the console burns them into a vertical video, in the lower third, in "
+            f"the show's caption look ({look.name}: {look.says}). Wide 16:9 YouTube videos get no captions on screen. "
+            "Make one video file per production task.")
+
+
+ROMAN_RULE = ("Write every caption in Roman script, never Devanagari (the editor's rule): English words in normal "
+              "English spelling even where the transcript writes them in Devanagari (ऑप्टिमिस्टिक -> optimistic), and "
+              "Hindi words in everyday Hinglish spelling (और -> aur, नहीं -> nahi, क्योंकि -> kyunki).")
+
+
+def wide(video: Path) -> bool:
+    """A horizontal (YouTube) video: Shashank, 2026-12-11, "in youtube horizontal videos we don't need captions"."""
+    w, h = _size(video)
+    return bool(w and h and w > h)
 
 
 # ------------------------------------------------------------------ subtitles in, timed words out
@@ -221,6 +233,9 @@ def burn(clean: Path, srt_text: str, dest: Path, work: Path, key: str | None = N
          log: Path | None = None) -> dict:
     """Draws the captions from srt_text onto clean and writes dest. Returns what it did."""
     key = key if key in LOOKS else chosen()
+    from . import romanize   # Roman-script Hinglish, never Devanagari, whatever the subtitle file was written in
+    work.mkdir(parents=True, exist_ok=True)
+    srt_text = romanize.srt(srt_text, work / "roman_captions.json", log)
     cues = read_srt(srt_text)
     if not cues:
         raise CaptionProblem("The subtitle file has no captions in it.")
@@ -289,17 +304,22 @@ def heard_words(video: Path, work: Path, log: Path | None = None) -> list[dict] 
 def finish(output: Path, work: Path, made: list[Path], srt_text: str | None, log: Path | None = None) -> list[dict]:
     """After the script: put the show's captions on each new video. The clean video is kept in work/clean.
     A video that already has its own subtitle file (same name, .srt) uses that one."""
+    from . import romanize
     done = []
     videos = [p for p in made if p.suffix.lower() in VIDEO_EXT and ".captioning" not in p.name]
     for v in videos:
+        if wide(v):
+            done.append({"file": v.name, "skipped": "a wide YouTube video: no captions on screen (the editor's rule)"})
+            continue
         own = v.with_suffix(".srt")
         text = own.read_text(encoding="utf-8", errors="replace") if own.exists() else None
         if text is None and srt_text and len(videos) == 1:
             text = srt_text
-            own.write_text(srt_text, encoding="utf-8")  # the subtitle file ships with the video (for YouTube captions)
         if not text:
             done.append({"file": v.name, "skipped": "no subtitle file for this video"})
             continue
+        text = romanize.srt(text, work / "roman_captions.json", log)
+        own.write_text(text, encoding="utf-8")  # the subtitle file ships with the video, in Roman script
         clean = work / "clean" / v.name
         clean.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(v, clean)
@@ -331,7 +351,7 @@ def contact_sheet(video: Path, work: Path) -> Path | None:
         return None
 
 
-SAMPLE_SRT = "1\n00:00:00,000 --> 00:00:03,000\nये टॉपिक बहुत इंटरेस्टिंग है तो चलिए स्टार्ट करते हैं\n"
+SAMPLE_SRT = "1\n00:00:00,000 --> 00:00:03,000\nYe topic bahut interesting hai to chaliye start karte hain\n"
 
 
 def sample(key: str, shape: str = "reel") -> Path:
@@ -366,7 +386,7 @@ def restyle(output: Path, work: Path, key: str, log: Path | None = None) -> list
     done = []
     for clean in sorted((work / "clean").glob("*")):
         dest, srt = output / clean.name, (output / clean.name).with_suffix(".srt")
-        if clean.suffix.lower() in VIDEO_EXT and srt.exists():
+        if clean.suffix.lower() in VIDEO_EXT and srt.exists() and not wide(clean):
             done.append(burn(clean, srt.read_text(encoding="utf-8", errors="replace"), dest, work, key, log=log))
             contact_sheet(dest, work)
     return done

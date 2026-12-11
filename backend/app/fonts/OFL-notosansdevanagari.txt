@@ -91,3 +91,8 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+---
+PBCaptions-ExtraBold.ttf is a static instance (weight 800, width 100) of NotoSansDevanagari.ttf, made with
+fontTools' instancer and renamed "PB Captions" so FFmpeg's subtitle renderer can use the bold weight. It is a
+Modified Version under the licence above.

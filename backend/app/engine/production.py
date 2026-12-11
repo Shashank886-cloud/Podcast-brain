@@ -14,7 +14,7 @@ import threading
 import time
 from pathlib import Path
 
-from .. import store
+from .. import captions, store
 from ..actions import now_ist
 from . import packages, runner
 
@@ -84,7 +84,9 @@ def stage(run_id: str) -> dict | None:
     info = {"production_task_id": pid, "work": str(paths["work"]), "output": str(paths["output"]),
             "scripts": {k: v for k, v in sc.items()},
             "problems": problems(sc["execution"]) + [f"validation {p}" for p in problems(sc.get("validation", ""))],
-            "commands": commands(sc["execution"]), "ffmpeg": bool(shutil.which("ffmpeg")), "staged_at": now_ist()}
+            "commands": commands(sc["execution"]), "ffmpeg": bool(shutil.which("ffmpeg")), "staged_at": now_ist(),
+            # the show's caption look goes on after the script, unless this script draws its own (Shashank, 2026-12-11)
+            "console_captions": captions.available() and not captions.burns_its_own(sc["execution"])}
     runner._update(run_id, production=info, status="awaiting_execution",
                    message="Pass 1 is back with a script. Read it, then press Run the script. Nothing runs until you do.")
     return info
@@ -152,11 +154,18 @@ def _execute(run_id: str):
     log = work / "execution_log.txt"
     before = {p for p in out.rglob("*") if p.is_file()}
     code = _run_script(work / "execute.sh", work, log)
+    styled = []
+    if code == 0 and info.get("console_captions"):
+        runner._update(run_id, message="The cut is made. Adding the show's captions…")
+        new = sorted(p for p in out.rglob("*") if p.is_file() and p not in before and "work" not in p.relative_to(out).parts)
+        srt = work / f"{info['production_task_id']}.srt"
+        styled = captions.finish(out, work, new, srt.read_text(encoding="utf-8") if srt.exists() else None, log)
     vcode = _run_script(work / "validate.sh", work, log) if (work / "validate.sh").exists() else None
     made = sorted(p for p in out.rglob("*") if p.is_file() and p not in before and "work" not in p.relative_to(out).parts)
     media = [p for p in made if p.suffix.lower() in MEDIA_EXT]
     grabs = sorted(p for p in work.rglob("*") if p.suffix.lower() in IMAGE_EXT)
     ev = {"exit_code": code, "validation_exit_code": vcode, "finished_at": now_ist(),
+          "captions": styled,
           "outputs": [{"file": str(p.relative_to(store.episode_dir(r["episode_id"]))), "bytes": p.stat().st_size,
                        "ffprobe": _probe(p), "decode_check": _decode_check(p)} for p in media],
           "other_files": [str(p.relative_to(out)) for p in made if p not in media],
@@ -166,6 +175,15 @@ def _execute(run_id: str):
     msg = ("The script ran" + (" cleanly" if code == 0 else f" but stopped with exit code {code}") +
            f". {len(media)} output file(s). Watch the output in the player, fill in the viewing checklist, then send the evidence for pass 2.")
     runner._update(run_id, production=info, status="awaiting_viewing", message=msg)
+
+
+def _captions_note(done: list[dict]) -> str:
+    if not done:
+        return ""
+    parts = [f"{d['file']}: " + (f"burned in, look '{d['look_name']}', {d['cues']} captions from your subtitle file" if "look" in d
+             else d.get("failed") or d.get("skipped") or "") for d in done]
+    return ("- Captions added by the console after your script (the editor's caption look; your script left the picture "
+            "clean, and the clean copy is in work/clean): " + "; ".join(parts) + "\n")
 
 
 def evidence_text(r: dict, viewing: str) -> str:
@@ -182,6 +200,7 @@ def evidence_text(r: dict, viewing: str) -> str:
             f"- Execution log with commands and exit codes (execution script exit code {ev['exit_code']}, validation script "
             f"exit code {ev['validation_exit_code']}):\n```\n{log}\n```\n"
             "- Trim points used and how they were found: as logged above (the console used the trim points in your script; it changed nothing).\n"
+            + _captions_note(ev.get("captions") or []) +
             "- Boundary checks (PROVISIONAL cuts) and wording checks (NEEDS_MEDIA_CHECK cuts): in the operator viewing checklist below.\n"
             f"- Frame grabs: {', '.join(ev['frame_grabs']) or 'none were made'}\n"
             f"- Operator viewing checklist (the editor watched the output):\n{viewing.strip()}\n"

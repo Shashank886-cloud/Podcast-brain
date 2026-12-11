@@ -42,11 +42,12 @@ def run_faster(audio, a, total):
         model = WhisperModel(a.model, device="cpu", compute_type="int8")
     say("listen", done=0, total=total)
     segs, info = model.transcribe(audio, language=a.language, initial_prompt=a.prompt or None, beam_size=5,
-                                  condition_on_previous_text=False, vad_filter=True)
+                                  condition_on_previous_text=False, vad_filter=True, word_timestamps=a.words)
     out = []
     for s in segs:
         out.append({"start": s.start, "end": s.end, "text": s.text, "avg_logprob": s.avg_logprob,
-                    "no_speech_prob": s.no_speech_prob, "compression_ratio": s.compression_ratio})
+                    "no_speech_prob": s.no_speech_prob, "compression_ratio": s.compression_ratio,
+                    **({"words": [{"start": w.start, "end": w.end, "word": w.word} for w in s.words or []]} if a.words else {})})
         say("listen", done=round(s.end, 1), total=total)
     return out
 
@@ -84,9 +85,9 @@ def run_mlx(audio, a, total):
     mt.tqdm = Shim
     say("listen", done=0, total=total)
     r = mlx_whisper.transcribe(audio, path_or_hf_repo=a.model, language=a.language, initial_prompt=a.prompt or None,
-                               condition_on_previous_text=False, verbose=False)
-    return [{k: s.get(k) for k in ("start", "end", "text", "avg_logprob", "no_speech_prob", "compression_ratio")}
-            for s in r.get("segments") or []]
+                               condition_on_previous_text=False, verbose=False, word_timestamps=a.words)
+    return [{k: s.get(k) for k in ("start", "end", "text", "avg_logprob", "no_speech_prob", "compression_ratio")
+             + (("words",) if a.words else ())} for s in r.get("segments") or []]
 
 
 def main():
@@ -97,6 +98,7 @@ def main():
     p.add_argument("--model", required=True)
     p.add_argument("--language", default="hi")
     p.add_argument("--prompt", default="")
+    p.add_argument("--words", action="store_true", help="also give each word's own start and end (for captions)")
     a = p.parse_args()
     t0 = time.monotonic()
     say("audio")

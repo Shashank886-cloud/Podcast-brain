@@ -33,6 +33,8 @@ DEFAULTS = {"auto_run": {k: False for k in AUTO_KINDS}, "models": {c: "" for c i
                                    "subtitle_style": "burned in: white bold sans-serif with a dark outline, in the lower third, "
                                                      "words as spoken",
                                    "music": "the same soft background music as the reels"},
+            # the caption look the console burns into every finished video (app/captions.py; Shashank, 2026-12-11)
+            "captions": {"look": "pop"},
             # how much Claude makes per episode: 0 means no limit (pieces_for)
             "pieces": {"episodes": {}},
             # who is on the show: the host is the same every episode, the guest is typed per episode (people_for)
@@ -122,6 +124,11 @@ def save(new: dict) -> dict:
                     if choice not in ("auto", "own"):
                         raise ValueError("The transcript choice is either auto or own.")
                     t["episodes"][str(ep)] = choice
+        elif k == "captions" and isinstance(v, dict) and "look" in v:
+            from .. import captions as cap
+            if v["look"] not in cap.LOOKS:
+                raise ValueError("That isn't one of the caption looks.")
+            s["captions"]["look"] = v["look"]
         elif k == "fact_check":
             if v not in FACT_CHECK:
                 raise ValueError("Fact-checking is either all or not_guest.")

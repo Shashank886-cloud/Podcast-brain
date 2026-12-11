@@ -362,8 +362,24 @@ def engine_run_resume(run_id: str):
 
 @app.get("/api/settings")
 def settings_get():
+    from . import captions
     return {"settings": engine_settings.load(), "kinds": engine_settings.AUTO_KINDS, "components": engine_settings.COMPONENTS,
-            "models": engine_settings.MODELS}
+            "models": engine_settings.MODELS,
+            "caption_looks": [{"key": k, "name": v.name, "says": v.says} for k, v in captions.LOOKS.items()],
+            "captions_available": captions.available()}
+
+
+@app.get("/api/captions/sample/{look}")
+def caption_sample(look: str, shape: str = "reel"):
+    """A picture of one caption look on a plain background, so the editor can see it before choosing."""
+    from fastapi.responses import FileResponse
+    from . import captions
+    if look not in captions.LOOKS or shape not in ("reel", "wide"):
+        raise HTTPException(404, "No such caption look.")
+    try:
+        return FileResponse(captions.sample(look, shape), media_type="image/png")
+    except captions.CaptionProblem as e:
+        raise HTTPException(400, str(e))
 
 
 @app.put("/api/settings")

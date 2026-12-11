@@ -1,0 +1,378 @@
+"""The show's caption look, added to every finished reel and compilation by the console itself.
+
+Shashank, 2026-12-11: "use it WHENEVER reels or any video is cut, to create edited and finished videos with stylised
+captions". The looks come from the caption styles of OpenChatCut (an open-source editor he shared): words light up as
+they are said, a few words at a time, with a bold outline and a little motion. OpenChatCut itself renders through a
+headless browser, 20 to 30 times slower than FFmpeg on his Intel Mac, so it is not run here. Its ideas are rebuilt
+with FFmpeg's subtitle renderer (libass): the same looks in seconds, with the bundled Noto Sans Devanagari font so
+the Hindi words show correctly.
+
+How it fits the cut: the Production Engine's script makes the video without captions and gives the subtitle file
+(one cue per spoken phrase, timed to the finished video). After the script runs, the console keeps that clean video
+in the work folder and burns the chosen look into the finished file. The clean copy lets a look be changed later
+without cutting again.
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+from .engine import settings as cfg
+
+FONTS = Path(__file__).with_name("fonts")
+FONT = "PB Captions"  # Noto Sans Devanagari at weight 800, made static (OFL): libass cannot pick a weight from the variable font
+FONT_FILE = "PBCaptions-ExtraBold.ttf"
+VIDEO_EXT = (".mp4", ".mov", ".m4v", ".mkv", ".webm")
+MARK = "CAPTIONS ARE ADDED BY THE CONSOLE"
+
+
+@dataclass(frozen=True)
+class Look:
+    name: str            # what the editor sees
+    says: str            # one plain sentence about it
+    words_per_page: int  # most words on screen at once (0 = the whole phrase)
+    highlight: str       # colour of the word being said, as #RRGGBB ("" = no highlight)
+    grow: bool           # the word being said grows a little
+    box: bool            # words sit on a dark bar
+    size: float          # text size, as a share of a reel's height; 16:9 videos use 1.2 times that share of their height
+
+
+LOOKS = {
+    "highlight": Look("Word highlight", "White bold words with a dark outline; each word turns yellow as it is said. "
+                      "Up to five words at a time.", 5, "#FFD84A", False, False, 0.05),
+    "pop": Look("Pop", "Big bold words, three at a time; the word being said grows and turns pink.", 3, "#FF2E63", True, False, 0.064),
+    "classic": Look("Classic", "White bold words with a dark outline, a whole phrase at a time, no highlight "
+                    "(the look the show used first).", 0, "", False, False, 0.046),
+    "boxed": Look("Boxed", "White words on a dark see-through bar, a whole phrase at a time, like film subtitles.", 0, "", False, True, 0.044),
+}
+DEFAULT = "pop"  # Shashank, 2026-12-11: "I like the pop style"
+
+
+def chosen() -> str:
+    k = (cfg.load().get("captions") or {}).get("look") or DEFAULT
+    return k if k in LOOKS else DEFAULT
+
+
+def available() -> bool:
+    """FFmpeg can draw captions here (it was built with libass)."""
+    exe = shutil.which("ffmpeg")
+    if not exe or not (FONTS / FONT_FILE).exists():
+        return False
+    try:
+        out = subprocess.run([exe, "-hide_banner", "-filters"], capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return bool(re.search(r"^\s*\S+\s+ass\s", out, re.M))
+
+
+def instructions() -> str:
+    """The captions part of a reel's or compilation's production instructions."""
+    if not available():
+        return ""
+    look = LOOKS[chosen()]
+    return (f"\n\n{MARK} (the editor's standard for every reel and compilation). Do NOT burn subtitles or any caption "
+            "text into the video yourself, even where the format says burned-in subtitles: leave the picture clean. "
+            "Give the subtitle file in the ```srt block instead, timed to the FINISHED video (0 = the first frame of "
+            "the output), one cue per short spoken phrase of at most about eight words, the words exactly as spoken, "
+            "in the episode's own script. After your script runs, the console burns them in, in the lower third, in "
+            f"the show's caption look ({look.name}: {look.says}). Make one video file per production task.")
+
+
+# ------------------------------------------------------------------ subtitles in, timed words out
+
+TIME = re.compile(r"(\d+):(\d{2}):(\d{2})[,.](\d{1,3})")
+
+
+def _secs(t: str) -> float:
+    h, m, s, ms = TIME.match(t.strip()).groups()
+    return int(h) * 3600 + int(m) * 60 + int(s) + int(ms.ljust(3, "0")) / 1000
+
+
+def read_srt(text: str) -> list[dict]:
+    cues = []
+    for block in re.split(r"\n\s*\n", (text or "").replace("\r", "").strip()):
+        lines = [x for x in block.split("\n") if x.strip()]
+        i = next((n for n, x in enumerate(lines) if "-->" in x), None)
+        if i is None:
+            continue
+        a, b = lines[i].split("-->")
+        try:
+            start, end = _secs(a), _secs(b.split()[0])
+        except (AttributeError, IndexError):
+            continue
+        words = " ".join(re.sub(r"<[^>]+>|\{[^}]*\}", "", x) for x in lines[i + 1:]).split()
+        if words and end > start:
+            cues.append({"start": start, "end": end, "words": words})
+    return cues
+
+
+def _weight(w: str) -> float:
+    # longer words take longer to say; Devanagari vowel signs and the virama don't add a beat
+    return max(1.0, len(re.sub(r"[ा-्ँ-ः\W]", "", w)) or 1.0)
+
+
+def timed_words(cue: dict, heard: list[dict] | None = None) -> list[dict]:
+    """Each word of a cue with its own start and end. Uses the words Whisper heard when they line up one for one;
+    otherwise shares the cue's time out by word length."""
+    ws = cue["words"]
+    if heard:
+        mine = [h for h in heard if cue["start"] - 0.25 <= (h["start"] + h["end"]) / 2 <= cue["end"] + 0.25]
+        if len(mine) == len(ws):
+            out, t = [], cue["start"]
+            for i, (w, h) in enumerate(zip(ws, mine)):
+                s = max(t, min(h["start"], cue["end"]))
+                e = cue["end"] if i == len(ws) - 1 else max(s + 0.05, min(mine[i + 1]["start"], cue["end"]))
+                out.append({"word": w, "start": s, "end": e})
+                t = e
+            return out
+    total = sum(_weight(w) for w in ws)
+    out, t = [], cue["start"]
+    span = cue["end"] - cue["start"]
+    for w in ws:
+        d = span * _weight(w) / total
+        out.append({"word": w, "start": t, "end": t + d})
+        t += d
+    out[-1]["end"] = cue["end"]
+    return out
+
+
+# ------------------------------------------------------------------ the ASS file
+
+def _ass_time(s: float) -> str:
+    cs = max(0, round(s * 100))
+    return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
+
+
+def _colour(hex_rgb: str, alpha: int = 0) -> str:
+    h = hex_rgb.lstrip("#")
+    return f"&H{alpha:02X}{h[4:6]}{h[2:4]}{h[0:2]}".upper()
+
+
+def _esc(w: str) -> str:
+    return w.replace("\\", "⧵").replace("{", "(").replace("}", ")")
+
+
+def _pages(words: list[dict], n: int) -> list[list[dict]]:
+    if not n or len(words) <= n:
+        return [words]
+    k = -(-len(words) // n)  # as few pages as the limit allows, evenly filled
+    size = -(-len(words) // k)
+    return [words[i:i + size] for i in range(0, len(words), size)]
+
+
+def build_ass(cues: list[dict], width: int, height: int, key: str, heard: list[dict] | None = None) -> str:
+    look = LOOKS[key]
+    vertical = height > width
+    size = round(height * look.size) if vertical else round(height * look.size * 1.2)
+    outline = max(2, round(size * (0.06 if look.box else 0.11)))
+    margin_v = round(height * (0.24 if vertical else 0.07))  # lower third, below the picture in a 9:16 reel
+    margin_h = round(width * 0.07)
+    border_style, back = (3, _colour("#000000", 0x50)) if look.box else (1, _colour("#000000", 0x60))
+    head = ("[Script Info]\nScriptType: v4.00+\nWrapStyle: 0\nScaledBorderAndShadow: yes\n"
+            f"PlayResX: {width}\nPlayResY: {height}\n\n[V4+ Styles]\n"
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
+            "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, "
+            "MarginR, MarginV, Encoding\n"
+            f"Style: Cap,{FONT},{size},&H00FFFFFF,&H00FFFFFF,{_colour('#050505') if not look.box else back},{back},0,0,0,0,"
+            f"100,100,0,0,{border_style},{outline if not look.box else round(size * 0.22)},{0 if look.box else 2},2,"
+            f"{margin_h},{margin_h},{margin_v},1\n\n[Events]\n"
+            "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+    lines = []
+    hi = _colour(look.highlight) if look.highlight else ""
+    for cue in cues:
+        words = timed_words(cue, heard)
+        for page in _pages(words, look.words_per_page):
+            p0, p1 = page[0]["start"], page[-1]["end"]
+            if not look.highlight:
+                text = " ".join(_esc(w["word"]) for w in page)
+                lines.append(f"Dialogue: 0,{_ass_time(p0)},{_ass_time(p1)},Cap,,0,0,0,,{{\\fad(60,0)}}{text}")
+                continue
+            for i, cur in enumerate(page):
+                s = p0 if i == 0 else cur["start"]
+                e = p1 if i == len(page) - 1 else page[i + 1]["start"]
+                if e - s < 0.01:
+                    continue
+                parts = []
+                for j, w in enumerate(page):
+                    t = _esc(w["word"])
+                    if j == i:
+                        grow = "\\fscx100\\fscy100\\t(0,90,\\fscx118\\fscy118)" if look.grow else ""
+                        t = f"{{\\1c{hi}{grow}}}{t}{{\\r}}"
+                    parts.append(t)
+                intro = "{\\fad(70,0)}" if i == 0 else ""
+                lines.append(f"Dialogue: 0,{_ass_time(s)},{_ass_time(e)},Cap,,0,0,0,,{intro}{' '.join(parts)}")
+    return head + "\n".join(lines) + "\n"
+
+
+# ------------------------------------------------------------------ burning it in
+
+def _size(video: Path) -> tuple[int, int]:
+    p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                        "-of", "json", str(video)], capture_output=True, text=True, timeout=60)
+    st = (json.loads(p.stdout or "{}").get("streams") or [{}])[0]
+    return int(st.get("width") or 0), int(st.get("height") or 0)
+
+
+def burn(clean: Path, srt_text: str, dest: Path, work: Path, key: str | None = None, heard: list[dict] | None = None,
+         log: Path | None = None) -> dict:
+    """Draws the captions from srt_text onto clean and writes dest. Returns what it did."""
+    key = key if key in LOOKS else chosen()
+    cues = read_srt(srt_text)
+    if not cues:
+        raise CaptionProblem("The subtitle file has no captions in it.")
+    w, h = _size(clean)
+    if not w or not h:
+        raise CaptionProblem(f"{clean.name} has no picture to put captions on.")
+    work.mkdir(parents=True, exist_ok=True)
+    fonts = work / "caption_fonts"
+    fonts.mkdir(exist_ok=True)
+    shutil.copy2(FONTS / FONT_FILE, fonts / FONT_FILE)
+    (work / "captions.ass").write_text(build_ass(cues, w, h, key, heard), encoding="utf-8")
+    tmp = dest.with_name(dest.stem + ".captioning" + dest.suffix)
+    # relative names, run from the work folder: no quoting trouble with spaces in the episode's path
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(clean), "-vf", "ass=captions.ass:fontsdir=caption_fonts",
+           "-map", "0:v:0", "-map", "0:a?", "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
+           "-c:a", "copy", "-movflags", "+faststart", str(tmp)]
+    p = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=6 * 3600)
+    if log:
+        with log.open("a", encoding="utf-8") as fh:
+            fh.write(f"\n=== captions ({LOOKS[key].name}) on {dest.name}: exit {p.returncode} ===\n{p.stderr[-2000:]}\n")
+    if p.returncode != 0 or not tmp.exists():
+        tmp.unlink(missing_ok=True)
+        raise CaptionProblem(f"FFmpeg could not draw the captions: {p.stderr.strip()[-400:]}")
+    tmp.replace(dest)
+    return {"look": key, "look_name": LOOKS[key].name, "cues": len(cues), "file": dest.name}
+
+
+class CaptionProblem(Exception):
+    pass
+
+
+HEAR_UP_TO_S = 180  # reels: listen for each word's exact time; longer videos share a phrase's time out by word length
+
+
+def heard_words(video: Path, work: Path, log: Path | None = None) -> list[dict] | None:
+    """Each word's own time, from the same speech-to-text this computer already uses for transcripts (offline,
+    no Claude plan). None when it isn't installed, the video is long, or anything goes wrong."""
+    import os
+    import sys
+    from . import transcribe
+    eng = transcribe.engine()
+    if not eng:
+        return None
+    try:
+        p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(video)],
+                           capture_output=True, text=True, timeout=60)
+        if float(p.stdout.strip() or 0) > HEAR_UP_TO_S:
+            return None
+        model = transcribe.MODELS[cfg.load()["transcription"]["quality"]][eng]
+        out = work / "caption_words.json"
+        worker = os.environ.get("PB_TRANSCRIBE_WORKER") or str(transcribe.WORKER)
+        r = subprocess.run([sys.executable, worker, "--media", str(video), "--out", str(out), "--engine", eng, "--model", model,
+                            "--language", "hi", "--prompt", transcribe.STYLE_PROMPT, "--words"],
+                           capture_output=True, text=True, timeout=3600)
+        if r.returncode != 0 or not out.exists():
+            raise RuntimeError(r.stderr[-300:])
+        words = [w for s in json.loads(out.read_text(encoding="utf-8")).get("segments") or [] for w in s.get("words") or []]
+        return [{"start": float(w["start"]), "end": float(w["end"]), "word": w.get("word", "")} for w in words] or None
+    except Exception as e:  # noqa: BLE001
+        if log:
+            with log.open("a", encoding="utf-8") as fh:
+                fh.write(f"\n=== caption word timing not available ({e}); timing words by length ===\n")
+        return None
+
+
+def finish(output: Path, work: Path, made: list[Path], srt_text: str | None, log: Path | None = None) -> list[dict]:
+    """After the script: put the show's captions on each new video. The clean video is kept in work/clean.
+    A video that already has its own subtitle file (same name, .srt) uses that one."""
+    done = []
+    videos = [p for p in made if p.suffix.lower() in VIDEO_EXT and ".captioning" not in p.name]
+    for v in videos:
+        own = v.with_suffix(".srt")
+        text = own.read_text(encoding="utf-8", errors="replace") if own.exists() else None
+        if text is None and srt_text and len(videos) == 1:
+            text = srt_text
+            own.write_text(srt_text, encoding="utf-8")  # the subtitle file ships with the video (for YouTube captions)
+        if not text:
+            done.append({"file": v.name, "skipped": "no subtitle file for this video"})
+            continue
+        clean = work / "clean" / v.name
+        clean.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(v, clean)
+        try:
+            done.append(burn(clean, text, v, work, heard=heard_words(clean, work, log), log=log))
+            contact_sheet(v, work)
+        except CaptionProblem as e:
+            shutil.copy2(clean, v)
+            done.append({"file": v.name, "failed": str(e)})
+    return done
+
+
+def contact_sheet(video: Path, work: Path) -> Path | None:
+    """Six frames of the captioned video on one picture, so the quality check sees the captions as they look."""
+    try:
+        d = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(video)],
+                                 capture_output=True, text=True, timeout=60).stdout.strip() or 0)
+        if d <= 0:
+            return None
+        sheet = work / f"captioned_{video.stem}.png"
+        w, h = _size(video)
+        cols, rows = (6, 1) if h > w else (3, 2)
+        tw = 300 if h > w else 560
+        cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(video), "-vf",
+               f"fps={6 / d:.6f},scale={tw}:-2,tile={cols}x{rows}:padding=6:color=white", "-frames:v", "1", str(sheet)]
+        subprocess.run(cmd, capture_output=True, timeout=1800)
+        return sheet if sheet.exists() else None
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+SAMPLE_SRT = "1\n00:00:00,000 --> 00:00:03,000\nये टॉपिक बहुत इंटरेस्टिंग है तो चलिए स्टार्ट करते हैं\n"
+
+
+def sample(key: str, shape: str = "reel") -> Path:
+    """A still of one look, the third word lit, on a dark frame the shape of a reel or a compilation."""
+    import tempfile
+    d = Path(tempfile.gettempdir()) / "pb_caption_samples"
+    d.mkdir(exist_ok=True)
+    png = d / f"{key}_{shape}.png"
+    if png.exists() and png.stat().st_mtime > Path(__file__).stat().st_mtime:
+        return png
+    w, h = (1080, 1920) if shape == "reel" else (1920, 1080)
+    clean = d / f"blank_{shape}.mp4"
+    if not clean.exists():
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=0x3a4150:s={w}x{h}:d=3:r=10",
+                        # a reel: the 16:9 picture in the middle of a blurred fill; a compilation: picture fills the frame
+                        "-vf", (f"drawbox=x=0:y={(h - w * 9 // 16) // 2}:w={w}:h={w * 9 // 16}:color=0x6b7a90:t=fill"
+                                if shape == "reel" else "drawbox=x=0:y=0:w=iw:h=ih:color=0x6b7a90:t=fill"),
+                        "-pix_fmt", "yuv420p", str(clean)], capture_output=True, timeout=120)
+    vid = d / f"{key}_{shape}.mp4"
+    burn(clean, SAMPLE_SRT, vid, d / f"work_{key}_{shape}", key)
+    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", "0.9", "-i", str(vid), "-frames:v", "1", "-vf",
+                    f"scale={w // 3}:-2", str(png)], capture_output=True, timeout=120)
+    if not png.exists():
+        raise CaptionProblem("The sample picture could not be made.")
+    return png
+
+
+def restyle(output: Path, work: Path, key: str, log: Path | None = None) -> list[dict]:
+    """Put a different look on videos already made, from their clean copies. No new cut."""
+    if key not in LOOKS:
+        raise CaptionProblem("That isn't one of the caption looks.")
+    done = []
+    for clean in sorted((work / "clean").glob("*")):
+        dest, srt = output / clean.name, (output / clean.name).with_suffix(".srt")
+        if clean.suffix.lower() in VIDEO_EXT and srt.exists():
+            done.append(burn(clean, srt.read_text(encoding="utf-8", errors="replace"), dest, work, key, log=log))
+            contact_sheet(dest, work)
+    return done
+
+
+def burns_its_own(script: str) -> bool:
+    """The script draws captions itself (made before this step existed): don't add a second set."""
+    code = "\n".join(line.split("#", 1)[0] for line in (script or "").splitlines())
+    return bool(re.search(r"\b(subtitles|ass)\s*=|drawtext", code))

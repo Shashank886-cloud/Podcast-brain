@@ -73,6 +73,30 @@ export default function Settings() {
               ))}</div>
             </Card>
           </section>
+          <section aria-label="Caption look">
+            <H2>Caption look for reels and compilations</H2>
+            <Card>
+              <p className="mb-3 text-[13px] text-muted">
+                {d.captions_available
+                  ? 'Podcast Brain puts these captions on every finished video by itself. Your choice is used from the next video it makes. Pick one to save it.'
+                  : "This computer's FFmpeg can't draw captions, so videos keep the captions Claude adds in the cut. Ask Claude to fix it."}
+              </p>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" role="radiogroup" aria-label="Caption look">
+                {((d.caption_looks as R[]) ?? []).map((l) => {
+                  const on = (s.captions?.look ?? 'pop') === l.key
+                  return (
+                    <button key={l.key} type="button" role="radio" aria-checked={on} title={l.says}
+                      onClick={() => { const next = { ...s, captions: { ...(s.captions ?? {}), look: l.key } }; setS(next); save(next) }}
+                      className={`flex flex-col justify-start overflow-hidden rounded-xl border bg-surface p-0 text-left ${on ? 'border-accent ring-2 ring-accent' : 'border-line'}`}>
+                      {d.captions_available && <img src={`/api/captions/sample/${l.key}?shape=reel`} alt={`${l.name} sample`} className="block aspect-[9/16] w-full object-cover" />}
+                      <span className="block px-2 py-1.5 text-[13px] font-semibold">{l.name}{on ? ' (chosen)' : ''}</span>
+                      <span className="block px-2 pb-2 text-[12px] text-muted">{l.says}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </Card>
+          </section>
           <section aria-label="Automatic transcription">
             <H2>Automatic transcription</H2>
             <Card>

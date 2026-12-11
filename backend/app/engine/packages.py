@@ -664,6 +664,7 @@ def _operator_config(fmt: str) -> str:
 
 
 def _production(ep, step, eid):
+    from .. import captions
     from .. import music as music_mod
     import platform
     import shutil
@@ -737,7 +738,8 @@ def _production(ep, step, eid):
                                   "order, {\"cut_id\", \"title\" (a few words), \"start_in_video_s\", \"source_start_ms\", "
                                   "\"source_end_ms\"}, where start_in_video_s is where that cut begins in the finished video."
                                   + _last_failure(paths)
-                                  + (music_mod.instructions() if prd.get("target_object_type") in ("REEL", "COMPILATION") else "")}
+                                  + (music_mod.instructions() if prd.get("target_object_type") in ("REEL", "COMPILATION") else "")
+                                  + captions.instructions()}
     return Package("Production Engine", "PRODUCTION", prd.get("task_type") or "PRODUCTION", v, {"AST": 3}, {name: rec}, [EVIDENCE_TURN],
                    "PRODUCTION", facts=[f"Production task {pid}", f"Target {prd['target_object_id']} v{target.get('object_version')}",
                                         f"{len(rec['cuts'])} cuts", "ffprobe: " + ("found" if probes else "missing")])

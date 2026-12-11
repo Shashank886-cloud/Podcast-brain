@@ -1,0 +1,116 @@
+"""Every finished reel and compilation gets the show's caption look, added by the console (Shashank, 2026-12-11)."""
+import shutil
+import subprocess
+
+import pytest
+
+from app import captions
+from test_runner import env  # noqa: F401  (fixture)
+
+SRT = ("1\n00:00:00,000 --> 00:00:02,000\nये टॉपिक बहुत इंटरेस्टिंग है\n\n"
+       "2\n00:00:02,200 --> 00:00:03,800\nतो चलिए {\\b1}स्टार्ट करते हैं\n")
+needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+
+
+def test_subtitles_are_read_and_every_word_gets_its_own_time():
+    cues = captions.read_srt(SRT)
+    assert [len(c["words"]) for c in cues] == [5, 5] and cues[1]["words"][2] == "स्टार्ट"
+    words = captions.timed_words(cues[0])
+    assert words[0]["start"] == 0 and words[-1]["end"] == 2.0
+    assert all(a["end"] == pytest.approx(b["start"]) for a, b in zip(words, words[1:]))
+    # longer words take longer
+    assert (words[3]["end"] - words[3]["start"]) > (words[0]["end"] - words[0]["start"])
+
+
+def test_heard_word_times_are_used_when_they_line_up():
+    cue = captions.read_srt(SRT)[1]
+    heard = [{"start": 2.3, "end": 2.5, "word": "तो"}, {"start": 2.6, "end": 2.9, "word": "चलिए"},
+             {"start": 3.0, "end": 3.3, "word": "स्टार्ट"}, {"start": 3.35, "end": 3.5, "word": "करते"},
+             {"start": 3.55, "end": 3.75, "word": "हैं"}]
+    got = captions.timed_words(cue, heard)
+    assert len(got) == 5 and got[1]["start"] == 2.6 and got[-1]["end"] == 3.8
+    # one word short: falls back to sharing the time by length
+    assert captions.timed_words(cue, heard[:4])[1]["start"] != 2.6
+
+
+def test_each_look_builds_its_own_caption_file():
+    cues = captions.read_srt(SRT)
+    hi = captions.build_ass(cues, 1080, 1920, "highlight")
+    assert hi.count("Dialogue:") == 10 and "&H004AD8FF" in hi and "PB Captions" in hi
+    pop = captions.build_ass(cues, 1080, 1920, "pop")
+    assert "\\fscx118" in pop and pop.count("Dialogue:") == 10
+    classic = captions.build_ass(cues, 1920, 1080, "classic")
+    assert classic.count("Dialogue:") == 2 and "\\1c" not in classic
+    assert ",3," in captions.build_ass(cues, 1080, 1920, "boxed").split("Style: Cap", 1)[1].split("\n")[0]
+    # braces in the text can't turn into styling codes
+    assert "{\\b1}" not in hi
+
+
+def test_a_script_that_draws_its_own_captions_is_left_alone():
+    assert captions.burns_its_own("ffmpeg -i a -vf \"subtitles=x.srt\" b")
+    assert captions.burns_its_own("ffmpeg -i a -vf ass=x.ass b")
+    assert not captions.burns_its_own("ffmpeg -i a -af 'sidechaincompress' b  # no subtitles=here")
+
+
+def test_the_look_is_a_setting_with_plain_names(client):
+    d = client.get("/api/settings").json()
+    assert d["settings"]["captions"]["look"] == "pop"  # his choice, 2026-12-11
+    assert [x["name"] for x in d["caption_looks"]] == ["Word highlight", "Pop", "Classic", "Boxed"]
+    assert client.put("/api/settings", json={"captions": {"look": "sparkly"}}).status_code == 400
+    assert client.put("/api/settings", json={"captions": {"look": "boxed"}}).json()["settings"]["captions"]["look"] == "boxed"
+    assert captions.chosen() == "boxed"
+    client.put("/api/settings", json={"captions": {"look": "pop"}})
+
+
+@needs_ffmpeg
+def test_production_is_told_to_leave_the_picture_clean():
+    if not captions.available():
+        pytest.skip("this FFmpeg has no subtitle renderer")
+    text = captions.instructions()
+    assert captions.MARK in text and "Do NOT burn" in text and "Pop" in text
+
+
+@needs_ffmpeg
+def test_a_sample_picture_of_each_look(client):
+    if not captions.available():
+        pytest.skip("this FFmpeg has no subtitle renderer")
+    r = client.get("/api/captions/sample/pop?shape=reel")
+    assert r.status_code == 200 and r.content[:4] == b"\x89PNG"
+    assert client.get("/api/captions/sample/nope").status_code == 404
+
+
+def _frame(video, t):
+    return subprocess.run(["ffmpeg", "-v", "error", "-ss", str(t), "-i", str(video), "-frames:v", "1", "-f", "rawvideo",
+                           "-pix_fmt", "gray", "-"], capture_output=True).stdout
+
+
+@needs_ffmpeg
+def test_the_cut_comes_out_captioned_with_a_clean_copy_kept(env):
+    if not captions.available():
+        pytest.skip("this FFmpeg has no subtitle renderer")
+    from app.engine import packages, production, runner
+    out = packages.production_paths("EP_0002", "PRD_0007")
+    reply_dir = runner.runs_dir() / "caprun"
+    reply_dir.mkdir(parents=True)
+    script = (f"# EXECUTION SCRIPT\nset -e\nffmpeg -v error -y -f lavfi -i color=c=0x335577:s=360x640:d=4:r=25 "
+              f"-f lavfi -i sine=duration=4 -shortest -pix_fmt yuv420p '{out['output']}/PRD_0007_reel.mp4'\n")
+    (reply_dir / "reply_01.md").write_text(f"Pass 1\n```bash\n{script}```\n```srt\n{SRT}```\n", encoding="utf-8")
+    runner._runs["caprun"] = {"run_id": "caprun", "episode_id": "EP_0002", "status": "running", "task_id": "TSK_0098",
+                              "step": {"kind": "PRODUCTION", "targets": {"production_task_id": "PRD_0007"}}, "replies": [],
+                              "usage": runner._zero_usage(), "log": [], "component": "Production Engine"}
+    info = production.stage("caprun")
+    assert info["console_captions"]
+    production.execute("caprun", background=False)
+    r = runner.get("caprun")
+    assert r["status"] == "awaiting_viewing", r["message"]
+    ev = r["production"]["evidence"]
+    assert ev["captions"][0]["look_name"] == "Pop" and ev["captions"][0]["cues"] == 2
+    final, clean = out["output"] / "PRD_0007_reel.mp4", out["work"] / "clean" / "PRD_0007_reel.mp4"
+    assert clean.exists() and (out["output"] / "PRD_0007_reel.srt").exists()
+    assert _frame(final, 1.3) != _frame(clean, 1.3)  # words drawn while someone speaks
+    assert ev["outputs"][0]["decode_check"].startswith("clean")
+    assert (out["work"] / "captioned_PRD_0007_reel.png").exists()  # Claude's quality check sees the captions
+    assert "Captions added by the console" in production.evidence_text(r, "Watched it.")
+    # another look, no new cut
+    done = captions.restyle(out["output"], out["work"], "boxed")
+    assert done and done[0]["look"] == "boxed"

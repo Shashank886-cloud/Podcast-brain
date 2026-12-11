@@ -49,3 +49,15 @@ def test_a_new_video_reopens_a_wrapped_up_episode(tmp_path, monkeypatch):
     (tmp_path / "Source Media" / "v.mp4").write_bytes(b"x")
     (tmp_path / "Source Media" / "v.mp4.import.json").write_text(json.dumps({"file_name": "v.mp4", "imported_at": "2026-12-11T18:38:15+05:30"}))
     assert plan._wrapped_up("EP_X") is None
+
+
+def test_no_fact_check_reaches_the_to_do_when_fact_checking_is_off(monkeypatch):
+    # Shashank, 2026-12-11: "why is this showing up I turned off fact checking" (an old claim on Ritu's reopened episode)
+    from app import derive
+    from app.engine import settings as cfg
+    base = cfg.load()
+    eid = {"factual_claims": [{"claim_id": "CLM_1", "requires_human_review": True, "speaker_id": "SPK_1"}], "approvals": []}
+    monkeypatch.setattr(derive, "_eid_for", lambda ep: eid, raising=False)
+    for mode, shown in (("off", False), ("all", True)):
+        monkeypatch.setattr(cfg, "load", lambda m=mode: {**base, "fact_check": m})
+        assert cfg.skips_fact_check("EP_X", eid, eid["factual_claims"][0]) is (not shown)

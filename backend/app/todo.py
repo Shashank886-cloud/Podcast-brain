@@ -338,8 +338,11 @@ def todo(ep: str) -> dict:
             "(pixabay.com/music, free, no credit needed) and add them here. Claude picks the best fit for each reel. "
             "Reels wait for this before they're cut.", {"type": "music_upload", "label": "Add tracks"}, "", [])
 
-    if st.get("on") and st.get("waiting_for_you") and not jobs and not working:
+    # A stop is shown whether auto-run is still on or turned itself off after failing (Ritu, 2026-12-11: the home page said
+    # "Nothing needs you" while it had stopped). The editor pausing it clears waiting_for_you, so a pause isn't shown.
+    if st.get("waiting_for_you") and not working:
         said = re.sub(r"\b(?:REL|CAR|CMP|QTV)_\d{4}\b", lambda m: nm.piece(m.group(0)), st["waiting_for_you"])
+        said = re.sub(r"\bOPP_\d{4}\b", "one of your post ideas", said)
         said = re.sub(r"\s*\((?:status|rule)[^)]*\)", "", re.sub(r"\b[A-Z]{3}_\d{4}\b:?\s*", "", said)).strip()
         said = plain_words(said)
         add("auto-waiting", "amber", "Podcast Brain has stopped",

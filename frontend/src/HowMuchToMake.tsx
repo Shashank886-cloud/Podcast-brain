@@ -8,7 +8,6 @@ const ROWS: { key: string; label: string; hint: string }[] = [
   { key: 'ideas', label: 'Post ideas to find', hint: 'Claude looks for this many, the strongest ones.' },
   { key: 'REEL', label: 'Reels', hint: '' },
   { key: 'CAROUSEL', label: 'Carousels', hint: '' },
-  { key: 'COMPILATION', label: 'Compilations', hint: '' },
   { key: 'QUOTE', label: 'Quote cards', hint: '' },
 ]
 

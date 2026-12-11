@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, CheckCircle2, CircleAlert, Layers, Plus, Users } from 'lucide-react'
+import { ArrowRight, CheckCircle2, CircleAlert, Film, Layers, Plus, Users } from 'lucide-react'
 import { useEpisodes, useTodo, type EpisodeSummary } from '../api'
 import { useExpert } from '../mode'
 import { Card, Empty, ErrorBox, IdChip, Loading, Status } from '../ui'
@@ -160,6 +160,13 @@ export default function Home() {
               <div className="flex-1"><div className="text-[14px] font-semibold">Start a new episode</div><div className="text-[12.5px] text-muted">Give it a title, then add its files from Google Drive.</div></div>
               <ArrowRight size={16} aria-hidden />
             </Link>
+            {(eps.data?.length ?? 0) >= 2 && (
+              <Link to="/compilations" className="flex items-center gap-3 rounded-2xl border border-line bg-surface-2 px-4 py-3 hover:border-accent" data-testid="home-compilations">
+                <span className="grid h-8 w-8 place-items-center rounded-full bg-accent-soft text-accent-strong"><Film size={16} aria-hidden /></span>
+                <div className="flex-1"><div className="text-[14px] font-semibold">Make a compilation across episodes</div><div className="text-[12.5px] text-muted">One video on one idea, with every guest's view.</div></div>
+                <ArrowRight size={16} aria-hidden />
+              </Link>
+            )}
             {first && (
               <Link to={expert ? `/ep/${first.episode_id}/assets` : `/ep/${first.episode_id}/todo`} className="flex items-center gap-3 rounded-2xl bg-accent-strong px-4 py-3 text-on-accent hover:opacity-95">
                 <span className="grid h-8 w-8 place-items-center rounded-full bg-white/20"><Layers size={16} aria-hidden /></span>

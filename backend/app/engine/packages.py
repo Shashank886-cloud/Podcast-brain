@@ -382,7 +382,7 @@ def _discovery(ep, step, eid):
          "QTV": "NONE (discovery creates no quote versions, Section 17.8)",
          "ADDITIONAL RESERVED IDS": "NONE. Activity entries are written by the operator at synchronisation.",
          "ACCEPTED QUOTE RECOMMENDATIONS (QUOTE_DEVELOPMENT only)": "Not applicable",
-         "OPERATOR INSTRUCTIONS": _facts_block(eid, un) + _idea_limit(ep)}
+         "OPERATOR INSTRUCTIONS": _facts_block(eid, un) + _idea_limit(ep) + NO_SINGLE_COMPILATIONS}
     atts = {f"{ep}_segments_compact.txt": compact_segments(eid), f"{ep}_speakers.json": eid.get("speakers") or []}
     if cmap:
         atts[f"{ep}_conversation_map.json"] = cmap
@@ -421,6 +421,11 @@ def _reel_playbook(stage: str) -> str:
     """The show's reel playbook and the editor's past reel decisions (app/playbook.py; Shashank, 2026-12-11)."""
     from .. import playbook
     return playbook.for_claude(stage)
+
+
+NO_SINGLE_COMPILATIONS = ("\n\nEditor's instruction (standing, 2026-12-11): do not recommend the COMPILATION format for any "
+                          "opportunity. Compilations are made only across episodes, by the console, from several episodes' "
+                          "transcripts; a compilation from this one episode is not wanted.")
 
 
 def _idea_limit(ep) -> str:

@@ -16,6 +16,7 @@ FORMAT_COMPONENT = {"REEL": ("Reel Intelligence", "REEL_DEVELOPMENT", "reels", "
 ASSET_COLLS = {"reels": ("reel_id", "REEL", "Reel Intelligence"), "carousels": ("carousel_id", "CAROUSEL", "Carousel Intelligence"),
                "compilations": ("compilation_id", "COMPILATION", "Compilation Intelligence"),
                "quote_versions": ("quote_version_id", "QUOTE_VERSION", "Content Intelligence")}
+SINGLE_EPISODE_OFF = {"COMPILATION"}   # made across episodes instead (app/crossep.py), never inside one episode
 DONE_VERIFICATION = {"VERIFIED", "PARTIALLY_VERIFIED", "DISPUTED", "FALSE", "UNVERIFIABLE", "OUTDATED", "NOT_CHECKABLE"}
 
 
@@ -236,7 +237,8 @@ def plan(ep: str, eid: dict | None = None) -> dict:
             gates.append(Gate("FLAG_REVIEW", f"Review the sensitivity flags on {oid}: {', '.join(open_flags)}",
                               "Doc 06 §8.4: flags needing review are decided by a person", blocks=f"development of {oid}"))
             continue
-        todo = [f for f in fmts if f in FORMAT_COMPONENT and not assets_for(eid, o, f)]
+        # COMPILATION is never developed from one episode (Shashank, 2026-12-11: cross-episode only; app/crossep.py)
+        todo = [f for f in fmts if f in FORMAT_COMPONENT and f not in SINGLE_EPISODE_OFF and not assets_for(eid, o, f)]
         if not todo:
             continue
         swept = any("CLAIM_SWEEP" in s and oid in s for s in starters.values()) or cfg.load().get("fact_check") == "off"

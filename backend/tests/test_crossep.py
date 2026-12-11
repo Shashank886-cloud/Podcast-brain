@@ -69,7 +69,7 @@ def test_length_rules(cx):
     assert cx.MIN_S == 600 and cx.MAX_S == 720 and cx.TITLE_CARD_S == 4.0
 
 
-def test_chapters_subtitles_and_overlays(cx):
+def test_chapters_and_overlays(cx):
     rows = _lines(cx)
     host, _ = _first(rows, "Himeesh")
     guest = [r for r in rows if r["speech"] and r["speaker"] and r["speaker"] != "Himeesh"]
@@ -80,12 +80,7 @@ def test_chapters_subtitles_and_overlays(cx):
     assert ch[0] == {"at_s": 0, "text": "The question"}
     assert ch[1]["text"].endswith(": First thought") and ch[1]["at_s"] == round((plan["opening"]["end_ms"] - plan["opening"]["start_ms"]) / 1000)
     assert cx.youtube_text(plan).startswith("0:00 The question")
-    srt = cx.subtitles(plan)
-    from app import captions
-    cues = captions.read_srt(srt)
-    assert cues and cues[0]["start"] == 0
-    assert all(len(c["words"]) <= 8 for c in cues)
-    assert cues[-1]["end"] <= cx.length_s(plan) + 0.01
+    assert not hasattr(cx, "subtitles")          # wide YouTube videos carry no captions (his rule, 2026-12-11)
     styles, events = cx.overlays(plan)
     assert any(s.startswith("Style: Card") for s in styles)
     card = next(e for e in events if ",Card," in e)
@@ -149,7 +144,7 @@ def test_the_same_video_on_two_episodes_is_flagged(cx, monkeypatch, tmp_path):
     assert all(not r["can_cut"] and "same video" in r["problem"] for r in rows)
 
 
-def test_cut_makes_a_wide_video_with_captions(cx, monkeypatch, tmp_path):
+def test_cut_makes_a_wide_video_without_captions(cx, monkeypatch, tmp_path):
     if subprocess.run(["which", "ffmpeg"], capture_output=True).returncode != 0:
         pytest.skip("FFmpeg isn't installed here")
     from app import carousel_images, captions
@@ -178,7 +173,7 @@ def test_cut_makes_a_wide_video_with_captions(cx, monkeypatch, tmp_path):
     assert (p["width"], p["height"]) == (1920, 1080)
     folder = out.parent
     assert (folder / "YouTube timestamps.txt").read_text().startswith("0:00 The question")
-    assert out.with_suffix(".srt").exists()
+    assert not out.with_suffix(".srt").exists()
     assert not (cx.root() / "work" / "compilation-1" / "cut").exists()      # the big clips don't stay behind
     with pytest.raises(cx.CrossProblem):
         cx.file_path("../../etc/passwd")

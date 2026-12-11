@@ -11,6 +11,8 @@ AUTO_KINDS = ["IM", "TI", "DISCOVERY", "STATUS_WRITE", "CLAIM_SWEEP", "VERIFY", 
 COMPONENTS = ["Input Manager", "Transcript Intelligence", "Content Intelligence", "Reel Intelligence", "Carousel Intelligence",
               "Compilation Intelligence", "Verification Function", "Quality Control", "Production Engine"]
 MODELS = ["", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "opus", "sonnet", "haiku"]
+# Shashank, 2026-12-11: "in youtube horizontal videos we don't need captions"
+NO_CAPTIONS = "none: wide YouTube videos have no captions on screen"
 DEFAULTS = {"auto_run": {k: False for k in AUTO_KINDS}, "models": {c: "" for c in COMPONENTS},
             "token_cap_per_episode": 0, "auto_resume_after_limit": True,
             # automatic transcription on this computer (app/transcribe.py)
@@ -30,8 +32,7 @@ DEFAULTS = {"auto_run": {k: False for k in AUTO_KINDS}, "models": {c: "" for c i
             "compilation_format": {"aspect_ratio": "16:9", "resolution": "1920x1080", "frame_rate": "same as the source",
                                    "file_format": "MP4 (H.264 video, AAC audio)",
                                    "layout": "the episode video full-frame, no cropping and no blurred background",
-                                   "subtitle_style": "burned in: white bold sans-serif with a dark outline, in the lower third, "
-                                                     "words as spoken",
+                                   "subtitle_style": NO_CAPTIONS,
                                    "music": "the same soft background music as the reels"},
             # the caption look the console burns into every finished video (app/captions.py; Shashank, 2026-12-11)
             "captions": {"look": "pop"},
@@ -79,6 +80,12 @@ def path() -> Path:
 
 
 def load() -> dict:
+    s = _load()
+    s["compilation_format"]["subtitle_style"] = NO_CAPTIONS   # his rule, whatever an older settings file says
+    return s
+
+
+def _load() -> dict:
     s = json.loads(json.dumps(DEFAULTS))
     p = path()
     if p.exists():

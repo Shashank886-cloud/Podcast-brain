@@ -18,6 +18,9 @@ def tree_hashes(root: Path) -> dict[str, str]:
     return out
 
 
+os.environ.setdefault("PB_ROMANIZE", "builtin")   # captions: no Claude call in tests (app/romanize.py)
+
+
 @pytest.fixture(scope="session")
 def scratch_ws(tmp_path_factory) -> Path:
     dst = tmp_path_factory.mktemp("ws") / "Podcast_Brain_Workspace"

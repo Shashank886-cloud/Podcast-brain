@@ -14,8 +14,8 @@ How it works, in three steps the editor starts himself:
    segment ID. The console turns segment IDs into exact times from the dossier, so no time is ever typed by Claude,
    and checks the length. He can ask for changes in his own words; the plan is made again with them.
 3. Cut: the console cuts the video itself with FFmpeg (no script from Claude): 1920x1080, title card that fades out
-   at 4 s, each guest's name when they first appear, the show's caption look, soft music under the voices, and a
-   timestamps list for YouTube.
+   at 4 s, each guest's name when they first appear, soft music under the voices, and a timestamps list for
+   YouTube. No captions: wide YouTube videos don't carry them (Shashank, 2026-12-11).
 
 Everything is kept in `Podcast Brain/Cross-episode Compilations/`, outside every episode's dossier: the dossier and
 its validator are single-episode by design (Doc 02 §35 leaves cross-episode work to a later library). Nothing here
@@ -677,33 +677,6 @@ def _clip(video: Path, r: dict, dest: Path, work: Path, log: Path):
           "-c:a", "aac", "-b:a", "192k", "-ar", "48000", str(dest)], work, log)
 
 
-def _srt_time(s: float) -> str:
-    ms = max(0, round(s * 1000))
-    return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
-
-
-def subtitles(plan: dict) -> str:
-    """Captions timed to the finished video: each spoken line, split into phrases of at most 8 words, its time shared
-    out by word length (the same way the reels' captions are timed when exact word times aren't available)."""
-    cues, t0 = [], 0.0
-    for r in ([plan["opening"]] if plan.get("opening") else []) + plan["parts"]:
-        a, b = r["start_ms"], r["end_ms"]
-        for ln in r.get("lines") or []:
-            s, e = max(a, ln["start_ms"]), min(b, ln["end_ms"])
-            words = ln["text"].split()
-            if e <= s or not words:
-                continue
-            chunks = [words[i:i + 8] for i in range(0, len(words), 8)]
-            weights = [sum(captions._weight(w) for w in ch) for ch in chunks]
-            tot, cur = sum(weights), s
-            for ch, wgt in zip(chunks, weights):
-                d = (e - s) * wgt / tot
-                cues.append((t0 + (cur - a) / 1000, t0 + (cur + d - a) / 1000, " ".join(ch)))
-                cur += d
-        t0 += (b - a) / 1000
-    return "\n".join(f"{i}\n{_srt_time(s)} --> {_srt_time(e)}\n{t}\n" for i, (s, e, t) in enumerate(cues, 1))
-
-
 def overlays(plan: dict) -> tuple[list[str], list[str]]:
     """Extra ASS styles and events: the title card (fades out at 4 s) and each speaker's name when they first appear."""
     size = round(H * 0.075)
@@ -757,9 +730,8 @@ def _cut(cid: str):
         (work / "clips.txt").write_text("".join(f"file '{n}'\n" for n in names), encoding="utf-8")
         _update("compilations", cid, message="Joining the parts…")
         _run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt", "-c", "copy", "joined.mp4"], work, log)
-        srt = subtitles(plan)
-        cues = captions.read_srt(srt)
-        ass = captions.build_ass(cues, W, H, captions.chosen()) if cues else captions.build_ass([], W, H, captions.chosen())
+        # no captions on a wide YouTube video (Shashank, 2026-12-11); only the title card and the name tags are drawn
+        ass = captions.build_ass([], W, H, captions.chosen())
         styles, events = overlays(plan)
         ass = ass.replace("\n\n[Events]\n", "\n" + "\n".join(styles) + "\n\n[Events]\n", 1) + "\n".join(events) + "\n"
         (work / "pictures.ass").write_text(ass, encoding="utf-8")
@@ -768,7 +740,7 @@ def _cut(cid: str):
         shutil.copy2(captions.FONTS / captions.FONT_FILE, fonts / captions.FONT_FILE)
         total = length_s(plan)
         track = _music_track(c.get("number") or 1)
-        _update("compilations", cid, message="Adding the title card, captions" + (" and music…" if track else "…"))
+        _update("compilations", cid, message="Adding the title card, the names" + (" and music…" if track else "…"))
         cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", "joined.mp4"]
         if track:
             cmd += ["-stream_loop", "-1", "-i", str(track)]
@@ -792,7 +764,6 @@ def _cut(cid: str):
         dest.mkdir(parents=True, exist_ok=True)
         base = _safe_name(plan["title"])
         shutil.move(str(work / "final.mp4"), dest / f"{base}.mp4")
-        (dest / f"{base}.srt").write_text(srt, encoding="utf-8")
         (dest / "YouTube timestamps.txt").write_text(youtube_text(plan) + "\n", encoding="utf-8")
         (dest / "cut list.json").write_text(json.dumps({k: v for k, v in plan.items()}, ensure_ascii=False, indent=1), encoding="utf-8")
         shutil.copy2(log, dest / "cut log.txt")

@@ -176,7 +176,7 @@ export default function Compilations() {
   const eps = d.episodes as R[]
   return (
     <div>
-      <PageHeader title="Compilations" sub={<>One video on one idea, with every guest's view. Podcast Brain reads all the episodes' transcripts and suggests ideas two or more guests talk about. Each compilation opens on Himeesh asking the question, then the guests answer. It is made for YouTube: about {d.min_minutes} to {d.max_minutes} minutes, wide, with a title card, captions and soft music.</>} />
+      <PageHeader title="Compilations" sub={<>One video on one idea, with every guest's view. Podcast Brain reads all the episodes' transcripts and suggests ideas two or more guests talk about. Each compilation opens on Himeesh asking the question, then the guests answer. It is made for YouTube: about {d.min_minutes} to {d.max_minutes} minutes, wide, with a title card, the guests' names and soft music (no captions on screen).</>} />
 
       <Card>
         <div className="flex items-start justify-between gap-6">

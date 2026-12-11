@@ -185,3 +185,16 @@ def test_a_reel_ready_to_cut_goes_before_other_work():
                   {"production_task_id": "PRD_1", "format": "REEL"}, needs_agent=False)
     assert plan._is_reel(s)
     assert orchestration.params_for({"kind": "STATUS_WRITE", "targets": s.targets})["kind"] == "PRODUCTION_READY"
+
+
+def test_a_finished_video_lists_where_each_part_starts():
+    # Shashank, 2026-12-11: "make sure the final video provides me with the timestamps as well somewhere in the console"
+    from app import making
+    eid = {"compilations": [{"compilation_id": "CMP_9", "cut_ids": ["C1", "C2"]}],
+           "cuts": [{"cut_id": "C1", "source_start_ms": "516000", "source_end_ms": "579000", "source_segment_ids": ["S1"]},
+                    {"cut_id": "C2", "source_start_ms": 989000, "source_end_ms": 1036000, "source_segment_ids": "['S2']"}],
+           "transcript_segments": [{"segment_id": "S1", "original_text": "I used this example"},
+                                   {"segment_id": "S2", "original_text": "There is a whole middle generation"}]}
+    c = making.chapters("EP_X", eid, "CMP_9")
+    assert [r["at"] for r in c["rows"]] == ["0:00", "1:03"] and c["rows"][1]["from"] == "16:29–17:16"
+    assert c["rows"][0]["title"] == "I used this example" and not c["exact"]

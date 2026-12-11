@@ -722,6 +722,9 @@ def _production(ep, step, eid):
                                   "Write outputs only in the output folder. Under `set -o pipefail` never pipe into `grep -q` "
                                   "(grep exits early, the writer gets SIGPIPE and the pipeline fails): capture the output first, "
                                   "e.g. `f=$(ffmpeg -hide_banner -filters 2>/dev/null); grep -qE '...' <<<\"$f\"`."
+                                  + " Also write chapters.json in the output folder: a JSON list with one entry per cut in "
+                                  "order, {\"cut_id\", \"title\" (a few words), \"start_in_video_s\", \"source_start_ms\", "
+                                  "\"source_end_ms\"}, where start_in_video_s is where that cut begins in the finished video."
                                   + _last_failure(paths)
                                   + (music_mod.instructions() if prd.get("target_object_type") in ("REEL", "COMPILATION") else "")}
     return Package("Production Engine", "PRODUCTION", prd.get("task_type") or "PRODUCTION", v, {"AST": 3}, {name: rec}, [EVIDENCE_TURN],

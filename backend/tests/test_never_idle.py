@@ -61,3 +61,14 @@ def test_no_fact_check_reaches_the_to_do_when_fact_checking_is_off(monkeypatch):
     for mode, shown in (("off", False), ("all", True)):
         monkeypatch.setattr(cfg, "load", lambda m=mode: {**base, "fact_check": m})
         assert cfg.skips_fact_check("EP_X", eid, eid["factual_claims"][0]) is (not shown)
+
+
+def test_a_cross_episode_cut_does_not_stop_episode_tasks():
+    # Ritu, 2026-12-11: a cross-episode compilation was being cut, and every episode task failed to start
+    from app.engine import runner
+    out = ("UNCHECKPOINTED CHANGES: 1 changed/new, 0 missing\n"
+           "  changed/new  Podcast Brain/Cross-episode Compilations/work/compilation-2/cut/final.mp4\n"
+           "Checkpoint the workspace before building a transfer package (or pass --allow-unchecked).")
+    assert runner.only_outside_episodes(out)
+    assert not runner.only_outside_episodes(out + "\n  changed/new  Podcast Brain/Episode Workspaces/EP_0001/x.json")
+    assert not runner.only_outside_episodes("some other failure")

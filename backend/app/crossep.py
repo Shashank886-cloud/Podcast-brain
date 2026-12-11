@@ -32,6 +32,7 @@ import subprocess
 import threading
 import time
 import traceback
+import uuid
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -480,35 +481,75 @@ def youtube_text(plan: dict) -> str:
 
 # ------------------------------------------------------------------ background jobs
 
-def busy() -> dict | None:
-    st = load()
+IN_FLIGHT = {"finding": "failed", "planning": "plan_failed", "cutting": "cut_failed"}
+_running: set[str] = set()   # ids of the jobs this console process is doing right now
+
+
+def _settle(st: dict, why: str) -> bool:
+    """A job that says it is running but that no thread of this console is doing has stopped (the console closed,
+    or the job's thread died): give it a status the button can start again. Found live on the Mac, 2026-12-11:
+    a compilation left "cutting" blocked every new cut."""
+    changed = False
     for kind in ("scans", "compilations"):
         for x in st[kind]:
-            if x.get("status") in ("finding", "planning", "cutting"):
-                return x
+            if x.get("status") in IN_FLIGHT and x["id"] not in _running:
+                x["status"] = IN_FLIGHT[x["status"]]
+                x["message"] = why
+                changed = True
+    return changed
+
+
+def busy() -> dict | None:
+    with _lock:
+        st = load()
+        if _settle(st, "It stopped before it finished. Press the button again to start it again."):
+            save(st)
+        for kind in ("scans", "compilations"):
+            for x in st[kind]:
+                if x.get("status") in IN_FLIGHT:
+                    return x
     return None
 
 
-def _start(fn, *args):
-    t = threading.Thread(target=fn, args=args, daemon=True)
-    _job["thread"] = t
-    t.start()
+def _claim(kind: str, oid: str, **kw) -> dict:
+    """Mark a job as started, atomically: two quick presses (or two windows) can never start two jobs."""
+    with _lock:
+        if busy():
+            raise CrossProblem("Claude is already working on a compilation. Wait for it to finish.")
+        _running.add(oid)
+        _update(kind, oid, **kw)
+    return _get(kind, oid)
+
+
+def _start(kind: str, oid: str, fn, *args, background: bool = True):
+    def go():
+        try:
+            fn(*args)
+        except Exception as e:  # noqa: BLE001 - a job never dies without saying why
+            _update(kind, oid, status=IN_FLIGHT.get(_get(kind, oid).get("status"), "failed"), message=_plain_error(e))
+        finally:
+            with _lock:
+                _running.discard(oid)
+                st = load()
+                if _settle(st, "It stopped before it finished. Press the button again to start it again."):
+                    save(st)
+    if background:
+        t = threading.Thread(target=go, daemon=True)
+        _job["thread"] = t
+        t.start()
+    else:
+        go()
 
 
 def recover():
-    """At start-up: a job the console was doing when it closed stopped with it. Say so; the button starts it again."""
-    if not (config.library() / FOLDER / "compilations.json").exists():
+    """At start-up: a job the console was doing when it closed stopped with it. Say so; the button starts it again.
+    An FFmpeg the old console started may still be running: stop it, so it can't write over a new cut."""
+    if not _state_path().exists():
         return
+    stop_leftover_cuts()
     with _lock:
         st = load()
-        changed = False
-        for kind in ("scans", "compilations"):
-            for x in st[kind]:
-                if x.get("status") in ("finding", "planning", "cutting"):
-                    x["status"] = {"finding": "failed", "planning": "plan_failed", "cutting": "cut_failed"}[x["status"]]
-                    x["message"] = "It stopped when the console closed. Press the button again to start it again."
-                    changed = True
-        if changed:
+        if _settle(st, "It stopped when the console closed. Press the button again to start it again."):
             save(st)
 
 
@@ -526,12 +567,15 @@ def find_ideas(*, background: bool = True) -> dict:
         raise CrossProblem("This needs two or more episodes with a finished transcript. "
                            f"There {'is' if len(eps) == 1 else 'are'} {len(eps) or 'none'} now.")
     with _lock:
+        if busy():
+            raise CrossProblem("Claude is already working on a compilation. Wait for it to finish.")
         st = load()
         sid = _new_id("ideas", st["scans"])
+        _running.add(sid)
         st["scans"].insert(0, {"id": sid, "status": "finding", "started_at": now(), "episodes": eps, "suggestions": [],
                                "message": f"Claude is reading {len(eps)} episode transcripts…"})
         save(st)
-    (_start if background else (lambda f, *a: f(*a)))(_find, sid)
+    _start("scans", sid, _find, sid, background=background)
     return _get("scans", sid)
 
 
@@ -581,13 +625,16 @@ def pick(scan_id: str, n: int, *, background: bool = True) -> dict:
     if not sug:
         raise CrossProblem("That idea isn't in the list any more.")
     with _lock:
+        if busy():
+            raise CrossProblem("Claude is already working on a compilation. Wait for it to finish.")
         st = load()
         cid = _new_id("compilation", st["compilations"])
+        _running.add(cid)
         st["compilations"].insert(0, {"id": cid, "number": int(cid.split("-")[-1]), "status": "planning", "started_at": now(),
                                       "suggestion": sug, "from_scan": scan_id, "changes": [], "plan": None, "versions": [],
                                       "message": "Claude is planning the cut list…"})
         save(st)
-    (_start if background else (lambda f, *a: f(*a)))(_plan, cid)
+    _start("compilations", cid, _plan, cid, background=background)
     return _get("compilations", cid)
 
 
@@ -598,9 +645,9 @@ def ask_for_changes(cid: str, text: str, *, background: bool = True) -> dict:
     if not text:
         raise CrossProblem("Write what you'd like changed.")
     c = _get("compilations", cid)
-    _update("compilations", cid, changes=(c.get("changes") or []) + [text], status="planning",
-            message="Claude is planning the cut list again with your changes…")
-    (_start if background else (lambda f, *a: f(*a)))(_plan, cid)
+    _claim("compilations", cid, changes=(c.get("changes") or []) + [text], status="planning",
+           message="Claude is planning the cut list again with your changes…")
+    _start("compilations", cid, _plan, cid, background=background)
     return _get("compilations", cid)
 
 
@@ -648,8 +695,9 @@ def cut(cid: str, *, background: bool = True) -> dict:
         if not rows.get(ep, {}).get("can_cut"):
             raise CrossProblem(f"{rows.get(ep, {}).get('guest') or ep}'s episode can't be cut: "
                                f"{rows.get(ep, {}).get('problem') or 'it is missing.'}")
-    _update("compilations", cid, status="cutting", message="Cutting the video…", cut_started_at=now())
-    (_start if background else (lambda f, *a: f(*a)))(_cut, cid)
+    run = uuid.uuid4().hex[:8]
+    _claim("compilations", cid, status="cutting", message="Cutting the video…", cut_started_at=now(), cut_run=run)
+    _start("compilations", cid, _cut, cid, run, background=background)
     return _get("compilations", cid)
 
 
@@ -658,12 +706,70 @@ def _safe_name(s: str) -> str:
     return re.sub(r"\s+", " ", s)[:80] or "Compilation"
 
 
+PIDFILE = "ffmpeg.pid"
+
+
 def _run(cmd: list[str], cwd: Path, log: Path, timeout: int = 3 * 3600):
-    p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    """Run one FFmpeg step. Its process number is kept in the cut's folder while it runs, so a console started later
+    can stop an FFmpeg the old console left running (it would otherwise keep writing into the folder)."""
+    p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    (cwd / PIDFILE).write_text(str(p.pid), encoding="utf-8")
+    try:
+        _, err = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        _, err = p.communicate()
+        raise CrossProblem("FFmpeg took too long and was stopped.")
+    finally:
+        (cwd / PIDFILE).unlink(missing_ok=True)
     with log.open("a", encoding="utf-8") as fh:
-        fh.write(f"\n$ {' '.join(cmd)}\nexit {p.returncode}\n{p.stderr[-3000:]}\n")
+        fh.write(f"\n$ {' '.join(cmd)}\nexit {p.returncode}\n{(err or '')[-3000:]}\n")
     if p.returncode != 0:
-        raise CrossProblem("FFmpeg stopped while cutting: " + (p.stderr.strip().splitlines() or ["no message"])[-1][:300])
+        raise CrossProblem("FFmpeg stopped while cutting: " + ((err or "").strip().splitlines() or ["no message"])[-1][:300])
+
+
+def _alive_ffmpeg(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except (OSError, ValueError):
+        return False
+    try:
+        cmd = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return "ffmpeg" in cmd
+
+
+def stop_leftover_cuts(keep: str | None = None) -> int:
+    """Stop every FFmpeg a cut left behind (any cut folder but `keep`) and remove those folders. Returns how many stopped."""
+    import signal
+    stopped = 0
+    work = root() / "work"
+    if not work.is_dir():
+        return 0
+    for folder in work.glob("*/cut*"):
+        if not folder.is_dir() or folder.name == keep:
+            continue
+        pf = folder / PIDFILE
+        if pf.exists():
+            try:
+                pid = int(pf.read_text().strip())
+            except ValueError:
+                pid = 0
+            if pid and _alive_ffmpeg(pid):
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                    for _ in range(50):
+                        if not _alive_ffmpeg(pid):
+                            break
+                        time.sleep(0.1)
+                    else:
+                        os.kill(pid, signal.SIGKILL)
+                    stopped += 1
+                except OSError:
+                    pass
+        shutil.rmtree(folder, ignore_errors=True)
+    return stopped
 
 
 def _clip(video: Path, r: dict, dest: Path, work: Path, log: Path):
@@ -711,12 +817,19 @@ def _music_track(number: int) -> Path | None:
     return calm[(number - 1) % len(calm)]
 
 
-def _cut(cid: str):
+def _current(cid: str, run: str) -> bool:
+    return _get("compilations", cid).get("cut_run") == run
+
+
+def _cut(cid: str, run: str):
+    """One cut, in a folder of its own (cut-<run>). Anything an older cut left running is stopped first, and the
+    finished video is kept only if this is still the compilation's latest cut, so an old pass never overwrites a
+    new one (found live on the Mac, 2026-12-11: two FFmpegs wrote into the same folder)."""
     c = _get("compilations", cid)
     plan = c["plan"]
-    work = root() / "work" / cid / "cut"
-    shutil.rmtree(work, ignore_errors=True)
-    work.mkdir(parents=True)
+    stop_leftover_cuts()
+    work = root() / "work" / cid / f"cut-{run}"
+    work.mkdir(parents=True, exist_ok=True)
     log = work / "cut.log"
     try:
         videos = {ep: carousel_images.episode_video(ep) for ep in plan["episodes"]}
@@ -755,6 +868,8 @@ def _cut(cid: str):
         cmd += ["-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
                 "-movflags", "+faststart", "final.mp4"]
         _run(cmd, work, log, timeout=6 * 3600)
+        if not _current(cid, run):
+            raise CrossProblem("A newer cut of this compilation was started, so this one wasn't kept.")
         got = _duration(work / "final.mp4")
         if not got or abs(got - total) > 3:
             raise CrossProblem(f"The finished video is {got or 0:.0f} s long but the plan is {total:.0f} s; it wasn't kept.")
@@ -773,7 +888,8 @@ def _cut(cid: str):
                 versions=(c.get("versions") or []) + [{"version": version, "video": rel, "made_at": now(), "title": plan["title"]}],
                 message=f"Made: {_clock(got * 1000)} long. Watch it below.")
     except Exception as e:  # noqa: BLE001
-        _update("compilations", cid, status="cut_failed", message=_plain_error(e))
+        if _current(cid, run):   # an old cut never changes what a newer one shows
+            _update("compilations", cid, status="cut_failed", message=_plain_error(e))
 
 
 def _duration(f: Path) -> float | None:

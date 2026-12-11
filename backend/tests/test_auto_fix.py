@@ -179,3 +179,24 @@ def test_a_finished_video_stays_on_its_card(tmp_path, monkeypatch):
     assert m["finished"] and m["watch"] == ["Final Deliverables/PRD_1/reel.mp4"] and m["percent"] == 96
     eid["production_tasks"][0]["production_status"] = "COMPLETED"
     assert making.for_episode("EP_X", eid=eid)["REL_9"]["text"] == "Video ready"
+
+
+def test_derived_fields_restated_by_claude_are_blanked_not_sent_back():
+    # Dean reel 1 (TSK_0109): four fix rounds on timestamp_status and sensitivity_flag_ids, then a stop
+    from app.engine import merge
+    out = {"production_tasks": [{"production_task_id": "PRD_1", "timestamp_status": "VERIFIED", "sensitivity_flag_ids": ["SFL_1"],
+                                 "production_status": "COMPLETED"}]}
+    assert sorted(merge._clear_derived(out)) == ["PRD_1.sensitivity_flag_ids", "PRD_1.timestamp_status"]
+    p = out["production_tasks"][0]
+    assert p["timestamp_status"] is None and p["sensitivity_flag_ids"] == [] and p["production_status"] == "COMPLETED"
+
+
+def test_a_cut_claude_refuses_to_finish_goes_to_the_editor_once(monkeypatch):
+    # Dean reel 1 (TSK_0109): the editor said it looks right; Claude kept it FAILED over the episode's own pictures
+    from app.engine import merge, production
+    r = {"run_id": "R1", "component": "Production Engine", "status": "replied", "evidence_text": "confirmed it looks right"}
+    monkeypatch.setattr(merge, "combine", lambda r: {"proposal": {"production_tasks": [{"production_status": "FAILED"}]}})
+    assert production.refused(r)
+    assert not production.refused({**r, "editor_decided": True})
+    monkeypatch.setattr(merge, "combine", lambda r: {"proposal": {"production_tasks": [{"production_status": "COMPLETED"}]}})
+    assert not production.refused(r)

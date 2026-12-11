@@ -306,6 +306,25 @@ def todo(ep: str) -> dict:
     # Never silent: if auto-run is on but stopped and nothing above says why, say it here, in plain words, with a button
     # that tries again (Shashank, 2026-12-10: "fix this issue for good").
     st = auto.state(ep)
+    from .engine import production as production_mod
+    for r in runner.runs_for(ep):
+        why = production_mod.refused(r)
+        if why:
+            oid = ((r.get("step") or {}).get("targets") or {}).get("object_id") or ""
+            plain = re.sub(r"\s*\(?\b[A-Z]{2,4}_\d{3,4}\b\)?", "", re.sub(r"[`*#]", "", why)).strip()
+            add(f"refused-{r['run_id']}", "amber", f"Claude found something in {nm.piece(oid).lower() if oid else 'the'} video",
+                plain[:600] + " Keep it as it is, or say what to change on the piece's page.",
+                {"type": "keep_cut", "run_id": r["run_id"], "review_id": oid, "label": "Keep it as it is"}, why[:300], [])
+
+    from . import music
+    reels_to_cut = [p for p in eid.get("production_tasks") or [] if p.get("target_object_type") == "REEL"
+                    and p.get("production_status") in ("READY", "IN_PROGRESS", "NOT_READY")]
+    if music.on() and reels_to_cut and not music.tracks():
+        add("music", "amber", "Add music for the reels",
+            "Reels now get soft background music. Download 3 to 5 calm instrumental tracks from Pixabay Music "
+            "(pixabay.com/music, free, no credit needed) and add them here. Claude picks the best fit for each reel. "
+            "Reels wait for this before they're cut.", {"type": "music_upload", "label": "Add tracks"}, "", [])
+
     if st.get("on") and st.get("waiting_for_you") and not jobs and not working:
         said = re.sub(r"\b(?:REL|CAR|CMP|QTV)_\d{4}\b", lambda m: nm.piece(m.group(0)), st["waiting_for_you"])
         said = re.sub(r"\s*\((?:status|rule)[^)]*\)", "", re.sub(r"\b[A-Z]{3}_\d{4}\b:?\s*", "", said)).strip()

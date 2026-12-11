@@ -241,11 +241,19 @@ def _auto_merge(ep: str, r: dict) -> bool:
     if gaps:
         _log(ep, "Score disagreement of 20 points or more: " + "; ".join(gaps), waiting=f"Review {r['task_id']}: the scores disagree.")
         return False
-    if _cut_left_unfinished(r):
+    from . import production as production_mod
+    if production_mod.refused(r):
+        # Claude won't finish a cut the editor approved because of something it sees. That's the editor's call: ask once,
+        # on the to-do, instead of sending the same request back again (Dean reel 1, TSK_0109).
+        _log(ep, f"{r['task_id']}: Claude found something in the video and won't finish it without your decision.",
+             waiting=f"{r['task_id']}: decide about what Claude found in the video.")
+        return False
+    if _cut_left_unfinished(r) and not r.get("asked_to_finish"):
         # The editor said the video looks right, but Claude left the cut IN_PROGRESS (Dean reel 1, TSK_0108). Merging that
         # makes the plan cut the reel all over again. Ask Claude to finish it with the frames in front of it instead.
         from . import production
         frames = production.share_frames(r["run_id"])
+        runner._update(r["run_id"], asked_to_finish=True)
         if _fix(ep, r, ["The editor watched the whole video and said it looks right, and the automatic checks are clean, "
                         "but the production task is still not COMPLETED and the output isn't registered."
                         + production.frames_note(frames)], "the video is made but its records weren't finished"):

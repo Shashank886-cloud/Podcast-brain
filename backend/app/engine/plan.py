@@ -478,6 +478,14 @@ def _production(eid, steps, gates, ep_for_carry=None):
                               "Doc 02 §28.3: Orchestration sets READY once approvals, QC and media are in place",
                               {"production_task_id": pid, "format": t.get("target_object_type")}, needs_agent=False))
             continue
+        if st in ("READY", "IN_PROGRESS") and t.get("target_object_type") == "REEL" and ep_for_carry:
+            from .. import music
+            from ..making import _made
+            if music.on() and not music.tracks() and not _made(ep_for_carry, [t]):  # a reel already cut keeps going
+                gates.append(Gate("MUSIC", f"Add music tracks before {tid} is cut",
+                                  "Shashank, 2026-12-10: reels get background music from the Music Library", blocks=pid,
+                                  targets={"music": True}))
+                continue
         if st in ("READY", "IN_PROGRESS"):
             steps.append(Step("PRODUCTION", "Production Engine", f"Render {tid} v{cur_v} ({pid})",
                               "Doc 16: two passes, validate and prepare, then evidence and records",

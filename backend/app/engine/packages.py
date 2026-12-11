@@ -555,8 +555,7 @@ def _develop(ep, step, eid):
               f"CURRENT {label} OBJECT VERSION": str(asset.get("object_version")) if asset else "NONE",
               "CURRENT TRANSCRIPT VERSION ID": str((eid.get("episode") or {}).get("current_transcript_version_id")),
               "SOURCE ASSET IDS": ", ".join(a["asset_id"] for a in eid.get("source_assets") or []),
-              "OPERATOR CONFIGURATION": "Target duration: NONE\nTarget platform: NONE\nTarget audience: NONE\nLanguage preference: episode default\n"
-                                        "Brand or speaker voice: NONE\nCreative direction: NONE\nAspect ratio: NONE\nExport settings: NONE",
+              "OPERATOR CONFIGURATION": _operator_config(fmt),
               "ADDITIONAL IDS": "NONE",
               "OPERATOR INSTRUCTIONS": qc_note + _guest_claims(ep, eid) + "Run pass 1, then pass 2, in this one conversation. " + _facts_block(eid, _unattributed(eid))})
     for lab in kit.labels(kit.starter_path(comp).read_text(encoding="utf-8")):
@@ -650,6 +649,18 @@ def _last_failure(paths: dict) -> str:
     return ("\n\nAN EARLIER ATTEMPT AT THIS CUT STOPPED BEFORE MAKING A VIDEO. The end of its execution log:\n```\n" + tail +
             "\n```\nFind the cause and write a script that avoids it. Check what the tools in EXECUTION ENVIRONMENT really "
             "support before deciding something is missing.")
+
+
+def _operator_config(fmt: str) -> str:
+    """The show's standard format goes in from the start, so a piece isn't stopped before cutting for lacking one
+    (Dean, 2026-12-10/11: every reel and the compilation were). Shashank's rule: fix it for every future episode."""
+    from . import settings as cfg
+    f = cfg.load().get({"REEL": "reel_format", "COMPILATION": "compilation_format"}.get(fmt, "")) or {}
+    ar = f.get("aspect_ratio") or "NONE"
+    ex = (f"resolution {f['resolution']}, frame rate {f['frame_rate']}, file format {f['file_format']}, layout: {f['layout']}, "
+          f"subtitle style: {f['subtitle_style']}" + (f", music: {f['music']}" if f.get("music") else "")) if f else "NONE"
+    return ("Target duration: NONE\nTarget platform: NONE\nTarget audience: NONE\nLanguage preference: episode default\n"
+            f"Brand or speaker voice: NONE\nCreative direction: NONE\nAspect ratio: {ar}\nExport settings: {ex}")
 
 
 def _production(ep, step, eid):

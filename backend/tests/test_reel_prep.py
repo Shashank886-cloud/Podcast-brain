@@ -44,3 +44,12 @@ def test_a_stop_reads_in_plain_words():
     from app import todo
     assert todo.plain_words("Pre-production QC of Compilation 1 returned REVISION_REQUIRED") == \
         "The check before cutting of Compilation 1 asked for changes"
+
+
+def test_new_reels_and_compilations_are_developed_in_the_shows_format():
+    # Shashank, 2026-12-11: Dean is a test run; fix things permanently. Every Dean reel and the compilation were stopped
+    # before cutting for having no format; new ones get it from the start.
+    from app.engine import packages
+    assert "Aspect ratio: 9:16" in packages._operator_config("REEL") and "1080x1920" in packages._operator_config("REEL")
+    assert "Aspect ratio: 16:9" in packages._operator_config("COMPILATION")
+    assert "Aspect ratio: NONE" in packages._operator_config("CAROUSEL")

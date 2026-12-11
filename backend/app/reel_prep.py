@@ -69,28 +69,36 @@ def word_times(ep: str, eid: dict, reel: dict) -> dict[str, list[dict]]:
     return out
 
 
-def request_text(issues: list[str]) -> str:
-    f = cfg.load()["reel_format"]
-    fmt = (f"Set the show's reel format (the editor's standard for every reel): aspect_ratio {f['aspect_ratio']}; export_settings "
+KINDS = {"reels": ("reel_id", "reel_format", "reel"), "compilations": ("compilation_id", "compilation_format", "compilation")}
+
+
+def request_text(issues: list[str], kind: str = "reels") -> str:
+    _, key, word = KINDS[kind]
+    f = cfg.load()[key]
+    fmt = (f"Set the show's {word} format (the editor's standard for every {word}): aspect_ratio {f['aspect_ratio']}; export_settings "
            f"resolution {f['resolution']}, frame rate {f['frame_rate']}, file format {f['file_format']}, layout: {f['layout']}, "
            f"subtitle style: {f['subtitle_style']}. ")
     times = ("Record exact numeric in and out times (milliseconds in the episode) for every cut and every trim inside a "
              "segment, taken from word_times in the records file (each word's start_ms and end_ms, read from the audio). "
              "Mark those boundaries as found from the audio. ")
     rest = "Also fix these from the check before cutting where they are yours to fix: " + "; ".join(issues)
-    text = "(Set up by the console from the editor's reel format choice and the check before cutting.) " + fmt + times
+    text = f"(Set up by the console from the editor's {word} format choice and the check before cutting.) " + fmt + times
     return (text + rest)[:1490]
 
 
 def pending(eid: dict) -> list[tuple[dict, list[str]]]:
-    """Reels whose check before cutting stopped them on their current version, with its issues."""
+    """Reels and compilations whose check before cutting stopped them on their current version, with its issues.
+    A compilation waits until the editor has chosen the compilation format (Settings)."""
     out = []
-    for r in eid.get("reels") or []:
-        v = r.get("object_version")
-        pre = [q for q in eid.get("qc_records") or [] if q.get("object_id") == r["reel_id"] and q.get("qc_type") == "EVALUATION_SUMMARY"
-               and q.get("evaluation_stage") == "PRE_PRODUCTION" and q.get("object_version") == v]
-        if pre and pre[-1].get("qc_outcome") in ("HUMAN_REVIEW_REQUIRED", "REVISION_REQUIRED"):
-            out.append((r, [str(x) for x in pre[-1].get("issues") or []]))
+    for kind, (idf, key, _) in KINDS.items():
+        if not cfg.load().get(key):
+            continue
+        for r in eid.get(kind) or []:
+            v = r.get("object_version")
+            pre = [q for q in eid.get("qc_records") or [] if q.get("object_id") == r[idf] and q.get("qc_type") == "EVALUATION_SUMMARY"
+                   and q.get("evaluation_stage") == "PRE_PRODUCTION" and q.get("object_version") == v]
+            if pre and pre[-1].get("qc_outcome") in ("HUMAN_REVIEW_REQUIRED", "REVISION_REQUIRED"):
+                out.append((r, [str(x) for x in pre[-1].get("issues") or []]))
     return out
 
 
@@ -100,10 +108,11 @@ def prepare(ep: str, log=lambda text: None) -> list[str]:
     open_ = change_request.open_for(ep, eid)
     done = []
     for r, issues in pending(eid):
-        if r["reel_id"] in open_:
+        oid = r.get("reel_id") or r.get("compilation_id")
+        if oid in open_:
             continue
-        log(f"Finding the exact cut times for {r['reel_id']} from the episode audio.")
+        log(f"Finding the exact cut times for {oid} from the episode audio.")
         word_times(ep, eid, r)
-        change_request.record(ep, r["reel_id"], request_text(issues))
-        done.append(r["reel_id"])
+        change_request.record(ep, oid, request_text(issues, "reels" if r.get("reel_id") else "compilations"))
+        done.append(oid)
     return done

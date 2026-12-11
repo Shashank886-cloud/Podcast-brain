@@ -515,7 +515,7 @@ def _develop(ep, step, eid):
     if revision:
         qc = [q for q in eid.get("qc_records") or [] if q.get("object_id") == aid and q.get("qc_evaluation_id") == t.get("qc_evaluation_id")]
         rec["qc_records_to_address"] = qc
-        if fmt == "REEL" and asset:
+        if fmt in ("REEL", "COMPILATION") and asset:
             from .. import reel_prep
             wt = {c: json.loads(f.read_text(encoding="utf-8")) for c in asset.get("cut_ids") or []
                   if (f := reel_prep._cache(ep) / f"{c}.json").exists()}
@@ -555,8 +555,7 @@ def _develop(ep, step, eid):
               f"CURRENT {label} OBJECT VERSION": str(asset.get("object_version")) if asset else "NONE",
               "CURRENT TRANSCRIPT VERSION ID": str((eid.get("episode") or {}).get("current_transcript_version_id")),
               "SOURCE ASSET IDS": ", ".join(a["asset_id"] for a in eid.get("source_assets") or []),
-              "OPERATOR CONFIGURATION": "Target duration: NONE\nTarget platform: NONE\nTarget audience: NONE\nLanguage preference: episode default\n"
-                                        "Brand or speaker voice: NONE\nCreative direction: NONE\nAspect ratio: NONE\nExport settings: NONE",
+              "OPERATOR CONFIGURATION": _operator_config(fmt),
               "ADDITIONAL IDS": "NONE",
               "OPERATOR INSTRUCTIONS": qc_note + _guest_claims(ep, eid) + "Run pass 1, then pass 2, in this one conversation. " + _facts_block(eid, _unattributed(eid))})
     for lab in kit.labels(kit.starter_path(comp).read_text(encoding="utf-8")):
@@ -652,6 +651,18 @@ def _last_failure(paths: dict) -> str:
             "support before deciding something is missing.")
 
 
+def _operator_config(fmt: str) -> str:
+    """The show's standard format goes in from the start, so a piece isn't stopped before cutting for lacking one
+    (Dean, 2026-12-10/11: every reel and the compilation were). Shashank's rule: fix it for every future episode."""
+    from . import settings as cfg
+    f = cfg.load().get({"REEL": "reel_format", "COMPILATION": "compilation_format"}.get(fmt, "")) or {}
+    ar = f.get("aspect_ratio") or "NONE"
+    ex = (f"resolution {f['resolution']}, frame rate {f['frame_rate']}, file format {f['file_format']}, layout: {f['layout']}, "
+          f"subtitle style: {f['subtitle_style']}" + (f", music: {f['music']}" if f.get("music") else "")) if f else "NONE"
+    return ("Target duration: NONE\nTarget platform: NONE\nTarget audience: NONE\nLanguage preference: episode default\n"
+            f"Brand or speaker voice: NONE\nCreative direction: NONE\nAspect ratio: {ar}\nExport settings: {ex}")
+
+
 def _production(ep, step, eid):
     from .. import music as music_mod
     import platform
@@ -722,8 +733,11 @@ def _production(ep, step, eid):
                                   "Write outputs only in the output folder. Under `set -o pipefail` never pipe into `grep -q` "
                                   "(grep exits early, the writer gets SIGPIPE and the pipeline fails): capture the output first, "
                                   "e.g. `f=$(ffmpeg -hide_banner -filters 2>/dev/null); grep -qE '...' <<<\"$f\"`."
+                                  + " Also write chapters.json in the output folder: a JSON list with one entry per cut in "
+                                  "order, {\"cut_id\", \"title\" (a few words), \"start_in_video_s\", \"source_start_ms\", "
+                                  "\"source_end_ms\"}, where start_in_video_s is where that cut begins in the finished video."
                                   + _last_failure(paths)
-                                  + (music_mod.instructions() if prd.get("target_object_type") == "REEL" else "")}
+                                  + (music_mod.instructions() if prd.get("target_object_type") in ("REEL", "COMPILATION") else "")}
     return Package("Production Engine", "PRODUCTION", prd.get("task_type") or "PRODUCTION", v, {"AST": 3}, {name: rec}, [EVIDENCE_TURN],
                    "PRODUCTION", facts=[f"Production task {pid}", f"Target {prd['target_object_id']} v{target.get('object_version')}",
                                         f"{len(rec['cuts'])} cuts", "ffprobe: " + ("found" if probes else "missing")])

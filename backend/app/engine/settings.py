@@ -26,6 +26,13 @@ DEFAULTS = {"auto_run": {k: False for k in AUTO_KINDS}, "models": {c: "" for c i
                             "music": "one calm instrumental track under the whole reel, trimmed or looped to its length, faded "
                                      "in over 1 s and out over 2 s, mixed about 20 dB below the voices and ducked further while "
                                      "anyone speaks (sidechain compression keyed on the speech), never competing with the words"},
+            # the show's compilation format (Shashank, 2026-12-11: "A", horizontal for YouTube)
+            "compilation_format": {"aspect_ratio": "16:9", "resolution": "1920x1080", "frame_rate": "same as the source",
+                                   "file_format": "MP4 (H.264 video, AAC audio)",
+                                   "layout": "the episode video full-frame, no cropping and no blurred background",
+                                   "subtitle_style": "burned in: white bold sans-serif with a dark outline, in the lower third, "
+                                                     "words as spoken",
+                                   "music": "the same soft background music as the reels"},
             # how much Claude makes per episode: 0 means no limit (pieces_for)
             "pieces": {"episodes": {}},
             # who is on the show: the host is the same every episode, the guest is typed per episode (people_for)

@@ -37,6 +37,19 @@ DONE_TEXT = {
     "DISTRIBUTION": "Posts written",
     "PUBLICATION": "Cleared for posting",
 }
+WORDS = [(r"Pre-production QC", "The check before cutting"), (r"Post-production QC", "The check of the finished video"),
+         (r"\bQC\b", "the check"), (r"returned REVISION_REQUIRED", "asked for changes"),
+         (r"returned HUMAN_REVIEW_REQUIRED", "needs your decision"), (r"returned FAIL\b", "failed"),
+         (r"\b[A-Z]+(?:_[A-Z]+)+\b", "")]
+
+
+def plain_words(text: str) -> str:
+    """No record codes or status words in what Simple mode shows (Shashank, 2026-12-11)."""
+    for a, b in WORDS:
+        text = re.sub(a, b, text)
+    return re.sub(r"\s{2,}", " ", text).strip()
+
+
 STEP_WORDS = {  # what a run is doing, by engine step kind
     "IM": "filing the episode's files",
     "TI": "reading the transcript and working out who is speaking",
@@ -328,6 +341,7 @@ def todo(ep: str) -> dict:
     if st.get("on") and st.get("waiting_for_you") and not jobs and not working:
         said = re.sub(r"\b(?:REL|CAR|CMP|QTV)_\d{4}\b", lambda m: nm.piece(m.group(0)), st["waiting_for_you"])
         said = re.sub(r"\s*\((?:status|rule)[^)]*\)", "", re.sub(r"\b[A-Z]{3}_\d{4}\b:?\s*", "", said)).strip()
+        said = plain_words(said)
         add("auto-waiting", "amber", "Podcast Brain has stopped",
             f"It stopped at: {said[:300]} Press Try again; if it stops at the same place, Claude looks into it.",
             {"type": "auto_start", "label": "Try again"}, st["waiting_for_you"], [])

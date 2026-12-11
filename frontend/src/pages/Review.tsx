@@ -54,6 +54,7 @@ function Watch({ ep, m }: { ep: string; m: R }) {
   return (
     <div className="mt-3 space-y-3">
       {(m.watch as string[]).map((f) => <video key={f} src={mediaUrl(ep, { path: f })} controls preload="metadata" className="w-full max-w-[360px] rounded-xl bg-black" />)}
+      {m.chapters && <Chapters c={m.chapters} />}
       {m.finished ? <p className="text-[13.5px]">{m.percent === 100 ? 'This is the finished video.' : 'You said it looks right. Claude is finishing the paperwork; you don\'t need to do anything.'}</p> : <>
       {m.watch.length === 0 && <p className="text-[14px]">No video file came out of the cut. Say so below and Claude will look at it.</p>}
       {!m.clean && m.watch.length > 0 && <p className="text-[13.5px]">The automatic check flagged something in the file, so watch it closely.</p>}
@@ -67,6 +68,24 @@ function Watch({ ep, m }: { ep: string; m: R }) {
       </div>}
       {err && <p role="alert" className="text-[14px]">{err}</p>}
       </>}
+    </div>
+  )
+}
+
+/** Where each part starts in the finished video, and where it comes from in the episode. */
+function Chapters({ c }: { c: R }) {
+  const [copied, setCopied] = useState(false)
+  const rows = c.rows as R[]
+  const text = rows.map((r) => `${r.at} ${r.title}`).join('\n')
+  return (
+    <div className="rounded-xl bg-surface/60 px-3 py-2 text-ink" data-testid="chapters">
+      <div className="flex items-center justify-between gap-2 text-[13.5px] font-semibold">
+        <span>Timestamps{c.exact ? '' : ' (close, to within a few seconds)'}</span>
+        <button className="rounded-full px-3 py-1 text-[13px] ring-1 ring-line" onClick={() => { navigator.clipboard.writeText(text); setCopied(true) }}>{copied ? 'Copied' : 'Copy for YouTube'}</button>
+      </div>
+      <table className="mt-1 w-full text-[13.5px]"><tbody>
+        {rows.map((r, i) => <tr key={i}><td className="w-16 py-0.5 font-mono">{r.at}</td><td className="py-0.5">{r.title}</td><td className="py-0.5 text-right opacity-70">episode {r.from}</td></tr>)}
+      </tbody></table>
     </div>
   )
 }

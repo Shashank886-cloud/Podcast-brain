@@ -280,7 +280,10 @@ def inbox(ep: str) -> list[dict]:
         for c in r.get("claim_ids") or []:
             used_in.setdefault(c, []).append(asset_id(r))
     aprs = eid.get("approvals") or []
+    from .engine import settings as cfg
     for c in eid.get("factual_claims") or []:
+        if cfg.skips_fact_check(ep, eid, c):
+            continue   # fact-checking is off (Shashank, 2026-12-10), also for claims left over from before
         if c.get("requires_human_review"):
             has = any(a["object_id"] == c["claim_id"] and a["approval_type"] == "FACTUAL_VERIFICATION"
                       and a["approval_status"] == "APPROVED" for a in aprs)

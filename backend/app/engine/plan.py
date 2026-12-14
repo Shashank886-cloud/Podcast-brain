@@ -244,6 +244,15 @@ def plan(ep: str, eid: dict | None = None) -> dict:
     claims = {c["claim_id"]: c for c in eid.get("factual_claims") or [] if not cfg.skips_fact_check(ep, eid, c)}
     by_opp = {o["opportunity_id"]: o for o in opps}
 
+    # "How much to make" also stops development once that many pieces exist (Shashank, 2026-12-14: "we have enough
+    # reels, start cutting"): the pieces already made go on to their checks and cutting instead.
+    limits = cfg.pieces_for(ep)
+
+    def at_limit(fmt: str) -> bool:
+        cap = limits.get(fmt) or 0
+        coll, idf = FORMAT_COMPONENT[fmt][2], FORMAT_COMPONENT[fmt][3]
+        return bool(cap) and len({a.get(idf) for a in eid.get(coll) or []}) >= cap
+
     # 4. Per selected idea: claim sweep, verification of high-impact claims, development
     for oid, fmts in chosen.items():
         o = by_opp.get(oid)
@@ -273,6 +282,8 @@ def plan(ep: str, eid: dict | None = None) -> dict:
                               {"claim_ids": hi, "dispatch_reason": "High-impact claim at development acceptance", "opportunity_id": oid}))
             continue
         for f in todo:
+            if at_limit(f):
+                continue
             comp, ttype, _, _ = FORMAT_COMPONENT[f]
             steps.append(Step("DEVELOP", comp, f"Develop the {f.lower()} for {oid}",
                               f"Selected at HUMAN_SHORTLIST; {comp} develops it", {"opportunity_id": oid, "format": f, "task_type": ttype}))

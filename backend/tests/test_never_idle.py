@@ -95,3 +95,13 @@ def test_try_again_is_not_stopped_by_old_failures(monkeypatch):
     since = auto.datetime.fromisoformat(auto.state("EP_X")["started_at"])
     fresh = [r for r in old if auto.datetime.fromisoformat(r["started_at"]) >= since]
     assert fresh == []
+
+
+def test_no_more_reels_are_developed_once_the_limit_is_reached(monkeypatch):
+    # Shashank, 2026-12-14: "we have enough reels, start cutting"
+    from app.engine import plan, settings as cfg
+    eid = plan.store.load_eid("EP_0001")
+    have = len({r["reel_id"] for r in eid.get("reels") or []})
+    lim = {"ideas": 0, "REEL": have, "CAROUSEL": 0, "COMPILATION": 0, "QUOTE": 0}
+    monkeypatch.setattr(cfg, "pieces_for", lambda ep: lim)
+    assert not any(s["title"].startswith("Develop the reel") for s in plan.plan("EP_0001")["steps"])

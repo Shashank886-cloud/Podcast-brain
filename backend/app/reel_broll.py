@@ -79,7 +79,8 @@ def load(work: Path) -> list[dict]:
 
 def save(work: Path, ms: list[dict]) -> None:
     (work / STATE).write_text(json.dumps(ms, indent=1, ensure_ascii=False), encoding="utf-8")
-    credits = [f"{m['credit']['title']} by {m['credit']['author']} ({m['credit']['license']}), {m['credit']['url']}"
+    credits = [f"{(m['credit']['title'] + ' by ') if m['credit'].get('title') else 'By '}{m['credit']['author']} ({m['credit']['license']})"
+               + (f", {m['credit']['url']}" if m['credit'].get('url') else "")
                for m in ms if (m.get("credit") or {}).get("license")]
     (work / "broll_credits.txt").write_text("\n".join(credits) + ("\n" if credits else ""), encoding="utf-8")
 
@@ -90,19 +91,44 @@ def _words(text: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9]+", (text or "").lower()) if len(w) > 2}
 
 
+def library_dirs() -> list[tuple[Path, str]]:
+    """The B-roll Library, then the "Back from <app>" folder of each app connected in Settings (tools.py)."""
+    from . import tools
+    out = [(library(), "your B-roll Library")]
+    for t in tools.all_tools():
+        if t["how"] == "folder" and t["on"] and {"broll_video", "broll_image"} & set(t["uses"]):
+            out.append((Path(t["folders"]["back"]), f"your {t['name']} folder"))
+    return out
+
+
 def from_library(query: str) -> list[dict]:
     want = _words(query)
     if not want:
         return []
     scored = []
-    for p in library().rglob("*"):
-        if p.is_file() and p.suffix.lower() in VIDEO + IMAGE:
-            hit = len(want & _words(p.stem.replace("-", " ").replace("_", " ")))
-            if hit:
-                scored.append((hit, p))
+    for d, who in library_dirs():
+        if not d.is_dir():
+            continue
+        for p in d.rglob("*"):
+            if p.is_file() and p.suffix.lower() in VIDEO + IMAGE:
+                hit = len(want & _words(p.stem.replace("-", " ").replace("_", " ")))
+                if hit:
+                    scored.append((hit, p, who))
     scored.sort(key=lambda x: (-x[0], x[1].name))
     return [{"source": "library", "file": str(p), "type": "video" if p.suffix.lower() in VIDEO else "image",
-             "credit": {"title": p.stem, "author": "your B-roll Library", "license": "", "url": ""}} for _, p in scored[:3]]
+             "credit": {"title": p.stem, "author": who, "license": "", "url": ""}} for _, p, who in scored[:3]]
+
+
+def from_tools(query: str, want: str, fetch=None) -> list[dict]:
+    """Stock from every tool the team switched on in Settings for this kind of b-roll. A tool that fails gives nothing."""
+    from . import tools
+    out = []
+    for tid in tools.switched_on("broll_video" if want == "video" else "broll_image"):
+        try:
+            out += tools.find(tid, want, query, fetch)[:2]
+        except Exception:  # noqa: BLE001 - a broken tool never stops the reel
+            continue
+    return out
 
 
 def _get(params: dict, fetch=None) -> dict:
@@ -167,16 +193,24 @@ def candidates(m: dict, fetch=None) -> list[dict]:
         # a stand-in until the show adds the real clip: a freely licensed photo of who or what it is
         return from_commons(m.get("search") or m["need"], "image", fetch)[:2]
     q = m.get("search") or m.get("words") or ""
-    return (from_library(q) + from_commons(q, "video", fetch) + from_commons(q, "image", fetch))[:6]
+    return (from_library(q) + from_tools(q, "video", fetch) + from_commons(q, "video", fetch)
+            + from_tools(q, "image", fetch) + from_commons(q, "image", fetch))[:8]
 
 
 # ------------------------------------------------------------------ getting the file
 
 def fetch_file(c: dict, need_s: float, dest_dir: Path, stem: str) -> Path | None:
     """The candidate on disk, trimmed to what the moment needs. Library files are used where they are."""
-    if c["source"] == "library":
+    if c["source"] in ("library", "made"):
         return Path(c["file"]) if Path(c["file"]).exists() else None
     dest_dir.mkdir(parents=True, exist_ok=True)
+    if c.get("download"):
+        # some tools (Freepik/Magnific) hand out the real file address only when asked with the key
+        from . import tools
+        try:
+            c = {**c, "url": tools.download_url(c["source"], c)}
+        except Exception:  # noqa: BLE001
+            return None
     # Python downloads it, FFmpeg only reads the local copy: the FFmpeg build on Shashank's Mac can't check
     # Wikimedia's certificate (2026-12-14: every b-roll download failed with "certificate verify failed").
     raw = dest_dir / f"{stem}.download"
@@ -242,14 +276,36 @@ def settle(m: dict, work: Path) -> dict:
             f = fetch_file(cands[k], m["to_s"] - m["from_s"], d, f"m{m['n']}_c{k}")
             if f:
                 m.update(file=str(f), type=cands[k]["type"], credit=cands[k]["credit"], pick=k,
-                         status="stand-in" if m["kind"] == "real" else "found")
+                         status="made" if cands[k]["source"] == "made" else "stand-in" if m["kind"] == "real" else "found")
                 break
         else:
-            m.update(status="waiting" if m["kind"] == "real" else "none", credit={})
+            made = None if m["kind"] == "real" or m.get("no_ai") else _make_with_ai(m, work)
+            if made:
+                m.setdefault("candidates", []).append(made)
+                m.update(file=made["file"], type="video", credit=made["credit"], pick=len(m["candidates"]) - 1, status="made")
+            else:
+                m.update(status="waiting" if m["kind"] == "real" else "none", credit={})
     if m.get("file"):
         d.mkdir(parents=True, exist_ok=True)
         _thumb(Path(m["file"]), d / f"thumb_{m['n']}.jpg")
     return m
+
+
+def _make_with_ai(m: dict, work: Path) -> dict | None:
+    """Nothing found anywhere: an AI video tool the team switched on (Veo) makes the clip, within its monthly limit.
+    Made once: the clip is kept as a candidate, so a remake or swap never pays for it again."""
+    from . import tools
+    for tid in tools.switched_on("ai_video"):
+        dest = work / "broll" / f"m{m['n']}_made_{tid}.mp4"
+        try:
+            got = tools.make_video(tid, m.get("search") or m.get("words") or "", m["to_s"] - m["from_s"], dest)
+        except Exception:  # noqa: BLE001
+            got = None
+        if got:
+            return {"source": "made", "file": str(got["file"]), "type": "video", "duration": got["seconds"],
+                    "credit": {"title": m.get("search") or "", "author": tools.one(tid)["name"],
+                               "license": f"AI-made, about ${got['cost']:.2f}", "url": ""}}
+    return None
 
 
 def prepare(work: Path, plan: dict, dur: float, log: Path | None = None, fetch=None) -> list[dict]:
@@ -347,11 +403,29 @@ def status(work: Path) -> dict:
         return {"state": "done"}
 
 
+def _from(m: dict) -> str:
+    """Where the moment's picture came from, in plain words."""
+    if m.get("status") == "supplied" or not m.get("file"):
+        return ""
+    cands = m.get("candidates") or []
+    k = int(m.get("pick") or 0)
+    src = cands[k]["source"] if k < len(cands) else ""
+    if src in ("library", "made"):
+        return (cands[k].get("credit") or {}).get("author") or ""
+    if src == "commons":
+        return "Wikimedia Commons"
+    from . import tools
+    try:
+        return tools.one(src)["name"]
+    except tools.ToolProblem:
+        return src
+
+
 def view(work: Path) -> dict:
     """For reel review and the to-do: each moment in plain words."""
     out = []
     for m in load(work):
-        out.append({"n": m["n"], "from_s": m["from_s"], "to_s": m["to_s"], "words": m.get("words") or "", "kind": m["kind"],
+        out.append({"from": _from(m), "n": m["n"], "from_s": m["from_s"], "to_s": m["to_s"], "words": m.get("words") or "", "kind": m["kind"],
                     "need": m.get("need") or "", "search": m.get("search") or "", "status": m.get("status") or "none",
                     "credit": m.get("credit") or {}, "swaps": max(0, len(m.get("candidates") or []) - 1),
                     "thumb": (work / "broll" / f"thumb_{m['n']}.jpg").exists()})

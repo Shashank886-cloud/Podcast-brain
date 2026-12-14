@@ -82,7 +82,7 @@ PRESETS: dict[str, dict] = {
             "test": {"url": "https://api.pexels.com/v1/search?query=city&per_page=1"},
             "find": {
                 "video": {"url": "https://api.pexels.com/videos/search?query={q}&per_page=6&orientation=landscape",
-                          "list": "videos", "id": "id", "title": "url", "author": "user.name", "page": "url",
+                          "list": "videos", "id": "id", "author": "user.name", "page": "url",
                           "duration": "duration", "file": "video_files~height=720.link"},
                 "image": {"url": "https://api.pexels.com/v1/search?query={q}&per_page=6&orientation=landscape",
                           "list": "photos", "id": "id", "title": "alt", "author": "photographer", "page": "url",
@@ -120,6 +120,7 @@ PRESETS: dict[str, dict] = {
         "cost": "About $0.15 per second of video with Veo Fast (a 4-second clip is about $0.60). "
                 "Google bills the account the key belongs to.",
         "cost_per_s": 0.15,
+        "model": "veo-3.1-fast-generate-preview",
         "recipe": {
             "auth": {"in": "header", "name": "x-goog-api-key"},
             "test": {"url": "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1"},
@@ -430,6 +431,16 @@ def find(tid: str, want: str, query: str, fetch=None) -> list[dict]:
     return out
 
 
+def download_url(tid: str, c: dict, fetch=None) -> str:
+    """The real file address for a result whose tool hands it out only on request (with the key)."""
+    _, key, recipe = _secret(tid)
+    dl = c.get("download") or {}
+    url = pick(get_json(dl["url"].replace("{id}", urllib.parse.quote(str(c.get("id") or ""))), recipe, key, fetch), dl["file"])
+    if not isinstance(url, str) or not url.startswith("https://"):
+        raise ToolProblem("The tool gave no file to download.")
+    return url
+
+
 def switched_on(use: str) -> list[str]:
     return [t["id"] for t in all_tools() if t["on"] and use in t["uses"]]
 
@@ -559,3 +570,74 @@ def setup(tid: str, background: bool = True) -> dict:
     else:
         go()
     return one(tid)
+
+
+# ------------------------------------------------------------------ AI video (Veo through the Gemini API)
+
+GEMINI = "https://generativelanguage.googleapis.com/v1beta"
+VEO_LENGTHS = (4, 6, 8)
+
+
+def spend(tid: str, dollars: float) -> None:
+    with _lock:
+        d = _read()
+        t = d["tools"].setdefault(tid, {})
+        month = dt.date.today().strftime("%Y-%m")
+        sp = t.setdefault("spend", {})
+        sp[month] = round(float(sp.get(month) or 0) + dollars, 2)
+        _write(d)
+
+
+def make_video(tid: str, prompt: str, need_s: float, dest: Path, http=None, wait_s: int = 600, poll_s: int = 10) -> dict | None:
+    """One short AI clip for a b-roll moment, if the tool is on, has a key, is set for AI video, and the month's
+    limit allows it. The cost is counted before asking (Google bills even if the clip is never used).
+    http(method, url, headers, body) -> dict is for tests."""
+    import time
+    saved, key, recipe = _secret(tid)
+    pre = PRESETS.get(tid) or {}
+    t = one(tid)
+    if tid != "veo" or not (t["on"] and key and "ai_video" in t["uses"] and prompt.strip()):
+        return None
+    secs = next((n for n in VEO_LENGTHS if n >= need_s), VEO_LENGTHS[-1])
+    cost = round(secs * float(pre.get("cost_per_s") or 0), 2)
+    if t["spent"] + cost > t["monthly_limit"]:
+        return None
+    hdr = {"x-goog-api-key": key, "Content-Type": "application/json", "User-Agent": AGENT}
+
+    def call(method: str, url: str, body: dict | None = None) -> dict:
+        if http:
+            return http(method, url, hdr, body)
+        req = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None, method=method,
+                                     headers={k: v for k, v in hdr.items() if k != "x-goog-api-key"})
+        req.add_unredirected_header("x-goog-api-key", key)
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.loads(r.read().decode("utf-8"))
+    text = (f"Cinematic b-roll shot, no text, no captions, no logos, no recognisable real people: {prompt.strip()}. "
+            "Natural light, slow camera move.")
+    model = saved.get("model") or pre.get("model")
+    spend(tid, cost)
+    try:
+        op = call("POST", f"{GEMINI}/models/{model}:predictLongRunning",
+                  {"instances": [{"prompt": text}], "parameters": {"aspectRatio": "16:9", "durationSeconds": str(secs),
+                                                                    "resolution": "720p"}})
+        end = time.time() + wait_s
+        while not op.get("done"):
+            if time.time() > end or not op.get("name"):
+                return None
+            time.sleep(poll_s)
+            op = call("GET", f"{GEMINI}/{op['name']}")
+        uri = pick(op, "response.generateVideoResponse.generatedSamples.0.video.uri")
+        if not isinstance(uri, str) or not uri.startswith("https://"):
+            return None
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if http:
+            dest.write_bytes(http("GET", uri, hdr, None)["bytes"])
+        else:
+            req = urllib.request.Request(uri, headers={"User-Agent": AGENT})
+            req.add_unredirected_header("x-goog-api-key", key)
+            with urllib.request.urlopen(req, timeout=120) as r, dest.open("wb") as fh:
+                while chunk := r.read(1 << 20):
+                    fh.write(chunk)
+        return {"file": dest, "seconds": secs, "cost": cost} if dest.exists() and dest.stat().st_size > 1000 else None
+    except Exception:  # noqa: BLE001 - the moment just keeps the speaker on screen
+        return None

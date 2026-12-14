@@ -483,6 +483,17 @@ def _other_shot(shots: list[Shot], first: Shot) -> Shot | None:
     return max(cands, key=lambda s: s.end - s.start, default=None)
 
 
+def filter_script_args(name: str) -> list[str]:
+    """FFmpeg 7 replaced -filter_complex_script with -/filter_complex, and FFmpeg 8 and later no longer accept the old
+    one: Shashank's Mac has FFmpeg 9.1, where every styled reel failed with 'Unrecognized option' (2026-12-14)."""
+    try:
+        out = subprocess.run(["ffmpeg", "-hide_banner", "-version"], capture_output=True, text=True, timeout=30).stdout
+        major = int(re.search(r"ffmpeg version n?(\d+)", out).group(1))
+    except (OSError, subprocess.SubprocessError, AttributeError, ValueError):
+        major = 7
+    return ["-/filter_complex", name] if major >= 7 else ["-filter_complex_script", name]
+
+
 def make(dest: Path, work: Path, srt_text: str | None, log: Path | None = None) -> dict:
     """Turns the 16:9 cut at dest into the finished reel (same file). Returns what it did and the retimed subtitles."""
     work.mkdir(parents=True, exist_ok=True)
@@ -627,7 +638,7 @@ def make(dest: Path, work: Path, srt_text: str | None, log: Path | None = None) 
     script = work / "style_filter.txt"
     script.write_text(";\n".join(fl), encoding="utf-8")
     tmp = dest.with_name(dest.stem + ".styling.mp4")
-    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", *inputs, "-filter_complex_script", script.name, "-map", "[vout]", "-map", "[aout]",
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", *inputs, *filter_script_args(script.name), "-map", "[vout]", "-map", "[aout]",
            "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-pix_fmt", "yuv420p", "-r", str(FPS),
            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(tmp)]
     p = _run(cmd, cwd=work, timeout=6 * 3600)

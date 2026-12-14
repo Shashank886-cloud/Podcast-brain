@@ -177,14 +177,43 @@ def fetch_file(c: dict, need_s: float, dest_dir: Path, stem: str) -> Path | None
     if c["source"] == "library":
         return Path(c["file"]) if Path(c["file"]).exists() else None
     dest_dir.mkdir(parents=True, exist_ok=True)
+    # Python downloads it, FFmpeg only reads the local copy: the FFmpeg build on Shashank's Mac can't check
+    # Wikimedia's certificate (2026-12-14: every b-roll download failed with "certificate verify failed").
+    raw = dest_dir / f"{stem}.download"
+    try:
+        _download(c["url"], raw)
+    except Exception:  # noqa: BLE001 - this candidate just isn't used; the next one is tried
+        raw.unlink(missing_ok=True)
+        return None
+    try:
+        return _local(c, need_s, dest_dir, stem, raw)
+    finally:
+        raw.unlink(missing_ok=True)
+
+
+MAX_DOWNLOAD = 400 * 1024 * 1024
+
+
+def _download(url: str, dest: Path) -> None:
+    req = urllib.request.Request(url, headers={"User-Agent": AGENT})
+    size = 0
+    with urllib.request.urlopen(req, timeout=60) as r, dest.open("wb") as fh:
+        while chunk := r.read(1 << 20):
+            size += len(chunk)
+            if size > MAX_DOWNLOAD:
+                raise OSError("too big for b-roll")
+            fh.write(chunk)
+
+
+def _local(c: dict, need_s: float, dest_dir: Path, stem: str, raw: Path) -> Path | None:
     if c["type"] == "image":
         out = dest_dir / f"{stem}.jpg"
-        cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-user_agent", AGENT, "-i", c["url"], "-frames:v", "1",
+        cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(raw), "-frames:v", "1",
                "-vf", "scale='min(1920,iw)':-2", str(out)]
     else:
         out = dest_dir / f"{stem}.mp4"
         start = max(0.0, min(float(c.get("duration") or 0) * 0.2, float(c.get("duration") or 0) - need_s - 0.5))
-        cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-user_agent", AGENT, "-ss", f"{start:.2f}", "-i", c["url"],
+        cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", f"{start:.2f}", "-i", str(raw),
                "-t", f"{need_s + 0.5:.2f}", "-an", "-vf", "scale=-2:720", "-c:v", "libx264", "-preset", "veryfast",
                "-crf", "20", "-pix_fmt", "yuv420p", str(out)]
     try:

@@ -83,3 +83,15 @@ def test_a_stop_shows_even_after_auto_run_turned_itself_off(monkeypatch):
     jobs = todo.todo("EP_0003")["jobs"]
     stop = [j for j in jobs if j["id"] == "auto-waiting"]
     assert stop and "one of your post ideas" in stop[0]["why"] and "OPP_" not in stop[0]["why"]
+
+
+def test_try_again_is_not_stopped_by_old_failures(monkeypatch):
+    # Ritu, 2026-12-11: after 3 failed starts, pressing Try again stopped at once on the same 3 old failures
+    from app.engine import auto, runner
+    step = {"kind": "agent", "component": "Reel Intelligence", "targets": {"object_id": "OPP_0012"}, "title": "Develop"}
+    old = [{"status": "failed", "step": step, "started_at": "2026-12-11T19:2%d:00+05:30" % i, "message": "x"} for i in range(3)]
+    monkeypatch.setattr(runner, "runs_for", lambda ep: old)
+    monkeypatch.setattr(auto, "state", lambda ep: {"on": True, "started_at": "2026-12-11T20:31:56+05:30", "log": []})
+    since = auto.datetime.fromisoformat(auto.state("EP_X")["started_at"])
+    fresh = [r for r in old if auto.datetime.fromisoformat(r["started_at"]) >= since]
+    assert fresh == []

@@ -1,5 +1,6 @@
 """Auto-run never sits idle without saying why (Shashank, 2026-12-10: "fix this issue for good")."""
 import pytest
+from pathlib import Path
 
 from app import actions
 from app.engine import orchestration, plan
@@ -83,3 +84,11 @@ def test_a_stop_shows_even_after_auto_run_turned_itself_off(monkeypatch):
     jobs = todo.todo("EP_0003")["jobs"]
     stop = [j for j in jobs if j["id"] == "auto-waiting"]
     assert stop and "one of your post ideas" in stop[0]["why"] and "OPP_" not in stop[0]["why"]
+
+
+def test_a_copied_pid_file_never_stops_a_real_cut(tmp_path):
+    # 2026-12-14: a test run's start-up stopped the real compilation cut through a copied ffmpeg.pid
+    import os
+    from app import crossep
+    assert not crossep._works_in(os.getpid(), tmp_path)
+    assert crossep._works_in(os.getpid(), Path(os.getcwd()))

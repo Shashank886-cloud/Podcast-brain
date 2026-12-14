@@ -728,6 +728,17 @@ def _run(cmd: list[str], cwd: Path, log: Path, timeout: int = 3 * 3600):
         raise CrossProblem("FFmpeg stopped while cutting: " + ((err or "").strip().splitlines() or ["no message"])[-1][:300])
 
 
+def _works_in(pid: int, folder: Path) -> bool:
+    """Only stop an FFmpeg that is really working in this folder. A copy of the workspace (the tests make one) holds the
+    same ffmpeg.pid, and on 2026-12-14 a test run stopped Shashank's real compilation cut through it."""
+    try:
+        out = subprocess.run(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    cwd = next((l[1:] for l in out.splitlines() if l.startswith("n")), "")
+    return bool(cwd) and Path(cwd).resolve() == folder.resolve()
+
+
 def _alive_ffmpeg(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -756,7 +767,7 @@ def stop_leftover_cuts(keep: str | None = None) -> int:
                 pid = int(pf.read_text().strip())
             except ValueError:
                 pid = 0
-            if pid and _alive_ffmpeg(pid):
+            if pid and _alive_ffmpeg(pid) and _works_in(pid, folder):
                 try:
                     os.kill(pid, signal.SIGTERM)
                     for _ in range(50):

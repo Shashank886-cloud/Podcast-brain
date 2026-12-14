@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type R } from '../api'
 import { Card, ErrorBox, H2, Loading, PageHeader } from '../ui'
 import ReelPlaybook from '../ReelPlaybook'
+import ConnectedTools from '../ConnectedTools'
 
 const KIND_LABEL: Record<string, string> = {
   IM: 'Register the files (Input Manager)', TI: 'Build the transcript (Transcript Intelligence)', DISCOVERY: 'Find ideas, claims and quotes (discovery)',
@@ -101,6 +102,7 @@ export default function Settings() {
             </Card>
           </section>
           <ReelStyle s={s} d={d} save={(next) => { setS(next); save(next) }} refresh={() => qc.invalidateQueries({ queryKey: ['settings'] })} />
+          <ConnectedTools />
           <section aria-label="Automatic transcription">
             <H2>Automatic transcription</H2>
             <Card>

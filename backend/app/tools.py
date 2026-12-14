@@ -1,0 +1,561 @@
+"""Connected tools (Shashank, 2026-12-14): "since I don't have access to a lot of applications we use for video
+editing, build something allowing my team to enable them as needed" and "do something that can allow any software
+to be used".
+
+A teammate who has an account with a tool switches it on in Settings and pastes its key. Two ways in:
+  * a tool with an API (a web service with a key): Freepik/Magnific, Pexels, Pixabay and Google's AI video (Veo)
+    come ready-made; any other is added by name plus a link to its API help pages, and Claude reads those pages and
+    writes a "recipe" for it (which web address to ask, where the key goes, where the clips are in the answer).
+    A recipe is plain data the app follows; Claude never sees the key and never writes code that runs here.
+  * an app with no API (an editing program on the computer): the app gets two hand-off folders,
+    "Send to <app>" and "Back from <app>". Whatever the team saves in "Back from" is used like the B-roll Library.
+
+Keys live in data/tools.json on this computer only (git ignores data/), readable by this user only; the console
+shows the last 4 characters and nothing ever writes a key to a log or an error message.
+Tools that cost money per use (AI video) start off, say what they cost, and stop at a monthly spending limit.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from . import config
+from .config import ROOT
+
+AGENT = "PodcastBrain/1.0 (local reel editor)"
+USES = {
+    "broll_video": "B-roll videos for reels",
+    "broll_image": "B-roll pictures for reels",
+    "ai_video": "AI-made video clips (paid per clip)",
+    "ai_image": "AI-made pictures",
+}
+_lock = threading.Lock()
+
+
+class ToolProblem(Exception):
+    pass
+
+
+# ------------------------------------------------------------------ the ready-made tools
+# A recipe: auth = where the key goes; test = a cheap call that only works with a good key;
+# find.<video|image> = a search (q = the words), where the list of results is, and where each field is in a result.
+# A path is dots ("user.name", "video_files.0.link"); "list~height=720" picks the item whose height is nearest 720.
+
+PRESETS: dict[str, dict] = {
+    "freepik": {
+        "name": "Freepik (now called Magnific)",
+        "about": "Stock videos and photos. Freepik is now called Magnific; paste your Freepik or Magnific API key and press Test to check it. "
+                 "Your org plan needs API access switched on (the API is a separate add-on).",
+        "get_key": "https://www.magnific.com/api",
+        "uses": ["broll_video", "broll_image"],
+        "recipe": {
+            "auth": {"in": "header", "name": "x-magnific-api-key"},
+            "test": {"url": "https://api.magnific.com/v1/resources?term=city&page=1"},
+            "find": {
+                "video": {"url": "https://api.magnific.com/v1/videos?term={q}&order=relevance", "list": "data",
+                          "id": "id", "title": "name", "author": "author.name", "page": "url", "duration": "duration",
+                          "file": "previews~height=720.url",
+                          "download": {"url": "https://api.magnific.com/v1/videos/{id}/download", "file": "data.url"}},
+                "image": {"url": "https://api.magnific.com/v1/resources?term={q}&filters[content_type][photo]=1",
+                          "list": "data", "id": "id", "title": "title", "author": "author.name", "page": "url",
+                          "file": "image.source.url",
+                          "download": {"url": "https://api.magnific.com/v1/resources/{id}/download", "file": "data.url"}},
+            },
+            "license": "Freepik/Magnific licence (your plan)",
+        },
+    },
+    "pexels": {
+        "name": "Pexels",
+        "about": "Free stock videos and photos. Pexels has paused new keys for now; anyone who already has one can use it.",
+        "get_key": "https://www.pexels.com/api/",
+        "uses": ["broll_video", "broll_image"],
+        "recipe": {
+            "auth": {"in": "header", "name": "Authorization"},
+            "test": {"url": "https://api.pexels.com/v1/search?query=city&per_page=1"},
+            "find": {
+                "video": {"url": "https://api.pexels.com/videos/search?query={q}&per_page=6&orientation=landscape",
+                          "list": "videos", "id": "id", "title": "url", "author": "user.name", "page": "url",
+                          "duration": "duration", "file": "video_files~height=720.link"},
+                "image": {"url": "https://api.pexels.com/v1/search?query={q}&per_page=6&orientation=landscape",
+                          "list": "photos", "id": "id", "title": "alt", "author": "photographer", "page": "url",
+                          "file": "src.large2x"},
+            },
+            "license": "Pexels licence",
+        },
+    },
+    "pixabay": {
+        "name": "Pixabay",
+        "about": "Free stock videos and photos.",
+        "get_key": "https://pixabay.com/api/docs/",
+        "uses": ["broll_video", "broll_image"],
+        "recipe": {
+            "auth": {"in": "query", "name": "key"},
+            "test": {"url": "https://pixabay.com/api/?q=city&per_page=3"},
+            "find": {
+                "video": {"url": "https://pixabay.com/api/videos/?q={q}&per_page=6&safesearch=true", "list": "hits",
+                          "id": "id", "title": "tags", "author": "user", "page": "pageURL", "duration": "duration",
+                          "file": "videos.medium.url"},
+                "image": {"url": "https://pixabay.com/api/?q={q}&per_page=6&image_type=photo&safesearch=true",
+                          "list": "hits", "id": "id", "title": "tags", "author": "user", "page": "pageURL",
+                          "file": "largeImageURL"},
+            },
+            "license": "Pixabay licence",
+        },
+    },
+    "veo": {
+        "name": "Google AI video (Veo)",
+        "about": "Makes a short video clip from a description, for moments no stock clip fits. Uses a Gemini API key "
+                 "from Google AI Studio with billing turned on. Google Flow itself has no API, so this is the way in.",
+        "get_key": "https://aistudio.google.com/apikey",
+        "uses": ["ai_video"],
+        "paid": True,
+        "cost": "About $0.15 per second of video with Veo Fast (a 4-second clip is about $0.60). "
+                "Google bills the account the key belongs to.",
+        "cost_per_s": 0.15,
+        "recipe": {
+            "auth": {"in": "header", "name": "x-goog-api-key"},
+            "test": {"url": "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1"},
+            "find": {},
+            "license": "Made with Google Veo",
+        },
+    },
+}
+
+
+# ------------------------------------------------------------------ storage
+
+def path() -> Path:
+    return Path(os.environ.get("PB_TOOLS") or ROOT / "data" / "tools.json")
+
+
+def _read() -> dict:
+    p = path()
+    try:
+        d = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    except ValueError:
+        d = {}
+    d.setdefault("tools", {})
+    return d
+
+
+def _write(d: dict) -> None:
+    p = path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(d, fh, indent=1, ensure_ascii=False)
+    os.chmod(tmp, 0o600)
+    tmp.replace(p)
+
+
+def _now() -> str:
+    return dt.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def _slug(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] or "tool"
+
+
+def mask(key: str) -> str:
+    return ("•" * 8 + key[-4:]) if len(key or "") >= 8 else ("•" * 8 if key else "")
+
+
+def _scrub(text: str, key: str) -> str:
+    text = str(text or "")
+    return text.replace(key, "••••") if key else text
+
+
+def _entry(tid: str, saved: dict) -> dict:
+    """One tool as the console sees it: never the key itself."""
+    pre = PRESETS.get(tid) or {}
+    t = {**pre, **{k: v for k, v in saved.items() if k not in ("key", "recipe")}}
+    recipe = saved.get("recipe") or pre.get("recipe")
+    how = saved.get("how") or "api"
+    out = {
+        "id": tid, "name": t.get("name") or tid, "about": t.get("about") or "", "get_key": t.get("get_key") or "",
+        "docs": t.get("docs") or "", "how": how, "ready_made": tid in PRESETS,
+        "on": bool(saved.get("on")), "uses": t.get("uses") or [], "paid": bool(t.get("paid")), "cost": t.get("cost") or "",
+        "monthly_limit": float(saved.get("monthly_limit") if saved.get("monthly_limit") is not None else (10 if t.get("paid") else 0)),
+        "spent": _spent(saved), "has_key": bool(saved.get("key")), "key_hint": mask(saved.get("key") or ""),
+        "added_by": saved.get("added_by") or "", "added_at": saved.get("added_at") or "",
+        "check": saved.get("check") or None, "setup": saved.get("setup") or None,
+        "can": sorted((recipe or {}).get("find", {}).keys()) if how == "api" else [],
+    }
+    if how == "folder":
+        out["folders"] = {k: str(v) for k, v in folders(out["name"]).items()}
+    return out
+
+
+def _spent(saved: dict) -> float:
+    month = dt.date.today().strftime("%Y-%m")
+    return round(float((saved.get("spend") or {}).get(month) or 0), 2)
+
+
+def all_tools() -> list[dict]:
+    d = _read()["tools"]
+    ids = list(PRESETS) + [k for k in d if k not in PRESETS]
+    return [_entry(i, d.get(i) or {}) for i in ids]
+
+
+def one(tid: str) -> dict:
+    d = _read()["tools"]
+    if tid not in PRESETS and tid not in d:
+        raise ToolProblem("There's no tool by that name here.")
+    return _entry(tid, d.get(tid) or {})
+
+
+def folders(name: str) -> dict[str, Path]:
+    base = config.library() / "Connected tools" / name.strip()
+    return {"send": base / f"Send to {name.strip()}", "back": base / f"Back from {name.strip()}"}
+
+
+# ------------------------------------------------------------------ changing a tool
+
+def update(tid: str, body: dict) -> dict:
+    with _lock:
+        d = _read()
+        if tid not in PRESETS and tid not in d["tools"]:
+            raise ToolProblem("There's no tool by that name here.")
+        t = d["tools"].setdefault(tid, {})
+        if "key" in body:
+            key = str(body.get("key") or "").strip()
+            if key and (len(key) > 4000 or any(c.isspace() for c in key)):
+                raise ToolProblem("That doesn't look like a key: paste just the key, with no spaces.")
+            t["key"] = key
+            t.pop("check", None)
+            if not key:
+                t["on"] = False
+        if "added_by" in body:
+            t["added_by"] = str(body.get("added_by") or "").strip()[:60]
+            t["added_at"] = _now()
+        if "uses" in body:
+            t["uses"] = [u for u in body.get("uses") or [] if u in USES]
+        if "monthly_limit" in body:
+            t["monthly_limit"] = max(0.0, float(body.get("monthly_limit") or 0))
+        if "on" in body:
+            on = bool(body["on"])
+            how = t.get("how") or "api"
+            if on and how == "api" and not t.get("key"):
+                raise ToolProblem("Paste the key first, then switch it on.")
+            if on and how == "api" and tid not in PRESETS and not t.get("recipe"):
+                raise ToolProblem("Claude hasn't worked out how to use this tool yet. Press \"Set it up\" first.")
+            t["on"] = on
+        _write(d)
+    return one(tid)
+
+
+def add(body: dict) -> dict:
+    """A tool that isn't ready-made: by name, with its API help pages (Claude sets it up) or as an app on the computer."""
+    name = re.sub(r"\s+", " ", str(body.get("name") or "")).strip()[:50]
+    if not name:
+        raise ToolProblem("Give the tool a name.")
+    how = body.get("how") or "api"
+    if how not in ("api", "folder"):
+        raise ToolProblem("Choose how it connects: with a key, or as an app on this computer.")
+    docs = str(body.get("docs") or "").strip()
+    if how == "api" and not re.match(r"^https://\S+$", docs):
+        raise ToolProblem("Paste the link to the tool's API help pages (it starts with https://).")
+    with _lock:
+        d = _read()
+        tid, n = _slug(name), 2
+        base = tid
+        while tid in PRESETS or tid in d["tools"]:
+            tid, n = f"{base}-{n}", n + 1
+        d["tools"][tid] = {"name": name, "how": how, "docs": docs if how == "api" else "",
+                           "about": str(body.get("about") or "").strip()[:300],
+                           "uses": [u for u in body.get("uses") or [] if u in USES] or ["broll_video", "broll_image"],
+                           "paid": bool(body.get("paid")), "cost": str(body.get("cost") or "").strip()[:200],
+                           "added_by": str(body.get("added_by") or "").strip()[:60], "added_at": _now(),
+                           "on": how == "folder"}
+        _write(d)
+    if how == "folder":
+        for f in folders(name).values():
+            f.mkdir(parents=True, exist_ok=True)
+    elif body.get("key"):
+        update(tid, {"key": body["key"]})
+    return one(tid)
+
+
+def remove(tid: str) -> None:
+    """A ready-made tool just forgets its key; an added one goes (its hand-off folders stay, with whatever is in them)."""
+    with _lock:
+        d = _read()
+        if tid in PRESETS:
+            d["tools"].pop(tid, None)
+        elif d["tools"].pop(tid, None) is None:
+            raise ToolProblem("There's no tool by that name here.")
+        _write(d)
+
+
+def _secret(tid: str) -> tuple[dict, str, dict]:
+    d = _read()["tools"]
+    saved = d.get(tid) or {}
+    recipe = saved.get("recipe") or (PRESETS.get(tid) or {}).get("recipe") or {}
+    return saved, saved.get("key") or "", recipe
+
+
+def _set(tid: str, **kv) -> None:
+    with _lock:
+        d = _read()
+        d["tools"].setdefault(tid, {}).update(kv)
+        _write(d)
+
+
+# ------------------------------------------------------------------ following a recipe
+
+def _authed(url: str, auth: dict, key: str) -> tuple[str, dict]:
+    headers = {"User-Agent": AGENT, "Accept": "application/json"}
+    if auth.get("in") == "query":
+        sep = "&" if "?" in url else "?"
+        url = f"{url}{sep}{urllib.parse.quote(auth.get('name') or 'key')}={urllib.parse.quote(key)}"
+    else:
+        headers[auth.get("name") or "Authorization"] = (auth.get("prefix") or "") + key
+    return url, headers
+
+
+def _http(url: str, headers: dict, timeout: int = 30):
+    if not url.startswith("https://"):
+        raise ToolProblem("The tool's address isn't a secure (https) address, so the key wasn't sent.")
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.status, r.read(5 * 1024 * 1024)
+
+
+def get_json(url: str, recipe: dict, key: str, fetch=None) -> dict:
+    u, h = _authed(url, recipe.get("auth") or {}, key)
+    if fetch:
+        return fetch(u, h)
+    _, body = _http(u, h)
+    return json.loads(body.decode("utf-8"))
+
+
+def pick(obj, path: str):
+    """A value inside an answer by its path: "user.name", "video_files.0.link", "previews~height=720.url"."""
+    cur = obj
+    for part in (path or "").split("."):
+        if cur is None or part == "":
+            return None
+        m = re.match(r"^(\w*)~(\w+)=(\d+)$", part)
+        if m:
+            lst = cur.get(m.group(1)) if m.group(1) and isinstance(cur, dict) else cur
+            if not isinstance(lst, list) or not lst:
+                return None
+            want, field = int(m.group(3)), m.group(2)
+            ok = [x for x in lst if isinstance(x, dict) and str(x.get(field) or "").isdigit()]
+            cur = min(ok, key=lambda x: abs(int(x[field]) - want)) if ok else lst[0]
+        elif isinstance(cur, list):
+            cur = cur[int(part)] if part.isdigit() and int(part) < len(cur) else None
+        elif isinstance(cur, dict):
+            cur = cur.get(part)
+        else:
+            return None
+    return cur
+
+
+def seconds(v) -> float:
+    if isinstance(v, (int, float)):
+        return float(v)
+    parts = [p for p in str(v or "").split(":") if p.strip()]
+    try:
+        total = 0.0
+        for p in parts:
+            total = total * 60 + float(p)
+        return total
+    except ValueError:
+        return 0.0
+
+
+def test(tid: str, fetch=None) -> dict:
+    """Does the key work? A cheap call that only succeeds with a good key. Never says the key back."""
+    saved, key, recipe = _secret(tid)
+    if (saved.get("how") or "api") == "folder":
+        fs = folders(one(tid)["name"])
+        for f in fs.values():
+            f.mkdir(parents=True, exist_ok=True)
+        result = {"ok": True, "text": "The hand-off folders are ready.", "when": _now()}
+    elif not key:
+        raise ToolProblem("Paste the key first.")
+    elif not (recipe.get("test") or {}).get("url"):
+        raise ToolProblem("Claude hasn't worked out how to use this tool yet. Press \"Set it up\" first.")
+    else:
+        try:
+            get_json(recipe["test"]["url"], recipe, key, fetch)
+            result = {"ok": True, "text": "Working.", "when": _now()}
+        except urllib.error.HTTPError as e:
+            why = {401: "The tool says the key is wrong or has been switched off.",
+                   403: "The key works but this account isn't allowed to use the API (often a plan without API access).",
+                   429: "The tool says too many requests right now. Try again in a minute."}.get(
+                e.code, f"The tool answered with an error ({e.code}).")
+            result = {"ok": False, "text": why, "when": _now()}
+        except Exception as e:  # noqa: BLE001 - offline, bad address, not JSON
+            result = {"ok": False, "text": _scrub(f"Couldn't reach the tool: {e}", key)[:200], "when": _now()}
+    _set(tid, check=result)
+    return one(tid)
+
+
+def find(tid: str, want: str, query: str, fetch=None) -> list[dict]:
+    """Candidates from one switched-on tool, in the shape the b-roll picker uses. Any failure: no candidates."""
+    saved, key, recipe = _secret(tid)
+    spec = (recipe.get("find") or {}).get(want)
+    if not (saved.get("on") and key and spec and query.strip()):
+        return []
+    try:
+        d = get_json(spec["url"].replace("{q}", urllib.parse.quote(query.strip())), recipe, key, fetch)
+    except Exception:  # noqa: BLE001
+        return []
+    items = pick(d, spec.get("list") or "") if spec.get("list") else d
+    out = []
+    for it in items if isinstance(items, list) else []:
+        f = pick(it, spec.get("file") or "")
+        if not isinstance(f, str) or not f.startswith("https://"):
+            continue
+        out.append({"source": tid, "url": f, "type": want, "id": str(pick(it, spec.get("id") or "id") or ""),
+                    "duration": seconds(pick(it, spec.get("duration") or "")) if spec.get("duration") else 0,
+                    "download": spec.get("download") or None,
+                    "credit": {"title": str(pick(it, spec.get("title") or "") or "")[:120],
+                               "author": str(pick(it, spec.get("author") or "") or "unknown")[:80],
+                               "license": recipe.get("license") or one(tid)["name"],
+                               "url": str(pick(it, spec.get("page") or "") or "")}})
+        if len(out) >= 4:
+            break
+    return out
+
+
+def switched_on(use: str) -> list[str]:
+    return [t["id"] for t in all_tools() if t["on"] and use in t["uses"]]
+
+
+# ------------------------------------------------------------------ Claude sets up a tool from its help pages
+
+SETUP_PROMPT = """A video team wants their editing app, Podcast Brain, to use a tool called "{name}" to find b-roll
+(stock video clips and pictures) for short vertical reels. Its API help pages: {docs}
+{about}
+Read those pages (follow links inside the same docs as needed) and write a RECIPE: plain JSON the app follows to call
+the API. You never see the key; the app adds it. Only GET requests, only https addresses on the tool's own API host.
+
+Answer with exactly one ```json block in this shape (leave out "video" or "image" if the tool has no such search):
+{{
+  "auth": {{"in": "header" or "query", "name": "<header or query parameter that carries the key>", "prefix": "<text before the key, e.g. 'Bearer ', or empty>"}},
+  "test": {{"url": "<a cheap GET that only succeeds with a valid key>"}},
+  "find": {{
+    "video": {{"url": "<search address with {{q}} where the search words go>", "list": "<path to the list of results>",
+              "id": "<path in one result>", "title": "<path>", "author": "<path>", "page": "<path to the result's web page>",
+              "duration": "<path, seconds or mm:ss>", "file": "<path to a downloadable MP4 about 720p high>",
+              "download": {{"url": "<only if the file needs a separate download call: address with {{id}}>", "file": "<path to the file address in that answer>"}}}},
+    "image": {{ same fields without duration }}
+  }},
+  "license": "<the licence name to show in the credits>",
+  "note": "<one plain sentence for the team: anything they must know, e.g. which plan has API access>"
+}}
+A path is dots between keys ("user.name", "files.0.link"); "files~height=720.link" picks the item whose height is
+closest to 720. If the pages don't say enough to fill a field, leave it out. If the tool can't search for clips at
+all, answer with "find": {{}} and say why in "note".
+"""
+
+
+def _clean_recipe(r: dict, docs: str) -> dict:
+    if not isinstance(r, dict):
+        raise ToolProblem("Claude's answer wasn't a recipe.")
+    auth = r.get("auth") or {}
+    if auth.get("in") not in ("header", "query") or not re.match(r"^[\w-]{1,60}$", str(auth.get("name") or "")):
+        raise ToolProblem("Claude couldn't tell from the help pages where the key goes.")
+    out = {"auth": {"in": auth["in"], "name": auth["name"], "prefix": str(auth.get("prefix") or "")[:20]},
+           "license": str(r.get("license") or "")[:80], "note": str(r.get("note") or "")[:300], "find": {}}
+    urls = []
+    t = (r.get("test") or {}).get("url")
+    if t:
+        out["test"] = {"url": str(t)}
+        urls.append(str(t))
+    for want in ("video", "image"):
+        s = (r.get("find") or {}).get(want)
+        if not isinstance(s, dict) or "{q}" not in str(s.get("url") or "") or not s.get("file"):
+            continue
+        spec = {k: str(s[k]) for k in ("url", "list", "id", "title", "author", "page", "duration", "file") if s.get(k)}
+        dl = s.get("download")
+        if isinstance(dl, dict) and dl.get("url") and dl.get("file"):
+            spec["download"] = {"url": str(dl["url"]), "file": str(dl["file"])}
+            urls.append(spec["download"]["url"])
+        out["find"][want] = spec
+        urls.append(spec["url"])
+    hosts = {urllib.parse.urlparse(u).hostname for u in urls}
+    if any(not u.startswith("https://") for u in urls) or None in hosts:
+        raise ToolProblem("The recipe used an address that isn't secure (https), so it wasn't kept.")
+    if len({".".join((h or "").split(".")[-2:]) for h in hosts}) > 1:
+        raise ToolProblem("The recipe sent the key to more than one website, so it wasn't kept.")
+    if not out.get("test") and not out["find"]:
+        raise ToolProblem("Claude couldn't find a way to use this tool in its help pages.")
+    if not out.get("test"):
+        want = next(iter(out["find"]))
+        out["test"] = {"url": out["find"][want]["url"].replace("{q}", "city")}
+    return out
+
+
+def ask_claude(text: str, folder: Path) -> str:
+    """One question to Claude on the editor's plan (never an API key), allowed to read web pages only."""
+    from .crossep import ask as _ask  # same Claude Code call the compilations use, relay mode included
+    return _ask(folder, text, wait_s=1800) if os.environ.get("PB_WORKER") == "relay" else _ask_web(folder, text)
+
+
+def _ask_web(folder: Path, text: str) -> str:
+    from .engine import runner
+    exe = runner.claude_bin()
+    if not exe:
+        raise ToolProblem("Claude Code isn't set up on this computer, so Claude can't read the tool's help pages.")
+    tools = "WebFetch,WebSearch"
+    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+    p = subprocess.run([exe, "-p", "--output-format", "json", "--tools", tools, "--allowedTools", tools,
+                        "--permission-mode", "dontAsk", "--strict-mcp-config"],
+                       input=text, capture_output=True, text=True, cwd=folder, env=env, timeout=20 * 60)
+    try:
+        out = json.loads(p.stdout.strip().splitlines()[-1]) if p.stdout.strip() else {}
+    except ValueError:
+        out = {}
+    res = out.get("result") or ""
+    if out.get("is_error") or (p.returncode != 0 and not res):
+        if runner.LIMIT_RE.search(res + p.stderr):
+            raise ToolProblem("Your Claude plan's usage limit was reached. Press \"Set it up\" again after it resets.")
+        raise ToolProblem("Claude Code reported a problem: " + (res or p.stderr or "no answer")[-300:])
+    return res
+
+
+def setup(tid: str, background: bool = True) -> dict:
+    """Claude reads the tool's API help pages and writes its recipe; then the key is tested with it."""
+    saved, _, _ = _secret(tid)
+    if tid in PRESETS:
+        raise ToolProblem("This tool is ready-made: paste the key and press Test.")
+    if (saved.get("how") or "api") != "api" or not saved.get("docs"):
+        raise ToolProblem("This tool has no API help pages to read.")
+    _set(tid, setup={"state": "working", "when": _now()})
+
+    def go():
+        from .crossep import last_json, CrossProblem
+        folder = ROOT / "data" / "tool_setup" / tid
+        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            text = SETUP_PROMPT.format(name=saved["name"], docs=saved["docs"],
+                                       about=f"What the team says it is: {saved['about']}" if saved.get("about") else "")
+            reply = ask_claude(text, folder)
+            try:
+                recipe = _clean_recipe(last_json(reply), saved["docs"])
+            except CrossProblem:
+                raise ToolProblem("Claude's answer had no recipe in it.")
+            _set(tid, recipe=recipe, setup={"state": "done", "when": _now(), "note": recipe.get("note") or "",
+                                            "can": sorted(recipe["find"])})
+            if _secret(tid)[1]:
+                test(tid)
+        except Exception as e:  # noqa: BLE001
+            _set(tid, setup={"state": "failed", "when": _now(), "why": str(e)[:300]})
+    if background:
+        threading.Thread(target=go, daemon=True).start()
+    else:
+        go()
+    return one(tid)

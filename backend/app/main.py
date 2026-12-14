@@ -607,6 +607,54 @@ async def reel_style_upload(kind: str, request: Request, name: str = ""):
         raise HTTPException(400, str(e))
 
 
+@app.get("/api/tools")
+def tools_list():
+    """Connected tools: the team's own accounts with stock, AI and editing tools. Keys are never sent back."""
+    from . import tools
+    return {"tools": tools.all_tools(), "uses": tools.USES}
+
+
+def _tools_call(fn, *a):
+    from . import tools
+    try:
+        return fn(*a)
+    except tools.ToolProblem as e:
+        raise HTTPException(400, str(e))
+    except (TypeError, ValueError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/tools")
+def tools_add(body: dict = Body(...)):
+    from . import tools
+    return _tools_call(tools.add, body)
+
+
+@app.put("/api/tools/{tid}")
+def tools_update(tid: str, body: dict = Body(...)):
+    from . import tools
+    return _tools_call(tools.update, tid, body)
+
+
+@app.delete("/api/tools/{tid}")
+def tools_remove(tid: str):
+    from . import tools
+    _tools_call(tools.remove, tid)
+    return {"ok": True}
+
+
+@app.post("/api/tools/{tid}/test")
+def tools_test(tid: str):
+    from . import tools
+    return _tools_call(tools.test, tid)
+
+
+@app.post("/api/tools/{tid}/setup")
+def tools_setup(tid: str):
+    from . import tools
+    return _tools_call(tools.setup, tid)
+
+
 def _broll_work(ep: str, pid: str):
     import re as _re
     from .engine import packages as _pk

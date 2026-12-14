@@ -426,7 +426,11 @@ def tick(ep: str):
             return
         _log(ep, f"{step['title']}: stored as EID v{out['new_eid_version']:04d}.")
         return
-    tries = [r for r in runner.runs_for(ep) if runner._same_step(r.get("step") or {}, step)]
+    # Only tries since the editor last pressed Start or Try again count: before, three old failures stopped auto-run
+    # again at once, so Try again could never work (Ritu, 2026-12-11).
+    since = datetime.fromisoformat(state(ep).get("started_at") or "2000-01-01T00:00:00+05:30")
+    tries = [r for r in runner.runs_for(ep) if runner._same_step(r.get("step") or {}, step)
+             and datetime.fromisoformat(r["started_at"]) >= since]
     if len(tries) >= 3 and all(r["status"] == "failed" for r in tries[:3]):
         _log(ep, f"{step['title']} failed to start 3 times in a row, so auto-run stopped trying. {tries[0].get('message') or ''}"[:500],
              waiting=f"{step['title']}: it keeps failing to start.")

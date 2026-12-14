@@ -672,10 +672,25 @@ def _operator_config(fmt: str) -> str:
     from . import settings as cfg
     f = cfg.load().get({"REEL": "reel_format", "COMPILATION": "compilation_format"}.get(fmt, "")) or {}
     ar = f.get("aspect_ratio") or "NONE"
+    if fmt == "REEL":
+        from .. import reel_style
+        if reel_style.on():   # the console makes the vertical frame itself (see THE SHOW'S EDITING STYLE below)
+            f = {**f, "layout": "the script makes a full-frame 16:9 cut; the console turns it into the 1080x1920 reel "
+                                "(speaker crop, push-ins, opener, end card), see the instructions"}
     ex = (f"resolution {f['resolution']}, frame rate {f['frame_rate']}, file format {f['file_format']}, layout: {f['layout']}, "
           f"subtitle style: {f['subtitle_style']}" + (f", music: {f['music']}" if f.get("music") else "")) if f else "NONE"
     return ("Target duration: NONE\nTarget platform: NONE\nTarget audience: NONE\nLanguage preference: episode default\n"
             f"Brand or speaker voice: NONE\nCreative direction: NONE\nAspect ratio: {ar}\nExport settings: {ex}")
+
+
+def _finish_instructions(kind: str | None, work) -> str:
+    """What the console does after the script: a reel gets the show's editing style when it is on (music, captions and
+    the vertical frame included); otherwise music and captions as before."""
+    from .. import captions, reel_style
+    from .. import music as music_mod
+    if kind == "REEL" and reel_style.on():
+        return captions.instructions() + reel_style.instructions(work)
+    return (music_mod.instructions() if kind in ("REEL", "COMPILATION") else "") + captions.instructions()
 
 
 def _production(ep, step, eid):
@@ -753,8 +768,7 @@ def _production(ep, step, eid):
                                   "order, {\"cut_id\", \"title\" (a few words), \"start_in_video_s\", \"source_start_ms\", "
                                   "\"source_end_ms\"}, where start_in_video_s is where that cut begins in the finished video."
                                   + _last_failure(paths)
-                                  + (music_mod.instructions() if prd.get("target_object_type") in ("REEL", "COMPILATION") else "")
-                                  + captions.instructions()}
+                                  + _finish_instructions(prd.get("target_object_type"), paths["work"])}
     return Package("Production Engine", "PRODUCTION", prd.get("task_type") or "PRODUCTION", v, {"AST": 3}, {name: rec}, [EVIDENCE_TURN],
                    "PRODUCTION", facts=[f"Production task {pid}", f"Target {prd['target_object_id']} v{target.get('object_version')}",
                                         f"{len(rec['cuts'])} cuts", "ffprobe: " + ("found" if probes else "missing")])

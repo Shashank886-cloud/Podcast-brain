@@ -82,8 +82,9 @@ export default function Settings() {
                 {d.captions_available
                   ? 'Podcast Brain puts these captions on every finished video by itself. Your choice is used from the next video it makes. Pick one to save it.'
                   : "This computer's FFmpeg can't draw captions, so videos keep the captions Claude adds in the cut. Ask Claude to fix it."}
+                {d.captions_available && s.reel_style?.on && ' While "Edit reels the way the show does" is on (below), reels always get Our reels (two lines).'}
               </p>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" role="radiogroup" aria-label="Caption look">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-5" role="radiogroup" aria-label="Caption look">
                 {((d.caption_looks as R[]) ?? []).map((l) => {
                   const on = (s.captions?.look ?? 'pop') === l.key
                   return (
@@ -99,6 +100,7 @@ export default function Settings() {
               </div>
             </Card>
           </section>
+          <ReelStyle s={s} d={d} save={(next) => { setS(next); save(next) }} refresh={() => qc.invalidateQueries({ queryKey: ['settings'] })} />
           <section aria-label="Automatic transcription">
             <H2>Automatic transcription</H2>
             <Card>
@@ -141,5 +143,78 @@ export default function Settings() {
         </div>
       )}
     </div>
+  )
+}
+
+function ReelStyle({ s, d, save, refresh }: { s: R; d: R; save: (next: R) => void; refresh: () => void }) {
+  const rs = (s.reel_style ?? {}) as R
+  const a = (d.reel_style_assets ?? {}) as R
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
+  const [draft, setDraft] = useState<R>({ handle: rs.handle ?? '', logo_text: rs.logo_text ?? '' })
+  const set = (patch: R) => save({ ...s, reel_style: { ...rs, ...patch } })
+  const upload = async (kind: string, f: File | undefined) => {
+    if (!f) return
+    setNote(null)
+    const r = await fetch(`/api/reel-style/${kind}?name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f })
+    const out = await r.json()
+    setNote(r.ok ? { ok: true, text: kind === 'logo' ? 'Logo added. The next reel ends with it.' : 'End-card sound added.' } : { ok: false, text: out.detail })
+    if (r.ok) refresh()
+  }
+  const row = 'flex items-center justify-between gap-3 border-t border-line pt-3 mt-3 text-[13.5px]'
+  return (
+    <section aria-label="Reel editing style">
+      <H2>Reel editing style</H2>
+      <Card>
+        <label className="flex items-center justify-between gap-3 text-[13.5px]">
+          <span>Edit reels the way the show does
+            <span className="block text-[12.5px] text-muted">The speaker fills the frame, a closer shot every few seconds, pauses tightened, a two-second opener with the hook title and the guest's name, captions in the show's two-line look, and an end card with your logo. Off: the whole wide picture over a blurred copy, as before.</span>
+          </span>
+          <input type="checkbox" role="switch" aria-label="Edit reels the way the show does" checked={!!rs.on} onChange={() => set({ on: !rs.on })} className="h-4 w-4" />
+        </label>
+        {rs.on && (<>
+          <label className={row}>
+            <span>Colour of the title's second line and the name tag</span>
+            <input type="color" aria-label="Title colour" value={rs.accent ?? '#F5C518'} onChange={(e) => set({ accent: e.target.value })} className="h-8 w-14 rounded border border-line bg-surface" />
+          </label>
+          <label className={row}>
+            <span>Where the host sits in the two-person shot</span>
+            <select aria-label="Where the host sits" value={rs.host_side ?? 'left'} onChange={(e) => set({ host_side: e.target.value })} className="rounded-lg border border-line bg-surface px-2 py-1.5 text-[13px]">
+              <option value="left">On the left</option>
+              <option value="right">On the right</option>
+            </select>
+          </label>
+          <div className={row}>
+            <span>End card logo
+              <span className="block text-[12.5px] text-muted">{a.logo ? `Using ${a.logo}.` : `No logo yet, so the end card shows the letters "${rs.logo_text || 'HM'}". A PNG with a see-through background works best.`}</span>
+            </span>
+            <label className="cursor-pointer rounded-lg border border-line bg-surface px-3 py-1.5 text-[13px] font-semibold">
+              {a.logo ? 'Replace logo' : 'Add logo'}
+              <input type="file" accept=".png,.jpg,.jpeg,.webp" className="sr-only" aria-label="Add logo" onChange={(e) => upload('logo', e.target.files?.[0])} />
+            </label>
+          </div>
+          <div className={row}>
+            <span>End card sound
+              <span className="block text-[12.5px] text-muted">{a.end_sound ? `Using ${a.end_sound}.` : 'None yet: the music fades out under the end card.'}</span>
+            </span>
+            <label className="cursor-pointer rounded-lg border border-line bg-surface px-3 py-1.5 text-[13px] font-semibold">
+              {a.end_sound ? 'Replace sound' : 'Add sound'}
+              <input type="file" accept=".mp3,.wav,.m4a,.aac" className="sr-only" aria-label="Add end card sound" onChange={(e) => upload('end_sound', e.target.files?.[0])} />
+            </label>
+          </div>
+          <div className="mt-3 grid grid-cols-1 gap-3 border-t border-line pt-3 sm:grid-cols-2">
+            <label className="text-[13.5px]">Handle on the end card
+              <input aria-label="Handle on the end card" value={draft.handle} onChange={(e) => setDraft({ ...draft, handle: e.target.value })} onBlur={() => set({ handle: draft.handle })}
+                className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-1.5 text-[13px]" />
+            </label>
+            <label className="text-[13.5px]">Letters shown when there's no logo
+              <input aria-label="Letters shown when there's no logo" value={draft.logo_text} maxLength={6} onChange={(e) => setDraft({ ...draft, logo_text: e.target.value })} onBlur={() => set({ logo_text: draft.logo_text })}
+                className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-1.5 text-[13px]" />
+            </label>
+          </div>
+          {!a.faces && <p role="status" className="mt-3 text-[12.5px] text-warn-fg">The face finder isn't installed on this computer yet, so reels are cropped to the middle of each shot. Restarting Podcast Brain installs it.</p>}
+          {note && <p role={note.ok ? 'status' : 'alert'} className={`mt-3 text-[13px] ${note.ok ? 'text-ok-fg' : 'text-bad-fg'}`}>{note.text}</p>}
+        </>)}
+      </Card>
+    </section>
   )
 }

@@ -363,11 +363,11 @@ def engine_run_resume(run_id: str):
 
 @app.get("/api/settings")
 def settings_get():
-    from . import captions
+    from . import captions, reel_style
     return {"settings": engine_settings.load(), "kinds": engine_settings.AUTO_KINDS, "components": engine_settings.COMPONENTS,
             "models": engine_settings.MODELS,
             "caption_looks": [{"key": k, "name": v.name, "says": v.says} for k, v in captions.LOOKS.items()],
-            "captions_available": captions.available()}
+            "captions_available": captions.available(), "reel_style_assets": reel_style.assets()}
 
 
 @app.get("/api/captions/sample/{look}")
@@ -594,6 +594,16 @@ async def music_upload(request: Request, name: str = ""):
     try:
         return await music.upload(name, request.stream())
     except music.MusicProblem as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/reel-style/{kind}")
+async def reel_style_upload(kind: str, request: Request, name: str = ""):
+    """The show's logo or end-card sound, for the reel end card."""
+    from . import reel_style
+    try:
+        return await reel_style.upload(kind, name, request.stream())
+    except reel_style.StyleProblem as e:
         raise HTTPException(400, str(e))
 
 

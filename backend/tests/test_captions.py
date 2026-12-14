@@ -55,7 +55,7 @@ def test_a_script_that_draws_its_own_captions_is_left_alone():
 def test_the_look_is_a_setting_with_plain_names(client):
     d = client.get("/api/settings").json()
     assert d["settings"]["captions"]["look"] == "pop"  # his choice, 2026-12-11
-    assert [x["name"] for x in d["caption_looks"]] == ["Word highlight", "Pop", "Classic", "Boxed"]
+    assert [x["name"] for x in d["caption_looks"]] == ["Word highlight", "Pop", "Classic", "Boxed", "Our reels (two lines)"]
     assert client.put("/api/settings", json={"captions": {"look": "sparkly"}}).status_code == 400
     assert client.put("/api/settings", json={"captions": {"look": "boxed"}}).json()["settings"]["captions"]["look"] == "boxed"
     assert captions.chosen() == "boxed"

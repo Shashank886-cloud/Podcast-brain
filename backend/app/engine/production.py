@@ -14,7 +14,7 @@ import threading
 import time
 from pathlib import Path
 
-from .. import captions, store
+from .. import captions, reel_style, store
 from ..actions import now_ist
 from . import packages, runner
 
@@ -86,7 +86,9 @@ def stage(run_id: str) -> dict | None:
             "problems": problems(sc["execution"]) + [f"validation {p}" for p in problems(sc.get("validation", ""))],
             "commands": commands(sc["execution"]), "ffmpeg": bool(shutil.which("ffmpeg")), "staged_at": now_ist(),
             # the show's caption look goes on after the script, unless this script draws its own (Shashank, 2026-12-11)
-            "console_captions": captions.available() and not captions.burns_its_own(sc["execution"])}
+            "console_captions": captions.available() and not captions.burns_its_own(sc["execution"]),
+            # the show's editing style (crop, push-ins, opener, end card, music) goes on after a reel's 16:9 cut (2026-12-14)
+            "console_style": reel_style.PLAN in sc["execution"]}
     runner._update(run_id, production=info, status="awaiting_execution",
                    message="Pass 1 is back with a script. Read it, then press Run the script. Nothing runs until you do.")
     return info
@@ -155,7 +157,12 @@ def _execute(run_id: str):
     before = {p for p in out.rglob("*") if p.is_file()}
     code = _run_script(work / "execute.sh", work, log)
     styled = []
-    if code == 0 and info.get("console_captions"):
+    if code == 0 and info.get("console_style"):
+        runner._update(run_id, message="The cut is made. Adding the show's editing style and captions…")
+        new = sorted(p for p in out.rglob("*") if p.is_file() and p not in before and "work" not in p.relative_to(out).parts)
+        srt = work / f"{info['production_task_id']}.srt"
+        styled = reel_style.finish(out, work, new, srt.read_text(encoding="utf-8") if srt.exists() else None, log)
+    elif code == 0 and info.get("console_captions"):
         runner._update(run_id, message="The cut is made. Adding the show's captions…")
         new = sorted(p for p in out.rglob("*") if p.is_file() and p not in before and "work" not in p.relative_to(out).parts)
         srt = work / f"{info['production_task_id']}.srt"
@@ -177,11 +184,18 @@ def _execute(run_id: str):
     runner._update(run_id, production=info, status="awaiting_viewing", message=msg)
 
 
+def _style_note(st: dict) -> str:
+    return (f"the show's editing style made it 1080x1920 from your 16:9 cut ({st['cut_s']} s cut -> {st['reel_s']} s reel "
+            f"with the end card; {st['pauses_tightened_s']} s of pauses tightened; {st['parts']} parts over {st['shots']} "
+            f"camera shots, faces found in {st['faces_found']}; opener: {'yes' if st['opener'] else 'no'}; music: "
+            f"{st['music'] or 'none'}; the 16:9 cut is kept as work/style_source.mp4)")
+
+
 def _captions_note(done: list[dict]) -> str:
     if not done:
         return ""
     parts = [f"{d['file']}: " + (f"burned in, look '{d['look_name']}', {d['cues']} captions from your subtitle file" if "look" in d
-             else d.get("failed") or d.get("skipped") or "") for d in done]
+             else _style_note(d["style"]) if "style" in d else d.get("failed") or d.get("skipped") or "") for d in done]
     return ("- Captions added by the console after your script (the editor's caption look; your script left the picture "
             "clean, and the clean copy is in work/clean): " + "; ".join(parts) + "\n")
 

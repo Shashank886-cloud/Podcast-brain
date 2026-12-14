@@ -65,7 +65,7 @@ export function AddRealFootage({ ep, pid, moments }: { ep: string; pid: string; 
 }
 
 const STATUS: Record<string, string> = {
-  found: 'Stock clip', supplied: 'Your clip', 'stand-in': 'Stand-in photo, waiting for your clip', waiting: 'Waiting for your clip', none: 'Nothing found yet',
+  found: 'Stock clip', made: 'Made with AI (paid)', supplied: 'Your clip', 'stand-in': 'Stand-in photo, waiting for your clip', waiting: 'Waiting for your clip', none: 'Nothing found yet',
 }
 
 /** In reel review: every b-roll moment, with Swap and Use my own clip. */
@@ -96,8 +96,8 @@ export function BrollList({ ep, file }: { ep: string; file: string }) {
               : <span className="flex h-14 w-24 items-center justify-center rounded-md bg-canvas text-[11px] text-muted">no picture</span>}
             <span className="min-w-0 flex-[1_1_220px] text-[13px]">
               <span className="font-semibold">{clock(m.from_s)} · “{m.words}”</span>
-              <span className="block text-[12.5px] text-muted">{STATUS[m.status] ?? m.status}{m.kind === 'real' ? ` · needs: ${m.need}` : m.search ? ` · searched for “${m.search}”` : ''}</span>
-              {m.credit?.license && <span className="block text-[12px] text-muted">{m.credit.title}, {m.credit.author} ({m.credit.license})</span>}
+              <span className="block text-[12.5px] text-muted">{STATUS[m.status] ?? m.status}{m.from ? ` · ${m.from}` : ''}{m.kind === 'real' ? ` · needs: ${m.need}` : m.search ? ` · ${m.status === 'made' ? 'asked for' : 'searched for'} “${m.search}”` : ''}</span>
+              {m.credit?.license && <span className="block text-[12px] text-muted">{m.credit.title && m.status !== 'made' ? `${m.credit.title}, ` : ''}{m.credit.author} ({m.credit.license})</span>}
             </span>
             <span className="ml-auto flex flex-wrap items-center gap-2">
             {m.swaps > 0 && <button disabled={working} onClick={() => swap(m.n)} className="inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1.5 text-[13px] font-semibold ring-1 ring-line disabled:opacity-50"><RefreshCw size={14} aria-hidden />Swap</button>}

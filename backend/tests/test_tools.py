@@ -159,3 +159,104 @@ def test_api_endpoints(tools):
     r = c.post("/api/tools", json={"name": "Premiere Pro", "how": "folder"})
     assert r.status_code == 200 and r.json()["how"] == "folder"
     assert c.delete(f"/api/tools/{r.json()['id']}").status_code == 200
+
+
+# ------------------------------------------------------------------ stage 2: reels use the switched-on tools
+
+def test_download_url_asks_the_tool_with_the_key(tools):
+    tools.update("freepik", {"key": KEY})
+    seen = {}
+
+    def fetch(url, headers):
+        seen.update(url=url, headers=headers)
+        return {"data": {"url": "https://cdn.example.com/clip.mp4"}}
+    c = {"source": "freepik", "id": "42", "download": tools.PRESETS["freepik"]["recipe"]["find"]["video"]["download"]}
+    assert tools.download_url("freepik", c, fetch) == "https://cdn.example.com/clip.mp4"
+    assert seen["url"].endswith("/v1/videos/42/download") and seen["headers"]["x-magnific-api-key"] == KEY
+
+
+def _veo_on(tools, limit=10):
+    tools.update("veo", {"key": KEY, "monthly_limit": limit})
+    tools.update("veo", {"on": True})
+
+
+def fake_google(calls):
+    def http(method, url, headers, body):
+        calls.append((method, url, body))
+        assert headers["x-goog-api-key"] == KEY
+        if url.endswith(":predictLongRunning"):
+            return {"name": "models/veo/operations/abc", "done": False}
+        if url.endswith("operations/abc"):
+            return {"name": "models/veo/operations/abc", "done": True,
+                    "response": {"generateVideoResponse": {"generatedSamples": [{"video": {"uri": "https://generativelanguage.googleapis.com/f/1:download"}}]}}}
+        return {"bytes": b"\0" * 5000}
+    return http
+
+
+def test_veo_makes_a_clip_and_counts_the_cost(tools, tmp_path):
+    _veo_on(tools)
+    calls = []
+    got = tools.make_video("veo", "a cassette player on a desk", 3.2, tmp_path / "m.mp4", http=fake_google(calls), poll_s=0)
+    assert got["seconds"] == 4 and got["cost"] == 0.6 and (tmp_path / "m.mp4").exists()
+    body = calls[0][2]
+    assert body["parameters"]["durationSeconds"] == "4" and "cassette" in body["instances"][0]["prompt"]
+    assert tools.one("veo")["spent"] == 0.6
+
+
+def test_veo_stops_at_the_monthly_limit_and_when_off(tools, tmp_path):
+    _veo_on(tools, limit=1)
+    calls = []
+    assert tools.make_video("veo", "city", 4, tmp_path / "a.mp4", http=fake_google(calls), poll_s=0)
+    assert tools.make_video("veo", "city", 4, tmp_path / "b.mp4", http=fake_google(calls), poll_s=0) is None  # 0.6 + 0.6 > 1
+    tools.update("veo", {"on": False, "monthly_limit": 100})
+    assert tools.make_video("veo", "city", 4, tmp_path / "c.mp4", http=fake_google(calls), poll_s=0) is None
+    assert sum(1 for c in calls if c[1].endswith(":predictLongRunning")) == 1
+
+
+def test_reel_broll_uses_tools_between_library_and_commons(tools, monkeypatch):
+    from app import reel_broll
+    tools.update("pexels", {"key": KEY})
+    tools.update("pexels", {"on": True})
+    capcut = tools.add({"name": "CapCut", "how": "folder", "uses": ["broll_video"]})
+    (tools.folders("CapCut")["back"] / "city-night.mp4").write_bytes(b"x")
+
+    def fetch_tool(url, headers):
+        if "/videos/search" in url:
+            return {"videos": [{"id": 1, "url": "https://pexels.com/v/1", "user": {"name": "Ana"}, "duration": 9,
+                                "video_files": [{"height": 720, "link": "https://x/720.mp4"}]}]}
+        return {"photos": []}
+    monkeypatch.setattr(tools, "get_json", lambda url, recipe, key, fetch=None: fetch_tool(url, {}))
+    monkeypatch.setattr(reel_broll, "from_commons", lambda q, want="video", fetch=None: [{"source": "commons", "type": want, "url": "https://c/" + want}])
+    m = {"kind": "stock", "search": "city night", "words": ""}
+    got = reel_broll.candidates(m)
+    assert [c["source"] for c in got] == ["library", "pexels", "commons", "commons"]
+    assert got[0]["credit"]["author"] == "your CapCut folder" and got[1]["credit"]["author"] == "Ana"
+    tools.remove(capcut["id"])
+
+
+def test_broken_tool_never_stops_the_reel(tools, monkeypatch):
+    from app import reel_broll
+    tools.update("pixabay", {"key": KEY})
+    tools.update("pixabay", {"on": True})
+    monkeypatch.setattr(tools, "find", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down")))
+    monkeypatch.setattr(reel_broll, "from_commons", lambda q, want="video", fetch=None: [])
+    assert reel_broll.candidates({"kind": "stock", "search": "city", "words": ""}) == []
+
+
+def test_ai_clip_fills_a_moment_nothing_else_could_and_is_made_once(tools, monkeypatch, tmp_path):
+    from app import reel_broll
+    _veo_on(tools)
+    n = {"made": 0}
+
+    def make(tid, prompt, need, dest, **k):
+        n["made"] += 1
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(b"\0" * 5000)
+        return {"file": dest, "seconds": 4, "cost": 0.6}
+    monkeypatch.setattr(tools, "make_video", make)
+    monkeypatch.setattr(reel_broll, "_thumb", lambda f, d: None)
+    m = {"n": 1, "kind": "stock", "from_s": 1.0, "to_s": 4.0, "search": "old radio", "candidates": []}
+    reel_broll.settle(m, tmp_path)
+    assert m["status"] == "made" and "AI-made" in m["credit"]["license"] and n["made"] == 1
+    reel_broll.settle(m, tmp_path)   # a remake or swap reuses the clip
+    assert m["status"] == "made" and n["made"] == 1

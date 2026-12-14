@@ -363,11 +363,11 @@ def engine_run_resume(run_id: str):
 
 @app.get("/api/settings")
 def settings_get():
-    from . import captions
+    from . import captions, reel_style
     return {"settings": engine_settings.load(), "kinds": engine_settings.AUTO_KINDS, "components": engine_settings.COMPONENTS,
             "models": engine_settings.MODELS,
             "caption_looks": [{"key": k, "name": v.name, "says": v.says} for k, v in captions.LOOKS.items()],
-            "captions_available": captions.available()}
+            "captions_available": captions.available(), "reel_style_assets": reel_style.assets()}
 
 
 @app.get("/api/captions/sample/{look}")
@@ -595,6 +595,68 @@ async def music_upload(request: Request, name: str = ""):
         return await music.upload(name, request.stream())
     except music.MusicProblem as e:
         raise HTTPException(400, str(e))
+
+
+@app.post("/api/reel-style/{kind}")
+async def reel_style_upload(kind: str, request: Request, name: str = ""):
+    """The show's logo or end-card sound, for the reel end card."""
+    from . import reel_style
+    try:
+        return await reel_style.upload(kind, name, request.stream())
+    except reel_style.StyleProblem as e:
+        raise HTTPException(400, str(e))
+
+
+def _broll_work(ep: str, pid: str):
+    import re as _re
+    from .engine import packages as _pk
+    if not _re.fullmatch(r"PRD_\d{3,5}", pid):
+        raise HTTPException(404, "No such production task.")
+    paths = _pk.production_paths(_ep(ep), pid)
+    if not (paths["work"] / "broll.json").exists():
+        raise HTTPException(404, "This reel has no b-roll yet.")
+    return paths
+
+
+@app.get("/api/episodes/{ep}/broll/{pid}")
+def broll_view(ep: str, pid: str):
+    from . import reel_broll
+    return reel_broll.view(_broll_work(ep, pid)["work"])
+
+
+@app.get("/api/episodes/{ep}/broll/{pid}/{n}/thumb")
+def broll_thumb(ep: str, pid: str, n: int):
+    f = _broll_work(ep, pid)["work"] / "broll" / f"thumb_{n}.jpg"
+    if not f.exists():
+        raise HTTPException(404, "No picture for this moment yet.")
+    return FileResponse(f, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/episodes/{ep}/broll/{pid}/{n}/swap")
+def broll_swap(ep: str, pid: str, n: int):
+    from . import reel_broll
+    paths = _broll_work(ep, pid)
+    if reel_broll.status(paths["work"]).get("state") == "working":
+        raise HTTPException(409, "The reel is being remade. Try again in a minute.")
+    try:
+        reel_broll.swap(paths["work"], n)
+    except reel_broll.BrollProblem as e:
+        raise HTTPException(400, str(e))
+    reel_broll.remake(paths["output"], paths["work"], paths["work"] / "execution_log.txt")
+    return reel_broll.view(paths["work"])
+
+
+@app.post("/api/episodes/{ep}/broll/{pid}/{n}")
+async def broll_supply(ep: str, pid: str, n: int, request: Request, name: str = ""):
+    """The show's own clip for one b-roll moment (real footage it asked for, or a better shot)."""
+    from . import reel_broll
+    paths = _broll_work(ep, pid)
+    try:
+        await reel_broll.supply(paths["work"], n, name, request.stream())
+    except reel_broll.BrollProblem as e:
+        raise HTTPException(400, str(e))
+    reel_broll.remake(paths["output"], paths["work"], paths["work"] / "execution_log.txt")
+    return reel_broll.view(paths["work"])
 
 
 @app.get("/api/episodes/{ep}/media-file")

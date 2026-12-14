@@ -338,6 +338,25 @@ def todo(ep: str) -> dict:
             "(pixabay.com/music, free, no credit needed) and add them here. Claude picks the best fit for each reel. "
             "Reels wait for this before they're cut.", {"type": "music_upload", "label": "Add tracks"}, "", [])
 
+    # B-roll only the show can supply (a named person, a book): one item per reel, a drop box per moment (2026-12-14)
+    from . import reel_broll
+    from .engine import packages as pk
+    for prd in eid.get("production_tasks") or []:
+        if prd.get("target_object_type") != "REEL":
+            continue
+        work = pk.production_paths(ep, prd["production_task_id"])["work"]
+        need = [m for m in reel_broll.view(work)["moments"] if m["kind"] == "real" and m["status"] in ("waiting", "stand-in")] \
+            if (work / reel_broll.STATE).exists() else []
+        if need:
+            oid = prd.get("target_object_id") or ""
+            add(f"broll-{prd['production_task_id']}", "amber", f"Add real footage for {nm.piece(oid).lower()}",
+                "Claude found moments in this reel where real footage would help, such as a person or a book that is named. "
+                "Drop a clip or a picture on each one. The reel is remade with it in a few minutes; until then "
+                + ("a free photo stands in or " if any(m["status"] == "stand-in" for m in need) else "")
+                + "the speaker stays on screen.",
+                {"type": "broll_upload", "ep": ep, "pid": prd["production_task_id"], "review_id": oid, "moments": need},
+                f"{len(need)} moment(s) in {prd['production_task_id']}", [oid])
+
     # A stop is shown whether auto-run is still on or turned itself off after failing (Ritu, 2026-12-11: the home page said
     # "Nothing needs you" while it had stopped). The editor pausing it clears waiting_for_you, so a pause isn't shown.
     if st.get("waiting_for_you") and not working:

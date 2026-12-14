@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import os
 from pathlib import Path
 
@@ -36,6 +37,8 @@ DEFAULTS = {"auto_run": {k: False for k in AUTO_KINDS}, "models": {c: "" for c i
                                    "music": "the same soft background music as the reels"},
             # the caption look the console burns into every finished video (app/captions.py; Shashank, 2026-12-11)
             "captions": {"look": "pop"},
+            # the show's reel editing style (app/reel_style.py; Shashank, 2026-12-14, from the show's sample reels)
+            "reel_style": {"on": True, "handle": "@himeeshmadaan", "logo_text": "HM", "accent": "#F5C518", "host_side": "left"},
             # how much Claude makes per episode: 0 means no limit (pieces_for)
             "pieces": {"episodes": {}},
             # who is on the show: the host is the same every episode, the guest is typed per episode (people_for)
@@ -136,6 +139,21 @@ def save(new: dict) -> dict:
             if v["look"] not in cap.LOOKS:
                 raise ValueError("That isn't one of the caption looks.")
             s["captions"]["look"] = v["look"]
+        elif k == "reel_style" and isinstance(v, dict):
+            rs = s["reel_style"]
+            if "on" in v:
+                rs["on"] = bool(v["on"])
+            for f, most in (("handle", 40), ("logo_text", 6)):
+                if f in v:
+                    rs[f] = str(v[f] or "").strip()[:most]
+            if "accent" in v:
+                if not re.fullmatch(r"#[0-9A-Fa-f]{6}", str(v["accent"] or "")):
+                    raise ValueError("The accent colour is a hex colour like #F5C518.")
+                rs["accent"] = str(v["accent"]).upper()
+            if "host_side" in v:
+                if v["host_side"] not in ("left", "right"):
+                    raise ValueError("The host sits on the left or the right.")
+                rs["host_side"] = v["host_side"]
         elif k == "fact_check":
             if v not in FACT_CHECK:
                 raise ValueError("Fact-checking is either all or not_guest.")

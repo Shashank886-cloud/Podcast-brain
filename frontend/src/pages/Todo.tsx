@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
+import { AddRealFootage } from '../Broll'
 import { clsx } from 'clsx'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
@@ -36,6 +37,7 @@ function Action({ ep, job, eid }: { ep: string; job: R; eid?: R }) {
   const a = job.action
   if (a.type === 'auto_start') return <TryAgain ep={ep} label={a.label} />
   if (a.type === 'music_upload') return <AddMusic label={a.label} />
+  if (a.type === 'broll_upload') return <AddRealFootage ep={ep} pid={a.pid} moments={a.moments} />
   if (a.type === 'keep_cut') return <KeepCut ep={ep} runId={a.run_id} reviewId={a.review_id} label={a.label} />
   if (a.type === 'expert_link') return expert ? <Link to={`/ep/${ep}/${a.to}`} className={primary}>{a.label}<ArrowRight size={16} aria-hidden /></Link> : null
   if (a.type === 'link') return <Link to={`/ep/${ep}/${a.to}`} className={primary}>{a.label}<ArrowRight size={16} aria-hidden /></Link>

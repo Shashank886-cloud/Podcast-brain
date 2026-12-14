@@ -39,6 +39,7 @@ class Look:
     grow: bool           # the word being said grows a little
     box: bool            # words sit on a dark bar
     size: float          # text size, as a share of a reel's height; 16:9 videos use 1.2 times that share of their height
+    font: str = ""       # libass font name ("" = the bundled PB Captions face)
 
 
 LOOKS = {
@@ -49,6 +50,12 @@ LOOKS = {
                     "(the look the show used first).", 0, "", False, False, 0.046),
     "boxed": Look("Boxed", "White words on a dark see-through bar, a whole phrase at a time, like film subtitles.", 0, "", False, True, 0.044),
 }
+# the show's own look, from its sample reels (Shashank, 2026-12-14, "this is how we edit our reels"): small clean words,
+# left-aligned just below the middle; a white line that fills in word by word over a smaller gold line
+LOOKS["show"] = Look("Our reels (two lines)", "Small clean words on the left: a white line that fills in word by word, "
+                     "and a smaller gold line under it. The look of the show's own reels.", 7, "#F2C14E", False, False, 0.034,
+                     "Inter Medium")
+SHOW_FONT_FILE = "Inter-Medium.ttf"
 DEFAULT = "pop"  # Shashank, 2026-12-11: "I like the pop style"
 
 
@@ -177,6 +184,8 @@ def _pages(words: list[dict], n: int) -> list[list[dict]]:
 
 
 def build_ass(cues: list[dict], width: int, height: int, key: str, heard: list[dict] | None = None) -> str:
+    if key == "show":
+        return _build_show(cues, width, height, heard)
     look = LOOKS[key]
     vertical = height > width
     size = round(height * look.size) if vertical else round(height * look.size * 1.2)
@@ -220,6 +229,54 @@ def build_ass(cues: list[dict], width: int, height: int, key: str, heard: list[d
     return head + "\n".join(lines) + "\n"
 
 
+def _two_lines(page: list[dict]) -> tuple[list[dict], list[dict]]:
+    """The show's split: a short white line (two or three words) over a longer gold one."""
+    if len(page) <= 2:
+        return page, []
+    n1 = min(3, -(-len(page) // 2))
+    return page[:n1], page[n1:]
+
+
+def _build_show(cues: list[dict], width: int, height: int, heard: list[dict] | None) -> str:
+    look = LOOKS["show"]
+    big = round(height * look.size)
+    small = round(big * 0.64)
+    margin_l = round(width * 0.075)
+    margin_v = round(height * 0.29)   # just below the middle of a reel, clear of the face
+    gold = _colour(look.highlight)
+    head = ("[Script Info]\nScriptType: v4.00+\nWrapStyle: 2\nScaledBorderAndShadow: yes\n"
+            f"PlayResX: {width}\nPlayResY: {height}\n\n[V4+ Styles]\n"
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
+            "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, "
+            "MarginR, MarginV, Encoding\n"
+            f"Style: Cap,{look.font},{big},&H00FFFFFF,&H00FFFFFF,{_colour('#000000', 0x90)},{_colour('#000000', 0x80)},0,0,0,0,"
+            f"100,100,0,0,1,{max(1, round(big * 0.03))},{max(1, round(big * 0.05))},1,{margin_l},{margin_l},{margin_v},1\n\n"
+            "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+    lit, dim, lines = "\\1a&H00&\\3a&H90&\\4a&H80&", "\\1a&H9A&\\3a&HE6&\\4a&HE0&", []
+    for cue in cues:
+        for page in _pages(timed_words(cue, heard), look.words_per_page):
+            top, bottom = _two_lines(page)
+            p0, p1 = page[0]["start"], page[-1]["end"]
+            for i, cur in enumerate(page):
+                s = p0 if i == 0 else cur["start"]
+                e = p1 if i == len(page) - 1 else page[i + 1]["start"]
+                if e - s < 0.01:
+                    continue
+
+                def said(ws, offset, colour):
+                    out = []
+                    for j, w in enumerate(ws):
+                        a = lit if offset + j <= i else dim
+                        out.append(f"{{{a}\\1c{colour}}}{_esc(w['word'])}")
+                    return " ".join(out)
+                text = said(top, 0, "&HFFFFFF&")
+                if bottom:
+                    text += f"\\N{{\\fs{small}}}" + said(bottom, len(top), gold)
+                intro = "{\\fad(80,0)}" if i == 0 else ""
+                lines.append(f"Dialogue: 0,{_ass_time(s)},{_ass_time(e)},Cap,,0,0,0,,{intro}{text}")
+    return head + "\n".join(lines) + "\n"
+
+
 # ------------------------------------------------------------------ burning it in
 
 def _size(video: Path) -> tuple[int, int]:
@@ -246,6 +303,8 @@ def burn(clean: Path, srt_text: str, dest: Path, work: Path, key: str | None = N
     fonts = work / "caption_fonts"
     fonts.mkdir(exist_ok=True)
     shutil.copy2(FONTS / FONT_FILE, fonts / FONT_FILE)
+    if LOOKS[key].font:
+        shutil.copy2(FONTS / SHOW_FONT_FILE, fonts / SHOW_FONT_FILE)
     (work / "captions.ass").write_text(build_ass(cues, w, h, key, heard), encoding="utf-8")
     tmp = dest.with_name(dest.stem + ".captioning" + dest.suffix)
     # relative names, run from the work folder: no quoting trouble with spaces in the episode's path
@@ -301,7 +360,8 @@ def heard_words(video: Path, work: Path, log: Path | None = None) -> list[dict] 
         return None
 
 
-def finish(output: Path, work: Path, made: list[Path], srt_text: str | None, log: Path | None = None) -> list[dict]:
+def finish(output: Path, work: Path, made: list[Path], srt_text: str | None, log: Path | None = None,
+           key: str | None = None) -> list[dict]:
     """After the script: put the show's captions on each new video. The clean video is kept in work/clean.
     A video that already has its own subtitle file (same name, .srt) uses that one."""
     from . import romanize
@@ -324,7 +384,7 @@ def finish(output: Path, work: Path, made: list[Path], srt_text: str | None, log
         clean.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(v, clean)
         try:
-            done.append(burn(clean, text, v, work, heard=heard_words(clean, work, log), log=log))
+            done.append(burn(clean, text, v, work, key, heard=heard_words(clean, work, log), log=log))
             contact_sheet(v, work)
         except CaptionProblem as e:
             shutil.copy2(clean, v)

@@ -80,3 +80,45 @@ def test_a_16_9_cut_becomes_a_finished_vertical_reel(client, tmp_path):
     assert cues[-1]["start"] < 5.0                                 # timed to the tightened reel
     if captions.available():
         assert done[-1].get("look") == "show"
+
+
+# ------------------------------------------------------------------ b-roll (reel_broll.py)
+
+from app import reel_broll  # noqa: E402
+
+COMMONS_VIDEO = {"query": {"pages": [
+    {"index": 1, "title": "File:Cassette deck.webm", "videoinfo": [{"url": "https://upload.example/cassette.webm", "duration": 30,
+     "descriptionurl": "https://commons.wikimedia.org/wiki/File:Cassette_deck.webm",
+     "derivatives": [{"src": "https://upload.example/cassette.720p.webm", "type": "video/webm", "height": 720},
+                     {"src": "https://upload.example/cassette.240p.webm", "type": "video/webm", "height": 240}],
+     "extmetadata": {"LicenseShortName": {"value": "CC BY-SA 4.0"}, "Artist": {"value": "<a href='x'>Jane Doe</a>"}}}]},
+    {"index": 2, "title": "File:Not free.webm", "videoinfo": [{"url": "https://upload.example/x.webm", "duration": 30,
+     "extmetadata": {"LicenseShortName": {"value": "Fair use"}}}]}]}}
+
+
+def test_commons_finds_freely_licensed_clips_and_keeps_the_credit():
+    got = reel_broll.from_commons("cassette player", "video", fetch=lambda url: COMMONS_VIDEO)
+    assert len(got) == 1                                   # the clip that isn't freely licensed is left out
+    c = got[0]
+    assert c["url"].endswith("720p.webm") and c["credit"] == {"title": "Cassette deck", "author": "Jane Doe",
+                                                             "license": "CC BY-SA 4.0",
+                                                             "url": "https://commons.wikimedia.org/wiki/File:Cassette_deck.webm"}
+    assert reel_broll.from_commons("x", "video", fetch=lambda url: (_ for _ in ()).throw(OSError("offline"))) == []
+
+
+def test_moments_are_checked_and_real_footage_is_asked_for(client, tmp_path):
+    plan = {"broll": [{"from_s": 4, "to_s": 7, "search": "cassette player", "words": "on cassette"},
+                      {"from_s": 6, "to_s": 9, "search": "overlaps"},               # overlaps the first: dropped
+                      {"from_s": 10, "to_s": 10.5, "search": "too short"},          # too short: dropped
+                      {"from_s": 12, "to_s": 20, "real": "Tony Robbins on stage", "label": "TONY ROBBINS"}]}
+    ms = reel_broll.moments(plan, 30)
+    assert [(m["from_s"], m["to_s"], m["kind"]) for m in ms] == [(4, 7, "stock"), (12, 17, "real")]
+    lib = reel_broll.library()
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=4", "-pix_fmt", "yuv420p",
+                    str(lib / "cassette-player.mp4")], check=True)
+    got = reel_broll.prepare(tmp_path, plan, 30, fetch=lambda url: {"query": {"pages": []}})
+    assert got[0]["status"] == "found" and got[0]["file"].endswith("cassette-player.mp4")   # the show's own library first
+    assert got[1]["status"] == "waiting"
+    view = reel_broll.view(tmp_path)
+    assert view["moments"][1]["need"] == "Tony Robbins on stage" and view["moments"][0]["thumb"]
+    (lib / "cassette-player.mp4").unlink()

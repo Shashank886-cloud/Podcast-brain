@@ -7,6 +7,7 @@ import { mediaUrl, post, useCarouselImages, useReview, type R } from '../api'
 import { ApprovalAction, ApproveAll } from '../actionForms'
 import AskForChanges from '../AskForChanges'
 import CarouselImages from '../CarouselImages'
+import { BrollList } from '../Broll'
 import { useExpert } from '../mode'
 import { ErrorBox, Loading } from '../ui'
 
@@ -55,6 +56,7 @@ function Watch({ ep, m }: { ep: string; m: R }) {
     <div className="mt-3 space-y-3">
       {(m.watch as string[]).map((f) => <video key={f} src={mediaUrl(ep, { path: f })} controls preload="metadata" className="w-full max-w-[360px] rounded-xl bg-black" />)}
       {m.chapters && <Chapters c={m.chapters} />}
+      {(m.watch as string[]).slice(0, 1).map((f) => <BrollList key={f} ep={ep} file={f} />)}
       {m.finished ? <p className="text-[13.5px]">{m.percent === 100 ? 'This is the finished video.' : 'You said it looks right. Claude is finishing the paperwork; you don\'t need to do anything.'}</p> : <>
       {m.watch.length === 0 && <p className="text-[14px]">No video file came out of the cut. Say so below and Claude will look at it.</p>}
       {!m.clean && m.watch.length > 0 && <p className="text-[13.5px]">The automatic check flagged something in the file, so watch it closely.</p>}

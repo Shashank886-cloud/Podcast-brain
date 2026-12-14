@@ -35,6 +35,7 @@ from .engine import settings as cfg
 W, H = 1080, 1920          # the finished reel
 HALF = H // 2              # one half of a split screen (1080x960, 9:8)
 FPS = 30
+BAND_H, BAND_Y = 608, 400  # b-roll: a 16:9 band across the upper middle, on black, captions below
 OPENER_S = 2.4             # the split-screen opener with the hook title
 END_S = 2.5                # the end card
 PAUSE_S = 0.35             # pauses longer than this are tightened ...
@@ -117,6 +118,19 @@ async def upload(kind: str, name: str, body) -> dict:
     return assets()
 
 
+BROLL_RULES = (
+    "B-ROLL (the show's reels cover about a third of their length with pictures of what is being said, shown as a band "
+    "with the captions under it). In style.json give \"broll\": a list of moments, each {\"from_s\", \"to_s\" (seconds "
+    "in YOUR 16:9 cut, the same timeline as your subtitle file), \"words\" (what is said there), \"search\" (2 to 4 "
+    "plain English words for a stock clip that shows it: a thing, place or action, e.g. \"cassette tape player\", "
+    "\"city skyline night\", \"man writing journal\"; never abstract words like success or mindset), \"real\" (\"\" "
+    "for stock; otherwise the real footage only the show can supply, e.g. \"Tony Robbins on stage or his 1990s "
+    "infomercial\", \"cover of the book The AI Advantage\"), \"label\" (a name to show on real footage, e.g. "
+    "\"TONY ROBBINS\", or \"\")}. Rules: 1.5 to 4 s each; none in the first 3 s (the opener) or the last 2 s; none "
+    "over the host's question; leave the speaker on screen for the key line and the takeaway; mark \"real\" whenever a "
+    "named person, book, brand or event is mentioned and a picture of it would help.")
+
+
 def instructions(work: Path) -> str:
     """The editing-style part of a reel's production instructions (replaces the music part)."""
     from . import music
@@ -134,7 +148,8 @@ def instructions(work: Path) -> str:
             "\"BELIEVE DIFFERENTLY\"] or [\"MANIFESTATION\", \"≠ MAGIC\"]), Roman script only; \"guest_name\": the guest's "
             "name as the episode gives it; \"guest_role\": two to four words on who they are, or \"\"; \"first_speaker\": "
             "\"host\" or \"guest\" (who speaks first in the reel); \"music_track\": the one path below whose mood fits "
-            "this reel best (prefer one the episode's other reels did not use), or \"\".\n" + tracks)
+            "this reel best (prefer one the episode's other reels did not use), or \"\"; \"broll\": the b-roll moments "
+            "(see below).\n" + tracks + "\n" + BROLL_RULES)
 
 
 # ------------------------------------------------------------------ looking at the cut
@@ -402,7 +417,8 @@ def _esc(t: str) -> str:
     return str(t or "").replace("\\", "").replace("{", "(").replace("}", ")").replace("\n", " ").strip()
 
 
-def overlay_ass(plan: dict, opener: float, guest_half: str | None, total: float, st: dict) -> str:
+def overlay_ass(plan: dict, opener: float, guest_half: str | None, total: float, st: dict,
+                labels: list[tuple[float, float, str]] | None = None) -> str:
     from .captions import _ass_time
     accent = _ass_colour(st.get("accent") or DEFAULTS["accent"])
     head = ("[Script Info]\nScriptType: v4.00+\nWrapStyle: 2\nScaledBorderAndShadow: yes\n"
@@ -437,6 +453,9 @@ def overlay_ass(plan: dict, opener: float, guest_half: str | None, total: float,
         ev.append(f"Dialogue: 3,{a},{b},Tag,,0,0,0,,{{\\an9\\pos({W - 50},{top})\\fad(150,100)}}{name}")
         if role:
             ev.append(f"Dialogue: 3,{a},{b},Role,,0,0,0,,{{\\an9\\pos({W - 50},{top + 62})\\fad(150,100)}}{role}")
+    for a0, b0, text in labels or []:   # a name on real footage, bottom left of the band
+        ev.append(f"Dialogue: 2,{_ass_time(a0 + 0.15)},{_ass_time(b0)},Title,,0,0,0,,{{\\an1\\pos(50,{BAND_Y + BAND_H - 30})"
+                  f"\\fs64\\fad(150,100)}}{_esc(text).upper()}")
     if not logo():
         a, b = _ass_time(total - END_S + 0.05), _ass_time(total)
         ev.append(f"Dialogue: 1,{a},{b},Logo,,0,0,0,,{{\\an5\\pos({W // 2},{H // 2 - 40})\\fad(200,0)}}{_esc(st.get('logo_text') or 'HM')}")
@@ -528,6 +547,38 @@ def make(dest: Path, work: Path, srt_text: str | None, log: Path | None = None) 
     else:
         fl.append(f"[body]null[opened]")
 
+    # b-roll: a band of picture over the speaker, captions stay below (reel_broll.py)
+    from . import reel_broll
+    labels: list[tuple[float, float, str]] = []
+    try:
+        moments = reel_broll.prepare(work, plan, dur, log)
+    except Exception as e:  # noqa: BLE001 - b-roll is a layer on top: never lose the reel for it
+        moments = []
+        if log:
+            with log.open("a", encoding="utf-8") as fh:
+                fh.write(f"\n=== b-roll skipped: {e} ===\n")
+    tmap, cur, k = timeline_map(keep), "opened", 0
+    for m in moments:
+        a, b = tmap(m["from_s"]), tmap(m["to_s"])
+        if not m.get("file") or a is None or b is None:
+            continue
+        a, b = max(a, opener + 0.2), min(b, content - 0.3)
+        if b - a < 1.0:
+            continue
+        if m["type"] == "image":
+            inputs += ["-loop", "1", "-framerate", str(FPS), "-t", f"{b - a:.3f}", "-i", m["file"]]
+        else:
+            inputs += ["-stream_loop", "-1", "-t", f"{b - a:.3f}", "-i", m["file"]]
+        frames = max(1, round((b - a) * FPS))
+        fl.append(f"[{n}:v]scale={W}:{BAND_H}:force_original_aspect_ratio=increase,crop={W}:{BAND_H},setsar=1,fps={FPS},"
+                  f"{_drift(frames)},trim=duration={b - a:.3f},pad={W}:{H}:0:{BAND_Y}:black,format=yuv420p,"
+                  f"setpts=PTS-STARTPTS+{a:.3f}/TB[br{k}];"
+                  f"[{cur}][br{k}]overlay=0:0:eof_action=pass:enable='between(t,{a:.3f},{b:.3f})'[bro{k}]")
+        if m.get("label"):
+            labels.append((a, b, m["label"]))
+        cur, n, k = f"bro{k}", n + 1, k + 1
+    fl.append(f"[{cur}]null[withbroll]")
+
     # the end card
     lg = logo()
     fl.append(f"color=c=black:s={W}x{H}:r={FPS}:d={END_S}[endbg]")
@@ -537,8 +588,8 @@ def make(dest: Path, work: Path, srt_text: str | None, log: Path | None = None) 
         n += 1
     else:
         fl.append("[endbg]null[endv]")
-    fl.append("[opened][endv]concat=n=2:v=1:a=0,format=yuv420p[pic]")
-    (work / "style_overlay.ass").write_text(overlay_ass(plan, opener, guest_half, total, st), encoding="utf-8")
+    fl.append("[withbroll][endv]concat=n=2:v=1:a=0,format=yuv420p[pic]")
+    (work / "style_overlay.ass").write_text(overlay_ass(plan, opener, guest_half, total, st, labels), encoding="utf-8")
     fonts = work / "style_fonts"
     fonts.mkdir(exist_ok=True)
     shutil.copy2(FONTS / TITLE_FONT_FILE, fonts / TITLE_FONT_FILE)
@@ -583,7 +634,8 @@ def make(dest: Path, work: Path, srt_text: str | None, log: Path | None = None) 
     summary = {"parts": len(parts), "shots": len(shots), "pairs": sum(s.kind == "pair" for s in shots),
                "faces_found": sum(s.kind != "none" for s in shots), "cut_s": round(dur, 2), "reel_s": round(total, 2),
                "pauses_tightened_s": round(dur - content, 2), "opener": bool(opener), "music": Path(track).name if track else "",
-               "logo": lg.name if lg else "", "end_sound": snd.name if snd else "", "title": plan.get("title") or []}
+               "logo": lg.name if lg else "", "end_sound": snd.name if snd else "", "title": plan.get("title") or [],
+               "broll": {"moments": len(moments), "shown": k, "waiting_for_you": sum(m.get("status") == "waiting" for m in moments)}}
     (work / "style_plan.json").write_text(json.dumps({**summary, "keep": keep, "parts": [
         {"src": pt.src, "dur": pt.dur, "kind": pt.shot.kind, "zoom": pt.zoom, "cx": round(pt.shot.cx, 3)} for pt in parts]}, indent=1), encoding="utf-8")
     if log:

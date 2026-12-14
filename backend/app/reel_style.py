@@ -278,6 +278,109 @@ def read_shots(video: Path, dur: float, work: Path) -> list[Shot]:
     return [read_shot(video, a, b, work) for a, b in zip(bounds, bounds[1:]) if b - a > 0.05]
 
 
+# ------------------------------------------------------------------ cleaning the cut: black bars and a corner logo
+
+def letterbox(video: Path, w: int, h: int, dur: float) -> tuple[int, int, int, int] | None:
+    """Black bars burned into the picture (top/bottom or sides): the crop that removes them, or None."""
+    seen: dict[str, int] = {}
+    for f in (0.15, 0.35, 0.55, 0.75, 0.9):
+        p = _run(["ffmpeg", "-nostdin", "-hide_banner", "-ss", f"{dur * f:.2f}", "-i", str(video), "-t", "1", "-an",
+                  "-vf", "cropdetect=limit=24:round=2:reset=0", "-f", "null", "-"], timeout=120)
+        m = re.findall(r"crop=(\d+:\d+:\d+:\d+)", p.stderr)
+        if m:
+            seen[m[-1]] = seen.get(m[-1], 0) + 1
+    if not seen:
+        return None
+    cw, ch, cx, cy = (int(v) for v in max(seen, key=seen.get).split(":"))
+    if seen[max(seen, key=seen.get)] < 3 or (cw >= w * 0.97 and ch >= h * 0.97) or cw < w * 0.5 or ch < h * 0.5:
+        return None
+    return cw, ch, cx, cy
+
+
+def corner_logo(video: Path, w: int, h: int, dur: float, work: Path,
+                crop: tuple[int, int, int, int] | None = None) -> tuple[int, int, int, int] | None:
+    """A logo burned into a corner of the episode video (the published YouTube edit carries the show's HM mark):
+    pixels that stay the same across frames from different shots. Returns its box (x, y, w, h) in the cut, or None."""
+    try:
+        import cv2  # noqa: PLC0415
+        import numpy as np  # noqa: PLC0415
+    except ImportError:
+        return None
+    pre = f"crop={crop[0]}:{crop[1]}:{crop[2]}:{crop[3]}," if crop else ""
+    if crop:
+        w, h = crop[0], crop[1]
+    # one frame from the middle of each shot, then only frames that really look different: a wall that a fixed
+    # camera always shows is still in all of its own frames, but not across different cameras
+    changes = [t for t in shot_changes(video) if 0.2 < t < dur - 0.2]
+    bounds = [0.0, *changes, dur]
+    times = [(a + b) / 2 for a, b in zip(bounds, bounds[1:]) if b - a > 0.3][:24]
+    frames = []
+    for i, t in enumerate(times):
+        png = work / "style_logo.png"
+        _run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", f"{t:.2f}", "-i", str(video),
+              "-frames:v", "1", "-vf", pre + "scale=640:-2,format=gray", str(png)], timeout=120)
+        img = cv2.imread(str(png), cv2.IMREAD_GRAYSCALE) if png.exists() else None
+        if img is not None and all(np.abs(img.astype(np.int16) - f).mean() > 22 for f in frames):
+            frames.append(img.astype(np.int16))
+    if len(frames) < 5:      # too few different pictures to tell a logo from a coincidence
+        return None
+    stack = np.stack(frames)
+    still = (stack.max(axis=0) - stack.min(axis=0)) < 18          # unchanged in every frame ...
+    mean = stack.mean(axis=0).astype(np.uint8)
+    edges = cv2.dilate((np.abs(cv2.Laplacian(mean, cv2.CV_16S, ksize=3)) > 40).astype(np.uint8), np.ones((3, 3), np.uint8))
+    still = still & (edges > 0)                                    # ... and sharp-edged: a mark, not a plain wall
+    fh, fw = still.shape
+    best = None
+    for (y0, y1, x0, x1) in ((0, fh // 4, fw * 3 // 4, fw), (0, fh // 4, 0, fw // 4),
+                             (fh * 3 // 4, fh, fw * 3 // 4, fw), (fh * 3 // 4, fh, 0, fw // 4)):
+        zone = still[y0:y1, x0:x1]
+        share = zone.mean()
+        if not 0.002 < share < 0.25:                               # nothing there, or a wall that never changes
+            continue
+        ys, xs = np.nonzero(zone)
+        box = (x0 + xs.min(), y0 + ys.min(), xs.max() - xs.min() + 1, ys.max() - ys.min() + 1)
+        if box[2] > 0.14 * fw or box[3] > 0.14 * fh:   # a logo is small; a big still patch is furniture
+            continue
+        if not best or zone.sum() > best[1]:
+            best = (box, zone.sum())
+    if not best:
+        return None
+    k = w / fw
+    bx, by, bw, bh = best[0]
+    pad = int(2 * k) + 6   # the mark's soft edge blends into the picture and never looks still
+    x, y = max(1, int(bx * k) - pad), max(1, int(by * k) - pad)
+    return x, y, min(w - x - 2, int(bw * k) + 2 * pad), min(h - y - 2, int(bh * k) + 2 * pad)
+
+
+def clean_source(src: Path, info: dict, work: Path, log: Path | None = None) -> tuple[Path, dict]:
+    """The cut without black bars or a burned-in corner logo, so neither ends up in a crop next to the show's own
+    titles (Shashank, 2026-12-14: the source's HM mark sat on top of the name tag, "avoid such overlaps")."""
+    w, h, dur = info["w"], info["h"], info["dur"]
+    bars = letterbox(src, w, h, dur)
+    vf, cw, ch = [], w, h
+    if bars:
+        cw, ch = bars[0], bars[1]
+        vf.append(f"crop={bars[0]}:{bars[1]}:{bars[2]}:{bars[3]}")
+    mark = corner_logo(src, w, h, dur, work, bars)   # its box is in the picture without the bars
+    if mark:
+        x, y, bw, bh = mark
+        x, y = max(1, x), max(1, y)
+        bw, bh = min(bw, cw - x - 2), min(bh, ch - y - 2)
+        if bw > 4 and bh > 4:
+            vf.append(f"delogo=x={x}:y={y}:w={bw}:h={bh}")
+    if log:
+        with log.open("a", encoding="utf-8") as fh:
+            fh.write(f"\n=== cleaning the cut: black bars {bars or 'none'}; corner logo {mark or 'none'} ===\n")
+    if not vf:
+        return src, info
+    out = work / "style_clean.mp4"
+    p = _run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(src), "-vf", ",".join(vf), "-c:v", "libx264",
+              "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "copy", str(out)], timeout=6 * 3600)
+    if p.returncode != 0 or not out.exists():
+        return src, info
+    return out, {**probe(out), "bars": bars, "logo": mark}
+
+
 # ------------------------------------------------------------------ planning the parts
 
 @dataclass
@@ -417,6 +520,60 @@ def _esc(t: str) -> str:
     return str(t or "").replace("\\", "").replace("{", "(").replace("}", ")").replace("\n", " ").strip()
 
 
+TITLE_SIZE, TAG_SIZE, ROLE_SIZE = 84, 34, 22
+
+
+def _text_w(text: str, size: int) -> int:
+    """A generous width for a line of Inter ExtraBold in capitals."""
+    return int(len(text) * size * 0.72) + 24
+
+
+def _hits(a: tuple, b: tuple, gap: int = 12) -> bool:
+    ax, ay, aw, ah = a
+    bx, by, bw, bh = b
+    return ax < bx + bw + gap and bx < ax + aw + gap and ay < by + bh + gap and by < ay + ah + gap
+
+
+def title_size(title: list[str]) -> int:
+    """The title's text size: as big as the samples, smaller only when a long line would run off the screen."""
+    size = TITLE_SIZE
+    while title and size > 36 and max(_text_w(t, size) for t in title) > W - 80:
+        size -= 2
+    return size
+
+
+# where the show's captions sit (captions.py, look "show": bottom-left at 29% from the bottom, two lines)
+CAPTION_BOX = (round(W * 0.075), H - round(H * 0.29) - 130, W - 2 * round(W * 0.075), 130)
+LABEL_H = 76   # a name on real footage, bottom left of the b-roll band
+
+
+def label_box(text: str) -> tuple[int, int, int, int]:
+    return (50, BAND_Y + BAND_H - 30 - LABEL_H, min(_text_w(text, 64), W - 100), LABEL_H)
+
+
+def layout(plan: dict, guest_half: str | None) -> dict[str, tuple[int, int, int, int]]:
+    """Where everything drawn over the opener goes, as boxes (x, y, w, h). The name tag takes the first place that
+    keeps clear of the title and of the screen edges; nothing ever overlaps (test_layout_never_overlaps)."""
+    boxes: dict[str, tuple[int, int, int, int]] = {"captions": CAPTION_BOX}
+    title = [_esc(x).upper() for x in (plan.get("title") or []) if _esc(x)][:2]
+    if title:
+        fs = title_size(title)
+        tw = max(_text_w(t, fs) for t in title)
+        top = HALF - 30 - fs * len(title) - 10
+        boxes["title"] = ((W - tw) // 2, top, tw, HALF + 16 - top)
+    name, role = _esc(plan.get("guest_name")).upper(), _esc(plan.get("guest_role")).upper()
+    if name and guest_half:
+        nw = max(_text_w(name, TAG_SIZE), _text_w(role, ROLE_SIZE) if role else 0)
+        nh = 62 + (44 if role else 0)
+        y0 = 0 if guest_half == "top" else HALF
+        for x, y in ((W - 50 - nw, y0 + 60), (50, y0 + 60), (W - 50 - nw, y0 + HALF - 60 - nh), (50, y0 + HALF - 60 - nh)):
+            box = (x, y, nw, nh)
+            if not any(_hits(box, b) for b in boxes.values()):
+                boxes["tag"] = box
+                break
+    return boxes
+
+
 def overlay_ass(plan: dict, opener: float, guest_half: str | None, total: float, st: dict,
                 labels: list[tuple[float, float, str]] | None = None) -> str:
     from .captions import _ass_time
@@ -426,9 +583,9 @@ def overlay_ass(plan: dict, opener: float, guest_half: str | None, total: float,
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
             "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, "
             "MarginR, MarginV, Encoding\n"
-            f"Style: Title,{TITLE_FONT},84,&H00FFFFFF,&H00FFFFFF,&H70000000,&H90000000,0,0,0,0,100,100,2,0,1,2,4,2,40,40,0,1\n"
-            f"Style: Tag,{TITLE_FONT},34,&H00000000,&H00000000,{accent},{accent},0,0,0,0,100,100,1,0,3,10,0,9,40,40,0,1\n"
-            f"Style: Role,{TITLE_FONT},22,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,1,0,3,8,0,9,40,40,0,1\n"
+            f"Style: Title,{TITLE_FONT},{TITLE_SIZE},&H00FFFFFF,&H00FFFFFF,&H70000000,&H90000000,0,0,0,0,100,100,2,0,1,2,4,2,40,40,0,1\n"
+            f"Style: Tag,{TITLE_FONT},{TAG_SIZE},&H00000000,&H00000000,{accent},{accent},0,0,0,0,100,100,1,0,3,10,0,9,40,40,0,1\n"
+            f"Style: Role,{TITLE_FONT},{ROLE_SIZE},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,1,0,3,8,0,9,40,40,0,1\n"
             f"Style: Logo,{TITLE_FONT},170,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,-4,0,1,0,0,5,40,40,0,1\n"
             f"Style: Handle,{TITLE_FONT},38,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,1,0,1,0,0,5,40,40,0,1\n\n"
             "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
@@ -437,22 +594,26 @@ def overlay_ass(plan: dict, opener: float, guest_half: str | None, total: float,
     if opener > 0 and title:
         a, b = _ass_time(0), _ass_time(opener)
         y = HALF - 30 if len(title) == 2 else HALF
+        fs = title_size(title)
         if len(title) == 2:
-            ev.append(f"Dialogue: 2,{a},{b},Title,,0,0,0,,{{\\an2\\pos({W // 2},{y - 84})\\fad(120,120)}}{title[0]}")
-            ev.append(f"Dialogue: 2,{a},{b},Title,,0,0,0,,{{\\an2\\pos({W // 2},{y})\\1c{accent}\\fad(120,120)}}{title[1]}")
+            ev.append(f"Dialogue: 2,{a},{b},Title,,0,0,0,,{{\\an2\\pos({W // 2},{y - fs})\\fs{fs}\\fad(120,120)}}{title[0]}")
+            ev.append(f"Dialogue: 2,{a},{b},Title,,0,0,0,,{{\\an2\\pos({W // 2},{y})\\fs{fs}\\1c{accent}\\fad(120,120)}}{title[1]}")
             # the line under the coloured words draws itself in, left to right
             ev.append(f"Dialogue: 2,{a},{b},Title,,0,0,0,,{{\\an7\\pos({W // 2 - 300},{y + 6})\\1c{accent}\\bord0\\shad0"
                       f"\\clip(0,0,{W // 2 - 300},{H})\\t(250,900,\\clip(0,0,{W // 2 + 300},{H}))\\fad(0,120)\\p1}}"
                       f"m 0 0 l 600 0 600 8 0 8{{\\p0}}")
         else:
-            ev.append(f"Dialogue: 2,{a},{b},Title,,0,0,0,,{{\\an2\\pos({W // 2},{y})\\fad(120,120)}}{title[0]}")
+            ev.append(f"Dialogue: 2,{a},{b},Title,,0,0,0,,{{\\an2\\pos({W // 2},{y})\\fs{fs}\\fad(120,120)}}{title[0]}")
     name, role = _esc(plan.get("guest_name")).upper(), _esc(plan.get("guest_role")).upper()
-    if opener > 0 and name and guest_half:
+    tag = layout(plan, guest_half).get("tag") if opener > 0 else None
+    if tag and name:
         a, b = _ass_time(0.15), _ass_time(opener)
-        top = 60 if guest_half == "top" else HALF + 60
-        ev.append(f"Dialogue: 3,{a},{b},Tag,,0,0,0,,{{\\an9\\pos({W - 50},{top})\\fad(150,100)}}{name}")
+        x, top, nw, _ = tag
+        right = x + nw >= W - 60
+        an, px = ("\\an9", x + nw) if right else ("\\an7", x)
+        ev.append(f"Dialogue: 3,{a},{b},Tag,,0,0,0,,{{{an}\\pos({px},{top})\\fad(150,100)}}{name}")
         if role:
-            ev.append(f"Dialogue: 3,{a},{b},Role,,0,0,0,,{{\\an9\\pos({W - 50},{top + 62})\\fad(150,100)}}{role}")
+            ev.append(f"Dialogue: 3,{a},{b},Role,,0,0,0,,{{{an}\\pos({px},{top + 62})\\fad(150,100)}}{role}")
     for a0, b0, text in labels or []:   # a name on real footage, bottom left of the band
         ev.append(f"Dialogue: 2,{_ass_time(a0 + 0.15)},{_ass_time(b0)},Title,,0,0,0,,{{\\an1\\pos(50,{BAND_Y + BAND_H - 30})"
                   f"\\fs64\\fad(150,100)}}{_esc(text).upper()}")
@@ -480,7 +641,23 @@ def _other_shot(shots: list[Shot], first: Shot) -> Shot | None:
     """For the opener: the longest shot of the other person (a different camera from the first shot)."""
     cands = [s for s in shots if s.kind == "single" and (abs(s.cx - first.cx) > 0.15 or not first.s
                                                          or abs(s.s - first.s) / max(s.s, first.s) > 0.3)]
-    return max(cands, key=lambda s: s.end - s.start, default=None)
+    # a studio camera comes back again and again; an insert (an illustration, a clip) is seen once: prefer the camera
+    # the reel returns to most, then its longest shot
+    def seen(c: Shot) -> int:
+        return sum(1 for o in shots if o.kind == "single" and abs(o.cx - c.cx) < 0.08 and o.s and c.s
+                   and abs(o.s - c.s) / max(o.s, c.s) < 0.25)
+    return max(cands, key=lambda s: (seen(s) > 1, seen(s), s.end - s.start), default=None)
+
+
+def filter_script_args(name: str) -> list[str]:
+    """FFmpeg 7 replaced -filter_complex_script with -/filter_complex, and FFmpeg 8 and later no longer accept the old
+    one: Shashank's Mac has FFmpeg 9.1, where every styled reel failed with 'Unrecognized option' (2026-12-14)."""
+    try:
+        out = subprocess.run(["ffmpeg", "-hide_banner", "-version"], capture_output=True, text=True, timeout=30).stdout
+        major = int(re.search(r"ffmpeg version n?(\d+)", out).group(1))
+    except (OSError, subprocess.SubprocessError, AttributeError, ValueError):
+        major = 7
+    return ["-/filter_complex", name] if major >= 7 else ["-filter_complex_script", name]
 
 
 def make(dest: Path, work: Path, srt_text: str | None, log: Path | None = None) -> dict:
@@ -500,6 +677,8 @@ def make(dest: Path, work: Path, srt_text: str | None, log: Path | None = None) 
     if not info["audio"]:
         raise StyleProblem(f"{src.name} has no sound.")
     st, plan = settings(), read_plan(work)
+    src, info = clean_source(src, info, work, log)
+    sw, sh = info["w"], info["h"]
     keep = keep_spans(dur, silences(src))
     shots = read_shots(src, dur, work)
     parts = plan_parts(keep, shots)
@@ -627,7 +806,7 @@ def make(dest: Path, work: Path, srt_text: str | None, log: Path | None = None) 
     script = work / "style_filter.txt"
     script.write_text(";\n".join(fl), encoding="utf-8")
     tmp = dest.with_name(dest.stem + ".styling.mp4")
-    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", *inputs, "-filter_complex_script", script.name, "-map", "[vout]", "-map", "[aout]",
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", *inputs, *filter_script_args(script.name), "-map", "[vout]", "-map", "[aout]",
            "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-pix_fmt", "yuv420p", "-r", str(FPS),
            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(tmp)]
     p = _run(cmd, cwd=work, timeout=6 * 3600)

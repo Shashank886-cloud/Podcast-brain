@@ -563,3 +563,25 @@ def test_the_curiosity_picture_sits_in_the_middle_of_the_youtube_thumbnail(cc, r
     assert r > 120 and g < 80                                       # the red picture, in colour, in the middle
     assert cc._scene_grade({"source": "commons"}, cc.palette("Blueprint", "other"))["desat"] == 1.0
     assert "CURIOSITY PICTURE" in cc.PLAN_PROMPT
+
+
+def test_three_picture_ideas_each_tied_to_a_quote(cc):
+    """Shashank (2026-12-15): "it should be relevant to the context". Claude gives three ideas, each quoting the words
+    it comes from; each new picture takes the next idea; the guide no longer tells Claude to skip personal stories."""
+    guide = (Path(cc.__file__).parent / "clip_covers_guide.md").read_text()
+    assert "Nearly every clip gets one" in guide and "no hourglass" in guide
+    assert "Many clips need no picture" not in guide
+    assert '"from"' in cc.PLAN_PROMPT and "no hourglass" in cc.PLAN_PROMPT
+    plan = {"backdrop": {"scene_ideas": [{"picture": f"idea {i}", "from": "words"} for i in range(3)],
+                         "scene": "idea 0", "scene_search": "", "famous": []}}
+    seen = []
+    import app.tools as t
+    orig = t.switched_on, t.make_image, t.one
+    try:
+        t.switched_on = lambda use: ["cloudflare"]
+        t.make_image = lambda tid, prompt, dest, aspect, http=None: seen.append(prompt) or None
+        for start in range(3):
+            cc._scene_pictures(plan, cc.root() / "work" / "x", start=start, fetch=lambda *a: [])
+    finally:
+        t.switched_on, t.make_image, t.one = orig
+    assert seen == ["idea 0", "idea 1", "idea 2"]

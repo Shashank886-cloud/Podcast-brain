@@ -683,15 +683,20 @@ Work out:
 4. backdrop: the picture at the top of the cover, behind the people.
    - famous: up to two well-known REAL people the clip is about (full names, e.g. "Vladimir Putin"), only when the clip
      is really about them. They come from the show's own photo folders, never from AI. [] if none.
-   - scene: the CURIOSITY PICTURE that goes in the middle of the cover, between the guest and {host}, made by AI.
-     Nearly every clip gets one. It is ONE striking, concrete thing, centred, that makes the viewer ask a question the
-     clip answers, without giving the answer away, like the main channel's thumbnails: a steaming ornate bowl in
-     trembling hands with a shadowy figure behind (a near-death story); a human brain glowing with app icons (habits
-     and money); an hourglass whose falling sand is tiny faded photos of a young woman's life (lost years); a nuclear
-     mushroom cloud over a dark city (a war clip). Written as a picture description for an AI image maker: one subject
-     in the centre, a dark moody background, cinematic light, vivid but real-looking, not a cartoon. Anonymous hands or
-     unrecognisable people are fine; NEVER a real or famous person, never the guest or {host}, and no text or
-     lettering. "" only when nothing concrete can be shown.
+   - scene_ideas: THREE different ideas for the CURIOSITY PICTURE in the middle of the cover, between the guest and
+     {host}, made by AI (Shashank: "it should be relevant to the context, something that grabs the attention").
+     Each is {{"picture": "...", "from": "..."}}:
+       * "from" quotes the words in the transcript the picture comes from (a short exact quote).
+       * The picture is built from the CONCRETE things the guest actually names: objects, places, roles, numbers,
+         events (an offer letter, a graduation gown, a box-office board, a hospital bed, a stock chart, a wedding).
+         A stranger who sees it next to the hook must get the story in one second.
+       * Show the stakes or the tension (the cost, a before and after, something about to go wrong), not a calm
+         symbol. Never a generic cliche unless the clip is literally about it: no hourglass, clock, light bulb, chess
+         piece, crossroads, road sign, staircase, sunset, brain, or lone silhouette on a hill.
+       * One clear subject in the centre, readable on a phone; a dark, moody background; cinematic light; vivid and
+         real-looking, not a cartoon. Anonymous people (from behind, faces hidden or out of focus) and hands are
+         fine; NEVER a real or famous person, never the guest or {host}, and no text, lettering or numbers drawn in.
+     Best idea first. [] only when the clip names nothing that can be shown.
    - scene_search: 2 to 4 plain English words to find a stock photo of the same scene if AI can't make it.
 5. options: exactly {n} different covers. Each has:
    - layout: duo ({host} and the guest together), solo (the guest alone, large) or scene (the backdrop leads; people smaller)
@@ -710,7 +715,7 @@ Work out:
 Answer with one JSON block and nothing after it:
 ```json
 {{"mood": "...", "pillar": "...", "why": "...", "line": "...", "guest": "...",
-  "backdrop": {{"famous": [], "scene": "", "scene_search": ""}},
+  "backdrop": {{"famous": [], "scene_ideas": [{{"picture": "...", "from": "..."}}], "scene_search": ""}},
   "options": [{{"layout": "duo", "hook": "...", "accent": "...", "host_photo": "...", "guest_photo": "...", "why": "..."}}]}}
 ```"""
 
@@ -825,8 +830,13 @@ def _plan(cid: str, work: Path) -> dict:
     if plan.get("guest") not in {x["name"] for x in people()}:
         plan["guest"] = c.get("guest") or ""
     b = plan.get("backdrop") or {}
+    ideas = []
+    for x in b.get("scene_ideas") or ([{"picture": b.get("scene")}] if b.get("scene") else []):
+        pic = str((x or {}).get("picture") if isinstance(x, dict) else x or "").strip()[:500]
+        if pic:
+            ideas.append({"picture": pic, "from": str((x or {}).get("from") if isinstance(x, dict) else "").strip()[:200]})
     plan["backdrop"] = {"famous": [str(x).strip() for x in b.get("famous") or [] if str(x).strip()][:2],
-                        "scene": str(b.get("scene") or "").strip()[:400],
+                        "scene_ideas": ideas[:3], "scene": ideas[0]["picture"] if ideas else "",
                         "scene_search": str(b.get("scene_search") or "").strip()[:60]}
     return plan
 
@@ -927,9 +937,13 @@ def _famous(name: str, i: int, d: Path, fetch=None) -> dict:
 
 
 def _scene_pictures(plan: dict, d: Path, start: int = 0, fetch=None, ai: bool = True) -> list[dict]:
-    """The generic scene: made by AI when an AI picture tool is switched on, else stock pictures (library, Commons)."""
+    """The curiosity picture: made by AI when an AI picture tool is switched on, else stock pictures (library,
+    Commons). Each new picture takes the next of Claude's ideas."""
     from . import reel_broll, tools
-    b = plan["backdrop"]
+    b = dict(plan["backdrop"])
+    ideas = b.get("scene_ideas") or []
+    if ideas:
+        b["scene"] = ideas[start % len(ideas)]["picture"]
     out = []
     if ai and b["scene"]:
         for tid in tools.switched_on("ai_image"):

@@ -41,11 +41,23 @@ When a clip mixes two, choose the one the hook is about.
 - Prefer photos where the face is large, sharp and well lit, the eyes are visible, and the person looks at the camera or at the other person.
 - In a duo, the guest is usually the bigger presence. Himeesh is the anchor that makes it "our" show.
 
-## The picture behind the people
-- The top half of the cover tells the story at a glance. It melts into near-black at the bottom, where the words sit.
-- **Generic scenes:** you have full creative freedom with AI. Describe a vivid, cinematic, dark scene that shows the topic (a map with glowing lines, a storm over a city, stacks of cash in shadow, a cracked mask, a chess board mid-game). No real people's faces, and no text in the picture.
-- **Famous real people:** only when the clip is really about them (Putin in a clip about Russia and nuclear war). They **always come from the show's own photo folders**, never from AI. Name them in full.
-- **Many clips need no picture.** Personal stories, mindset and advice clips are often stronger with just the faces on a dark backdrop and the words doing the work. Leave the scene empty then.
+## The curiosity picture
+Shashank (2026-12-15): every clip gets an AI picture "relevant to the context, something that grabs the attention of
+people", like the main channel's thumbnails. On YouTube it sits in the middle between the guest and Himeesh; on the reel
+cover it fills the top half.
+- **Nearly every clip gets one, personal stories and mindset clips included.** A personal story is full of concrete
+  things: Taapsee chasing "an offer letter", "good marks in graduation", her family's approval, "the next picture" being
+  a hit. Show those, not a mood.
+- **Build it from what is actually said.** Quote the words it comes from. A stranger seeing it next to the hook must
+  get the story in one second, and want the answer.
+- **Show the stakes or the tension:** the cost, a before and after, something about to go wrong. Not a calm symbol.
+- **No generic cliches** unless the clip is literally about them: no hourglass, clock, light bulb, chess piece,
+  crossroads, road sign, staircase, sunset, brain, or lone silhouette on a hill.
+- One clear subject, readable on a phone, dark moody background, cinematic light, real-looking. Anonymous people (from
+  behind, faces hidden or blurred) and hands are fine. **Never a real or famous person, never the guest or Himeesh,
+  and no text or numbers in the picture.**
+- **Famous real people:** only when the clip is really about them (Putin in a clip about Russia and nuclear war). They
+  **always come from the show's own photo folders**, never from AI. Name them in full.
 
 ## Layouts
 - **duo:** Himeesh and the guest together, big, at the bottom. This is the default for most clips.
@@ -62,5 +74,5 @@ Shashank's reference pages are Raj Shamani, Mel Robbins, Diary of a CEO and Prak
 
 ## Our identity
 - The look is "Blueprint", from Himeesh's book The Manifestation Blueprint: deep black, the book's yellow, clean tall capitals. "HIMEESH MADAAN" sits at the top like the book's author line, and the book's yellow band carries "FT. <guest>" on every cover. Only the payoff line's colour changes, by topic.
-- It is premium and classy: few words, clean space, no clutter. Topic pictures are black-and-white, so the only colours are the brand's.
+- It is premium and classy: few words, clean space, no clutter. Stock photos are black-and-white; the AI curiosity picture keeps its colour because it is the hook.
 - Everything that matters (faces, words, mark) stays inside the middle 3:4 of the cover, the part the profile grid shows.

@@ -195,7 +195,7 @@ def test_generic_scenes_use_the_ai_picture_tool_when_it_is_on(cc, monkeypatch, t
     tools.update("imagen", {"on": True})
     calls = []
     png = tmp_path / "ai.png"
-    Image.new("RGB", (900, 1600), (20, 30, 40)).save(png)
+    Image.new("RGB", (1152, 2048), (20, 30, 40)).save(png)
     import base64
 
     def http(method, url, headers, body):
@@ -604,3 +604,31 @@ def test_every_option_has_its_own_photos_and_picture(cc):
     assert opts[0]["host_photo"] == "h0" and opts[0]["guest_photo"] == "g0"     # Claude's first choices are kept
     assert [o["scene"] for o in opts] == [0, 1, 2]
     assert "DIFFERENT host_photo" in cc.PLAN_PROMPT
+
+
+def test_only_clear_ai_pictures_reach_a_cover(cc, tmp_path):
+    """Shashank (2026-12-15): "it's blurry, we need to make images or environments that are clear". A small AI
+    picture (it would be stretched soft) is dropped before the check; the check itself rejects soft or glitchy ones;
+    and the picture maker is asked for tack-sharp detail."""
+    from app import tools as t
+    assert "tack-sharp" in t.PICTURE_STYLE and "Not blurry" in t.PICTURE_STYLE
+    assert "CLEAR" in cc.VET_PROMPT and "blurry" in cc.VET_PROMPT
+    small, big = tmp_path / "s.jpg", tmp_path / "b.jpg"
+    Image.new("RGB", (768, 768), (90, 90, 90)).save(small)
+    Image.new("RGB", (1024, 1024), (90, 90, 90)).save(big)
+    assert not cc._big_enough(small) and cc._big_enough(big)
+    plan = {"backdrop": {"scene_ideas": [{"picture": "a cinema", "from": ""}], "scene": "a cinema",
+                         "scene_search": "", "famous": []}}
+    orig = t.switched_on, t.make_image, t.one
+
+    def make(tid, prompt, dest, aspect, http=None):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (768, 768), (90, 90, 90)).save(dest)
+        return {"file": dest, "cost": 0.0}
+    try:
+        t.switched_on, t.make_image = (lambda use: ["pollinations"]), make
+        t.one = lambda tid: {"name": "x"}
+        got = cc._scene_pictures(plan, cc.root() / "work" / "y", fetch=lambda *a: [], stock=False)
+    finally:
+        t.switched_on, t.make_image, t.one = orig
+    assert got == [] and not list((cc.root() / "work" / "y").glob("scene-ai-*"))

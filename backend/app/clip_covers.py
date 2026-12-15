@@ -889,6 +889,9 @@ Approve a picture ONLY if both are true:
 1. It plainly shows what is wanted (a near miss, or something that merely shares a word with it, is a no).
 2. Nothing in it could embarrass the show: no political rallies, flags, uniforms, weapons, war, violence, blood, hate
    or extremist symbols, nudity, logos or brand names, and no readable text.{people}
+3. It is CLEAR: the main subject is sharp and in focus with crisp detail, like a good photograph (Shashank: "we need
+   images that are clear"). Reject anything soft, blurry, smeary, hazy or low-detail, and any AI glitches: melted or
+   smudged faces, warped hands, extra limbs, garbled shapes, a watermark.
 
 Files: {files}
 
@@ -939,6 +942,17 @@ def _famous(name: str, i: int, d: Path, fetch=None) -> dict:
             "folder": str(photos_dir() / name)}
 
 
+AI_MIN_SIDE = 1000   # px: smaller AI pictures get stretched and look soft on a cover (Shashank, 2026-12-15)
+
+
+def _big_enough(f: Path) -> bool:
+    try:
+        with Image.open(f) as im:
+            return min(im.size) >= AI_MIN_SIDE
+    except OSError:
+        return False
+
+
 def _scene_pictures(plan: dict, d: Path, start: int = 0, fetch=None, ai: bool = True, stock: bool = True) -> list[dict]:
     """The curiosity picture: made by AI when an AI picture tool is switched on, else stock pictures (library,
     Commons). Each new picture takes the next of Claude's ideas."""
@@ -952,6 +966,9 @@ def _scene_pictures(plan: dict, d: Path, start: int = 0, fetch=None, ai: bool = 
         for tid in tools.switched_on("ai_image"):
             dest = d / f"scene-ai-{start}.png"
             got = tools.make_image(tid, b["scene"], dest, "1:1")
+            if got and not _big_enough(dest):       # too small to stay clear: try the next maker
+                dest.unlink(missing_ok=True)
+                got = None
             if got:
                 out = _vet(d, [{"file": _rel(dest), "credit": {"title": b["scene"][:80], "author": tools.one(tid)["name"],
                                                                "license": f"AI-made, about ${got['cost']:.2f}"}, "source": "ai"}],
@@ -1311,6 +1328,11 @@ def _scene_grade(scene: dict, pal: dict) -> dict:
     return {**pal, "desat": 0.15, "tint": 0.0, "dim": 0.0} if scene.get("source") == "ai" else pal
 
 
+def _crisp(im: Image.Image, s: float) -> Image.Image:
+    """A light sharpen once the picture is at its final size, so edges stay crisp (never halos)."""
+    return im.filter(ImageFilter.UnsharpMask(radius=max(1.0, 1.4 * s), percent=70, threshold=3))
+
+
 def _centre_picture(canvas: Image.Image, scene: dict, pal: dict, s: float) -> None:
     """The YouTube thumbnail's curiosity picture: in the middle, between the guest and Himeesh, full height, its sides
     and bottom melting into the black so the people and the words sit over it."""
@@ -1320,6 +1342,7 @@ def _centre_picture(canvas: Image.Image, scene: dict, pal: dict, s: float) -> No
         im = _grade(_fit(Image.open(root() / scene["file"]), cw, h, (0.5, 0.4)), _scene_grade(scene, pal))
     except OSError:
         return
+    im = _crisp(im, s)
     sides = Image.linear_gradient("L").rotate(90).resize((cw, 1))
     row = Image.new("L", (cw, 1), 0)
     for x in range(cw):
@@ -1344,7 +1367,8 @@ def _backdrop(c: dict, o: dict, pal: dict, w: int, h: int, s: float, st: dict) -
     scene_h = round(h * (0.78 if lay == "scene" else 0.64))
     if scene:
         try:
-            canvas.paste(_grade(_fit(Image.open(root() / scene["file"]), w, scene_h, (0.5, 0.35)), _scene_grade(scene, pal)), (0, 0))
+            pic = _grade(_fit(Image.open(root() / scene["file"]), w, scene_h, (0.5, 0.35)), _scene_grade(scene, pal))
+            canvas.paste(_crisp(pic, s) if scene.get("source") == "ai" else pic, (0, 0))
         except OSError:
             pass
     else:   # no scene: a soft light in the mood's colour, high up, so the dark isn't flat
@@ -1930,7 +1954,7 @@ def draw_option(cid: str, n: int) -> None:
         save(st)
 
 
-DRAW_VERSION = 11   # bump when the drawing changes, so old drafts are drawn again
+DRAW_VERSION = 12   # bump when the drawing changes, so old drafts are drawn again
 
 
 def redraw_all():

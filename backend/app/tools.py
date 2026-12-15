@@ -706,7 +706,9 @@ def _token(tid: str, key: str) -> str:
     return key.split(":", 1)[1] if tid == "cloudflare" and ":" in key else key
 
 
-PICTURE_STYLE = ("Cinematic, dramatic light, rich shadows, photographic, high detail. No text, no letters, no logos, "
+PICTURE_STYLE = ("Photorealistic, shot on a full-frame camera with a sharp prime lens, tack-sharp focus on the subject, "
+                 "crisp fine detail and clean textures, high resolution, cinematic dramatic light, rich shadows. "
+                 "Not blurry, not soft, not painterly, no motion blur, no haze. No text, no letters, no logos, "
                  "no watermarks, and no recognisable real person.")
 
 

@@ -683,10 +683,15 @@ Work out:
 4. backdrop: the picture at the top of the cover, behind the people.
    - famous: up to two well-known REAL people the clip is about (full names, e.g. "Vladimir Putin"), only when the clip
      is really about them. They come from the show's own photo folders, never from AI. [] if none.
-   - scene: a generic, non-person scene that tells the story at a glance (e.g. "a nuclear mushroom cloud over a dark
-     city at dusk", "a world map at night with glowing red lines spreading from China"). Written as a picture
-     description for an AI image maker: vivid, cinematic, dark, no people's faces, no text. "" if a plain dark backdrop
-     is stronger (many personal-story and mindset clips).
+   - scene: the CURIOSITY PICTURE that goes in the middle of the cover, between the guest and {host}, made by AI.
+     Nearly every clip gets one. It is ONE striking, concrete thing, centred, that makes the viewer ask a question the
+     clip answers, without giving the answer away, like the main channel's thumbnails: a steaming ornate bowl in
+     trembling hands with a shadowy figure behind (a near-death story); a human brain glowing with app icons (habits
+     and money); an hourglass whose falling sand is tiny faded photos of a young woman's life (lost years); a nuclear
+     mushroom cloud over a dark city (a war clip). Written as a picture description for an AI image maker: one subject
+     in the centre, a dark moody background, cinematic light, vivid but real-looking, not a cartoon. Anonymous hands or
+     unrecognisable people are fine; NEVER a real or famous person, never the guest or {host}, and no text or
+     lettering. "" only when nothing concrete can be shown.
    - scene_search: 2 to 4 plain English words to find a stock photo of the same scene if AI can't make it.
 5. options: exactly {n} different covers. Each has:
    - layout: duo ({host} and the guest together), solo (the guest alone, large) or scene (the backdrop leads; people smaller)
@@ -929,7 +934,7 @@ def _scene_pictures(plan: dict, d: Path, start: int = 0, fetch=None, ai: bool = 
     if ai and b["scene"]:
         for tid in tools.switched_on("ai_image"):
             dest = d / f"scene-ai-{start}.png"
-            got = tools.make_image(tid, b["scene"], dest, "9:16")
+            got = tools.make_image(tid, b["scene"], dest, "1:1")
             if got:
                 out = _vet(d, [{"file": _rel(dest), "credit": {"title": b["scene"][:80], "author": tools.one(tid)["name"],
                                                                "license": f"AI-made, about ${got['cost']:.2f}"}, "source": "ai"}],
@@ -1038,10 +1043,10 @@ def swap_backdrop(cid: str, n: int, which: str) -> dict:
 
 
 def new_scene(cid: str) -> dict:
-    """Ask the AI picture tool for another scene (it costs a few cents), added to the scene's choices."""
+    """Ask the AI picture tool for another curiosity picture, added to the scene's choices."""
     from . import tools
     if not tools.switched_on("ai_image"):
-        raise CoverProblem("No AI picture tool is switched on. Add a Google AI pictures key in Settings, Connected tools.")
+        raise CoverProblem("No AI picture tool is switched on. Set up Cloudflare AI pictures (free) in Settings, Connected tools.")
     with _lock:
         st, c = _editable(cid)
         plan = c["plan"]
@@ -1260,6 +1265,35 @@ def _vfade(w: int, h: int, start: float, end: float) -> Image.Image:
     return g.point(lut).resize((w, h))
 
 
+def _scene_grade(scene: dict, pal: dict) -> dict:
+    """How a picture is toned. An AI curiosity picture is the hook, so it keeps most of its colour, like the main
+    channel's thumbnails (Shashank, 2026-12-15); a stock photo goes black and white and dark, as the book look has it."""
+    return {**pal, "desat": 0.15, "tint": 0.0, "dim": 0.0} if scene.get("source") == "ai" else pal
+
+
+def _centre_picture(canvas: Image.Image, scene: dict, pal: dict, s: float) -> None:
+    """The YouTube thumbnail's curiosity picture: in the middle, between the guest and Himeesh, full height, its sides
+    and bottom melting into the black so the people and the words sit over it."""
+    w, h = canvas.size
+    cw = round(700 * s)
+    try:
+        im = _grade(_fit(Image.open(root() / scene["file"]), cw, h, (0.5, 0.4)), _scene_grade(scene, pal))
+    except OSError:
+        return
+    sides = Image.linear_gradient("L").rotate(90).resize((cw, 1))
+    row = Image.new("L", (cw, 1), 0)
+    for x in range(cw):
+        d = min(x, cw - 1 - x) / (cw * 0.2)
+        row.putpixel((x, 0), 255 if d >= 1 else int(255 * d * d * (3 - 2 * d)))
+    del sides
+    col = Image.new("L", (1, h), 0)
+    for y in range(h):
+        d = (h * 0.98 - y) / (h * 0.4)
+        col.putpixel((0, y), 255 if d >= 1 else max(0, int(255 * d * d * (3 - 2 * d))))
+    mask = ImageChops.multiply(row.resize((cw, h)), col.resize((cw, h)))
+    canvas.paste(im, (round((w - cw) / 2), 0), mask)
+
+
 def _backdrop(c: dict, o: dict, pal: dict, w: int, h: int, s: float, st: dict) -> Image.Image:
     base = pal["base"]
     canvas = Image.new("RGB", (w, h), base)
@@ -1270,7 +1304,7 @@ def _backdrop(c: dict, o: dict, pal: dict, w: int, h: int, s: float, st: dict) -
     scene_h = round(h * (0.78 if lay == "scene" else 0.64))
     if scene:
         try:
-            canvas.paste(_grade(_fit(Image.open(root() / scene["file"]), w, scene_h, (0.5, 0.35)), pal), (0, 0))
+            canvas.paste(_grade(_fit(Image.open(root() / scene["file"]), w, scene_h, (0.5, 0.35)), _scene_grade(scene, pal)), (0, 0))
         except OSError:
             pass
     else:   # no scene: a soft light in the mood's colour, high up, so the dark isn't flat
@@ -1783,18 +1817,25 @@ def _render_instagram(c: dict, o: dict, s: float, st: dict):
 # The YouTube thumbnail (Shashank, 2026-12-15): the same brand, landscape. Guest left, Himeesh right, same face size;
 # the words in the centre; the guest's name small in a lower third on the left (YouTube puts the length bottom right).
 YT_SPOTS = {"guest": (330, 100, 235), "host": (950, 100, 235)}
+# with a curiosity picture in the middle: the two at the edges, bigger, cut off by the frame (main channel, 2026-12-15)
+YT_SPOTS_PICTURE = {"guest": (190, 120, 255), "host": (1090, 120, 255)}
 
 
 def _render_youtube(c: dict, o: dict, s: float, st: dict):
     w, h = round(YW * s), round(YH * s)
     pal = palette(st["settings"]["style"], pillar_of(c))
-    canvas = _backdrop(c, o, pal, w, h, s, st)
+    scene = next((p for p in _pictures_used(c, o) if "name" not in p), None)
+    if scene:
+        canvas = Image.new("RGB", (w, h), pal["base"])
+        _centre_picture(canvas, scene, pal, s)
+    else:
+        canvas = _backdrop(c, o, pal, w, h, s, st)
     # always both on YouTube, guest left and Himeesh right: a "guest alone" option borrows Himeesh's best photo for its mood
     o = dict(o)
     if not o.get("host_photo"):
         o["host_photo"] = (ordered_photos(host(), (c.get("plan") or {}).get("mood", "curious"), st, "host") or [""])[0]
     solo = not o.get("guest_photo") and not o.get("host_photo")
-    face = _people(canvas, o, st, pal, YT_SPOTS, s, False, 640)
+    face = _people(canvas, o, st, pal, YT_SPOTS_PICTURE if scene else YT_SPOTS, s, False, 640)
     canvas = Image.composite(Image.new("RGB", (w, h), pal["base"]), canvas, _vfade(w, h, 0.5, 0.86))
     draw = ImageDraw.Draw(canvas)
     brand = (st["settings"].get("brand") or BRAND).upper()
@@ -1849,7 +1890,7 @@ def draw_option(cid: str, n: int) -> None:
         save(st)
 
 
-DRAW_VERSION = 10   # bump when the drawing changes, so old drafts are drawn again
+DRAW_VERSION = 11   # bump when the drawing changes, so old drafts are drawn again
 
 
 def redraw_all():

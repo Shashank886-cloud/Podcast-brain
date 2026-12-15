@@ -21,6 +21,7 @@ const when = (iso?: string) => (iso ? new Date(iso).toLocaleString(undefined, { 
 function statusOf(t: R): { text: string; tone: 'ok' | 'bad' | 'muted' | 'warn' } {
   if (t.how === 'folder') return { text: 'Hand-off folders ready', tone: 'ok' }
   if (t.setup?.state === 'working') return { text: 'Claude is setting it up…', tone: 'warn' }
+  if (t.no_key) return t.on ? { text: 'On (no key needed)', tone: 'ok' } : { text: 'Off (no key needed)', tone: 'muted' }
   if (!t.has_key) return { text: 'Not connected', tone: 'muted' }
   if (t.check && !t.check.ok) return { text: 'Key not working', tone: 'bad' }
   if (!t.ready_made && !t.can?.length && t.setup?.state !== 'done') return { text: 'Needs setting up', tone: 'warn' }
@@ -91,6 +92,7 @@ function ToolRow({ t, uses, refresh }: { t: R; uses: Record<string, string>; ref
                 </button>
               </div>
             )}
+            {t.no_key ? <p>No account or key needed: switch it on with the switch above to use it.</p> : <>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_200px]">
               <label>{t.has_key ? <>Key saved: <span className="font-mono">{t.key_hint}</span>. Paste a new one to replace it.</> : 'Paste the key'}
                 <input type="password" autoComplete="off" spellCheck={false} aria-label={`Key for ${t.name}`} value={key} onChange={(e) => setKey(e.target.value)} placeholder="Paste key here" className={`${field} font-mono`} />
@@ -110,6 +112,7 @@ function ToolRow({ t, uses, refresh }: { t: R; uses: Record<string, string>; ref
               </p>
             )}
             <p className="text-[12px] text-muted">The key stays on this computer only. It never goes into GitHub, the logs or the episode files, and only its last 4 characters are shown.</p>
+            </>}
           </>)}
           {err && <p role="alert" className="text-bad-fg">{err}</p>}
           {(t.has_key || !t.ready_made) && (

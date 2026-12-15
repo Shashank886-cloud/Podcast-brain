@@ -128,6 +128,41 @@ PRESETS: dict[str, dict] = {
             "license": "Made with Google Veo",
         },
     },
+    # Free AI pictures (Shashank, 2026-12-15: "find a free model"). Cloudflare's Workers AI has a free daily allowance
+    # that runs FLUX.1 schnell (Apache 2.0, fine for commercial use); on the free plan it stops for the day, it never
+    # charges. Pollinations needs no account at all and is the backup when Cloudflare isn't set up or doesn't answer.
+    "cloudflare": {
+        "name": "Cloudflare AI pictures (free)",
+        "about": "Makes the story picture in the middle of a clip cover, free, with the FLUX model. Make a free Cloudflare "
+                 "account, then an API token from the \"Workers AI\" template. Paste your Account ID, a colon, then the token, "
+                 "like 1a2b3c…:AbCdEf… (the Account ID is on the right of the Workers AI page). Never used for real people.",
+        "get_key": "https://dash.cloudflare.com/profile/api-tokens",
+        "uses": ["ai_image"],
+        "cost": "Free: Cloudflare gives a daily allowance (10,000 \"neurons\", well over a hundred pictures). On the free plan "
+                "it stops for the day when that's used up; it never charges.",
+        "cost_per_image": 0.0,
+        "model": "@cf/black-forest-labs/flux-1-schnell",
+        "recipe": {
+            "auth": {"in": "header", "name": "Authorization", "prefix": "Bearer "},
+            "test": {"url": "https://api.cloudflare.com/client/v4/user/tokens/verify"},
+            "find": {},
+            "license": "Made with FLUX.1 schnell (Apache 2.0) on Cloudflare",
+        },
+    },
+    "pollinations": {
+        "name": "Pollinations AI pictures (free backup)",
+        "about": "A free picture maker with no account or key, a backup when Cloudflare isn't set up or doesn't answer. "
+                 "Off to start with: in a test (2026-12-15) its free pictures were small, carried its watermark and "
+                 "followed the description loosely, so most won't pass the picture check. "
+                 "The picture's description is sent to it; nothing else is.",
+        "get_key": "",
+        "no_key": True,
+        "uses": ["ai_image"],
+        "cost": "Free.",
+        "cost_per_image": 0.0,
+        "recipe": {"auth": {}, "test": {"url": "https://image.pollinations.ai/models"}, "find": {},
+                   "license": "Made with Pollinations (FLUX)"},
+    },
     "imagen": {
         "name": "Google AI pictures (Imagen)",
         "about": "Makes a picture from a description: the moody scene at the top of a clip cover (a map, a storm, money). "
@@ -201,7 +236,8 @@ def _entry(tid: str, saved: dict) -> dict:
     out = {
         "id": tid, "name": t.get("name") or tid, "about": t.get("about") or "", "get_key": t.get("get_key") or "",
         "docs": t.get("docs") or "", "how": how, "ready_made": tid in PRESETS,
-        "on": bool(saved.get("on")), "uses": t.get("uses") or [], "paid": bool(t.get("paid")), "cost": t.get("cost") or "",
+        "on": bool(saved.get("on", pre.get("default_on", False))), "uses": t.get("uses") or [], "paid": bool(t.get("paid")),
+        "cost": t.get("cost") or "", "no_key": bool(pre.get("no_key")),
         "monthly_limit": float(saved.get("monthly_limit") if saved.get("monthly_limit") is not None else (10 if t.get("paid") else 0)),
         "spent": _spent(saved), "has_key": bool(saved.get("key")), "key_hint": mask(saved.get("key") or ""),
         "added_by": saved.get("added_by") or "", "added_at": saved.get("added_at") or "",
@@ -262,7 +298,7 @@ def update(tid: str, body: dict) -> dict:
         if "on" in body:
             on = bool(body["on"])
             how = t.get("how") or "api"
-            if on and how == "api" and not t.get("key"):
+            if on and how == "api" and not t.get("key") and not (PRESETS.get(tid) or {}).get("no_key"):
                 raise ToolProblem("Paste the key first, then switch it on.")
             if on and how == "api" and tid not in PRESETS and not t.get("recipe"):
                 raise ToolProblem("Claude hasn't worked out how to use this tool yet. Press \"Set it up\" first.")
@@ -400,13 +436,18 @@ def test(tid: str, fetch=None) -> dict:
         for f in fs.values():
             f.mkdir(parents=True, exist_ok=True)
         result = {"ok": True, "text": "The hand-off folders are ready.", "when": _now()}
-    elif not key:
+    elif not key and not (PRESETS.get(tid) or {}).get("no_key"):
         raise ToolProblem("Paste the key first.")
     elif not (recipe.get("test") or {}).get("url"):
         raise ToolProblem("Claude hasn't worked out how to use this tool yet. Press \"Set it up\" first.")
     else:
         try:
-            get_json(recipe["test"]["url"], recipe, key, fetch)
+            if tid == "cloudflare" and ":" not in key:
+                raise ToolProblem("Paste your Account ID, a colon, then the token (like 1a2b3c…:AbCdEf…).")
+            if (PRESETS.get(tid) or {}).get("no_key"):
+                _http(recipe["test"]["url"], {"User-Agent": AGENT}) if not fetch else fetch(recipe["test"]["url"], {})
+            else:
+                get_json(recipe["test"]["url"], recipe, _token(tid, key), fetch)
             result = {"ok": True, "text": "Working.", "when": _now()}
         except urllib.error.HTTPError as e:
             why = {401: "The tool says the key is wrong or has been switched off.",
@@ -660,6 +701,57 @@ def make_video(tid: str, prompt: str, need_s: float, dest: Path, http=None, wait
         return None
 
 
+def _token(tid: str, key: str) -> str:
+    """Cloudflare's key is "account id:token"; only the token goes in the header."""
+    return key.split(":", 1)[1] if tid == "cloudflare" and ":" in key else key
+
+
+PICTURE_STYLE = ("Cinematic, dramatic light, rich shadows, photographic, high detail. No text, no letters, no logos, "
+                 "no watermarks, and no recognisable real person.")
+
+
+def _free_image(tid: str, prompt: str, dest: Path, aspect: str, key: str, http=None) -> dict | None:
+    """A picture from one of the free makers: Cloudflare (FLUX.1 schnell) or Pollinations."""
+    import base64
+    import random
+    text = f"{prompt.strip()}. {PICTURE_STYLE}"
+    wide, tall = {"16:9": (1344, 768), "9:16": (768, 1344)}.get(aspect, (1024, 1024))
+    try:
+        if tid == "cloudflare":
+            acct, token = key.split(":", 1)
+            url = f"https://api.cloudflare.com/client/v4/accounts/{urllib.parse.quote(acct)}/ai/run/{PRESETS['cloudflare']['model']}"
+            body = {"prompt": text[:2000], "steps": 8, "seed": random.randint(1, 10**8)}
+            if http:
+                out = http("POST", url, {"Authorization": "Bearer •"}, body)
+            else:
+                req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
+                                             headers={"Content-Type": "application/json", "User-Agent": AGENT})
+                req.add_unredirected_header("Authorization", f"Bearer {token}")
+                with urllib.request.urlopen(req, timeout=120) as r:
+                    out = json.loads(r.read().decode("utf-8"))
+            b64 = pick(out, "result.image")
+            if not isinstance(b64, str):
+                return None
+            data = base64.b64decode(b64)
+        else:   # pollinations: no key, the picture comes straight back
+            q = urllib.parse.urlencode({"width": wide, "height": tall, "nologo": "true", "model": "flux",
+                                        "seed": random.randint(1, 10**8)})
+            url = f"https://image.pollinations.ai/prompt/{urllib.parse.quote(text[:1500])}?{q}"
+            if http:
+                data = http("GET", url, {}, None)
+            else:
+                req = urllib.request.Request(url, headers={"User-Agent": AGENT})
+                with urllib.request.urlopen(req, timeout=180) as r:
+                    data = r.read(20 * 1024 * 1024)
+        if not isinstance(data, (bytes, bytearray)) or len(data) < 5000:
+            return None
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+        return {"file": dest, "cost": 0.0}
+    except Exception:  # noqa: BLE001 - the cover tries the next picture maker, or a stock picture
+        return None
+
+
 def make_image(tid: str, prompt: str, dest: Path, aspect: str = "9:16", http=None) -> dict | None:
     """One AI picture (Shashank, 2026-12-15: "for generic scenes you have full creative AI liberty"), if the tool is
     on, has a key, is set for AI pictures and the month's limit allows it. Never for real people: the prompt says so.
@@ -668,6 +760,10 @@ def make_image(tid: str, prompt: str, dest: Path, aspect: str = "9:16", http=Non
     saved, key, _recipe = _secret(tid)
     pre = PRESETS.get(tid) or {}
     t = one(tid)
+    if tid in ("cloudflare", "pollinations"):
+        if not (t["on"] and "ai_image" in t["uses"] and prompt.strip()) or (tid == "cloudflare" and ":" not in key):
+            return None
+        return _free_image(tid, prompt, dest, aspect, key, http)
     if tid != "imagen" or not (t["on"] and key and "ai_image" in t["uses"] and prompt.strip()):
         return None
     cost = float(pre.get("cost_per_image") or 0)

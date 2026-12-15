@@ -546,3 +546,20 @@ def test_the_main_words_pop_on_their_highlight(cc):
         assert cc._ratio(cc._lum(box), cc._lum(words)) >= cc.MIN_CONTRAST
     box, words = cc.highlight(cc.PILLARS["other"]["colour"])        # the book's yellow: black words
     assert words == (10, 10, 11)
+
+
+def test_the_curiosity_picture_sits_in_the_middle_of_the_youtube_thumbnail(cc, ready):
+    """Shashank (2026-12-15): an AI picture of what the clip is about, in the middle, like the main channel. It keeps
+    its colour (a stock photo goes black and white) and the two people move out to the edges."""
+    c = dict(cc.get(ready))
+    st = cc.load()
+    pic = cc.root() / "work" / "t" / "ai.png"
+    pic.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (1024, 1024), (200, 40, 40)).save(pic)
+    c["backdrop"] = {"scene": [{"file": cc._rel(pic), "source": "ai", "credit": {}}], "famous": []}
+    o = dict(c["options"][0], scene=0, famous=[])
+    yt = cc.render(c, o, 1.0, st, "youtube")
+    r, g, b = yt.getpixel((640, 200))
+    assert r > 120 and g < 80                                       # the red picture, in colour, in the middle
+    assert cc._scene_grade({"source": "commons"}, cc.palette("Blueprint", "other"))["desat"] == 1.0
+    assert "CURIOSITY PICTURE" in cc.PLAN_PROMPT

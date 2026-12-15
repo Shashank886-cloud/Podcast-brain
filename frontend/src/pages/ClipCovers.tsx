@@ -139,6 +139,28 @@ function Cutouts({ d }: { d: R }) {
   )
 }
 
+const CHECKS: [string, string][] = [['leading', 'Leading'], ['alignment', 'Alignment'], ['contrast', 'Contrast'],
+  ['hierarchy', 'Hierarchy'], ['tracking', 'Tracking'], ['mobile', 'Mobile test']]
+
+/** The text checklist for both formats: a tick per check, with what was measured on hover and for screen readers. */
+function TextChecks({ checks }: { checks: R }) {
+  const fmts: [string, string][] = [['instagram', 'Instagram'], ['youtube', 'YouTube']]
+  return (
+    <ul className="mt-1.5 space-y-0.5 text-[12px]" aria-label="Text checks">
+      {fmts.filter(([k]) => checks[k]).map(([k, label]) => (
+        <li key={k} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="font-semibold text-muted">{label}:</span>
+          {CHECKS.map(([key, name]) => {
+            const r = checks[k][key] as R | undefined
+            if (!r) return null
+            return <span key={key} title={r.note} className={r.ok ? 'text-ok-fg' : 'font-semibold text-bad-fg'}>{r.ok ? '✓' : '✗'} {name}<span className="sr-only"> ({r.note})</span></span>
+          })}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function Option({ c, o, d }: { c: R; o: R; d: R }) {
   const act = useAct()
   const [editing, setEditing] = useState(false)
@@ -150,8 +172,12 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
   const base = `/api/clip-covers/${c.id}/${o.n}`
   return (
     <div className={`rounded-2xl border p-3 ${picked ? 'border-go ring-2 ring-go/30' : 'border-line'}`} data-testid={`cover-${c.number}-${o.n}`}>
-      {o.draft ? <img src={fileUrl(o.draft)} alt={`Cover ${o.n}: ${o.hook}`} className="w-full rounded-lg bg-black" /> : <div className="aspect-[9/16] rounded-lg bg-surface-2" />}
+      <div className="text-[12px] font-semibold uppercase tracking-wide text-muted">Instagram cover</div>
+      {o.draft ? <img src={fileUrl(o.draft)} alt={`Instagram cover ${o.n}: ${o.hook}`} className="mt-1 w-full rounded-lg bg-black" /> : <div className="mt-1 aspect-[9/16] rounded-lg bg-surface-2" />}
+      <div className="mt-2 text-[12px] font-semibold uppercase tracking-wide text-muted">YouTube thumbnail</div>
+      {o.youtube_draft ? <img src={fileUrl(o.youtube_draft)} alt={`YouTube thumbnail ${o.n}: ${o.hook}`} className="mt-1 w-full rounded-lg bg-black" /> : <div className="mt-1 aspect-video rounded-lg bg-surface-2" />}
       <div className="mt-2 text-[14px] font-semibold">“{o.hook}”</div>
+      {o.checks && <TextChecks checks={o.checks as R} />}
       {o.why && <div className="text-[12.5px] text-muted">{o.why}</div>}
       <div className="mt-2 flex flex-wrap gap-1.5">
         {o.layout !== 'solo' && <button className={btn} disabled={act.busy} onClick={() => act.run(`${base}/photo`, { who: 'host' })}><Shuffle size={13} aria-hidden />{d.host}'s photo</button>}

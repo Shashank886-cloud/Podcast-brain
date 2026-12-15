@@ -1054,14 +1054,15 @@ def pick(cid: str, n: int) -> dict:
     with _lock:
         st, c = _editable(cid)
         o = _opt(c, n)
-    img = render(c, o, scale=1.0, st=st)
     name = re.sub(r"[^\w\- ]+", "", c["name"]).strip() or c["id"]
-    dest = final_dir() / f"{name} cover.png"
-    img.save(dest, optimize=True)
+    dest = final_dir() / f"{name} - Instagram cover.png"
+    render(c, o, scale=1.0, st=st).save(dest, optimize=True)
+    yt = final_dir() / f"{name} - YouTube thumbnail.jpg"     # a JPEG: YouTube takes thumbnails up to 2 MB
+    render(c, o, scale=1.0, st=st, fmt="youtube").save(yt, quality=92)
     credits = [f"{(p['credit'].get('title') + ' by ') if p['credit'].get('title') else 'By '}{p['credit'].get('author') or 'unknown'}"
                f" ({p['credit'].get('license') or 'own library'}) {p['credit'].get('url') or ''}".strip()
                for p in _pictures_used(c, o) if p.get("source") != "folder"]
-    cred = final_dir() / f"{name} cover credits.txt"
+    cred = final_dir() / f"{name} - credits.txt"
     if credits:
         cred.write_text("Pictures used on this cover:\n" + "\n".join(credits) + "\n", encoding="utf-8")
     else:
@@ -1069,8 +1070,8 @@ def pick(cid: str, n: int) -> dict:
     with _lock:
         st = load()
         c = _clip(st, cid)
-        c.update(final=_rel(dest), picked=n, status="picked", picked_at=now(),
-                 message=f"Cover {n} is saved in Clip Covers/Final Covers as \"{dest.name}\".")
+        c.update(final=_rel(dest), final_youtube=_rel(yt), picked=n, status="picked", picked_at=now(),
+                 message=f"Cover {n} is saved in Clip Covers/Final Covers as \"{dest.name}\" and \"{yt.name}\".")
         save(st)
     return get(cid)
 
@@ -1273,15 +1274,17 @@ def _segment(im: Image.Image, model: Path) -> Image.Image | None:
 
 # where the people go, at full size: (face centre x, face top y, face height). Bottom-anchored and big, like a
 # poster: their shoulders run off the frame and their bodies fade into the dark under the words.
+# Shashank, 2026-12-15: the guest is always on the left and Himeesh always on the right, and their faces are always the
+# same size ("kabhi koi bada chhota nahi hona chahiye"): one face height and one face line for both.
 LAYOUT_SPOTS = {
-    "duo": {"guest": (330, 760, 300), "host": (765, 790, 290)},
+    "duo": {"guest": (320, 770, 300), "host": (770, 770, 300)},
     "solo": {"guest": (540, 640, 400)},
-    "scene": {"guest": (380, 1000, 230), "host": (720, 1020, 220)},
+    "scene": {"guest": (370, 1010, 225), "host": (720, 1010, 225)},
 }
 # With no picture behind them the people are the whole cover: bigger and higher, so the top isn't an empty black band
 # (Taapsee Pannu test, 2026-12-15), still clear of the name at the top.
 LAYOUT_SPOTS_PLAIN = {
-    "duo": {"guest": (320, 660, 350), "host": (770, 690, 335)},
+    "duo": {"guest": (320, 670, 340), "host": (770, 670, 340)},
     "solo": {"guest": (540, 600, 450)},
 }
 
@@ -1340,9 +1343,155 @@ def _fit_size(draw, text: str, weight: str, maxw: int, size: int, min_size: int,
     return size
 
 
-def render(c: dict, o: dict, scale: float = DRAFT, st: dict | None = None) -> Image.Image:
+YW, YH = 1280, 720          # a YouTube thumbnail
+FORMATS = ("instagram", "youtube")
+# What a cover must still read at on a phone (Shashank: "should pass mobile test"): the smallest place each format is
+# seen, as a width in pixels, and the smallest letter and face height (in those pixels) that still read there.
+PHONE = {"instagram": {"where": "the profile grid on a phone", "width": 120, "crop": (SAFE_TOP, SAFE_BOTTOM)},
+         "youtube": {"where": "YouTube search results on a phone", "width": 168, "crop": None}}
+MIN_PAYOFF_PX, MIN_LINE_PX, MIN_FACE_PX = 9, 5, 16
+MIN_CONTRAST = 4.5
+
+
+def _lum(rgb) -> float:
+    def ch(v):
+        v = v / 255
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    return 0.2126 * ch(rgb[0]) + 0.7152 * ch(rgb[1]) + 0.0722 * ch(rgb[2])
+
+
+def _ratio(a: float, b: float) -> float:
+    hi, lo = max(a, b), min(a, b)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _cap(f) -> int:
+    return -f.getbbox("H", anchor="ls")[1]
+
+
+def _draw_words(canvas: Image.Image, line1: str, line2: str, pal: dict, *, cx: float, base2: float, maxw: int,
+                big2: int, big1: int, s: float, fmt: str) -> dict:
+    """The two lines of words, set by a checklist (Shashank: "leading, alignment, contrast, hierarchy, tracking"):
+    - hierarchy: the payoff line is at least 1.5 times the size of the first line;
+    - tracking: the first line is spaced 4% of its size, the big payoff line 1% (big letters need less);
+    - leading: the gap from the first line to the payoff's capitals is 30% of the first line's capital height;
+    - alignment: both lines share one centre;
+    - contrast: at least 4.5 to 1 against what is behind every letter; if not, the area behind the words is darkened.
+    Returns the checklist with what was measured."""
+    w, h = canvas.size
+    d = ImageDraw.Draw(canvas)
+    size2 = _fit_size(d, line2, "Bold", maxw, big2, round(60 * s)) if line2 else 0
+    size1 = min(round(big1), round(size2 / 1.5)) if line2 else round(big1)
+    tr1 = lambda sz: sz * 0.04                     # noqa: E731
+    size1 = _fit_size(d, line1, "Medium", maxw, size1, round(30 * s), tr1(size1)) if line1 else 0
+    f2 = font("Oswald", size2, "Bold") if line2 else None
+    f1 = font("Oswald", size1, "Medium") if line1 else None
+    t1, t2 = tr1(size1), size2 * 0.01
+    cap2 = _cap(f2) if f2 else 0
+    cap1 = _cap(f1) if f1 else 0
+    gap = round(cap1 * 0.30)
+    base1 = base2 - cap2 - gap if line2 else base2
+    # where the letters go, to measure what is behind them before they are drawn
+    masks = []
+    for text, f, tr, base in ((line1, f1, t1, base1), (line2, f2, t2, base2)):
+        m = Image.new("L", (w, h), 0)
+        if text:
+            _spaced(ImageDraw.Draw(m), cx, base, text, f, 255, tr)
+        masks.append(m)
+    import numpy as np  # noqa: PLC0415
+    colours = (pal["text"], pal["accent"])
+
+    def worst_contrast(img):
+        a = np.asarray(img, dtype=np.float32) / 255
+        lin = np.where(a <= 0.03928, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
+        lum = lin[..., 0] * 0.2126 + lin[..., 1] * 0.7152 + lin[..., 2] * 0.0722
+        out = []
+        for m, col in zip(masks, colours):
+            near = np.asarray(m.filter(ImageFilter.MaxFilter(5)), dtype=np.uint8) > 0
+            if near.any():
+                bg = float(np.percentile(lum[near], 95))      # the brightest things behind the letters
+                out.append(_ratio(_lum(col), bg))
+        return min(out) if out else 99.0
+    contrast, darkened = worst_contrast(canvas), 0
+    block = Image.new("L", (w, h), 0)
+    for m in masks:
+        bb = m.getbbox()
+        if bb:
+            pad = round(40 * s)
+            ImageDraw.Draw(block).rounded_rectangle((bb[0] - pad, bb[1] - pad, bb[2] + pad, bb[3] + pad), pad, fill=255)
+    block = block.filter(ImageFilter.GaussianBlur(round(30 * s)))
+    for strength in (0.5, 0.75, 0.92):
+        if contrast >= MIN_CONTRAST:
+            break
+        canvas.paste(Image.new("RGB", (w, h), pal["base"]), (0, 0), block.point(lambda v: int(v * strength)))
+        contrast, darkened = worst_contrast(canvas), strength
+    d = ImageDraw.Draw(canvas)
+    if line1:
+        _spaced(d, cx, base1, line1, f1, pal["text"], t1)
+    if line2:
+        _spaced(d, cx, base2, line2, f2, pal["accent"], t2)
+    centres = [((bb[0] + bb[2]) / 2) for bb in (m.getbbox() for m in masks) if bb]
+    off = max(centres) - min(centres) if len(centres) > 1 else 0
+    return {
+        "hierarchy": {"ok": not line1 or not line2 or size2 >= 1.5 * size1 - 1,
+                      "note": f"payoff {size2} px, first line {size1} px" if line1 else f"payoff {size2} px"},
+        "tracking": {"ok": True, "note": "first line 4% of its size, payoff 1%"},
+        "leading": {"ok": not line1 or 0.2 * cap1 <= gap <= 0.45 * max(1, cap1), "note": f"{gap} px between the lines"},
+        "alignment": {"ok": off <= max(2, w * 0.01), "note": "both lines centred" if off <= max(2, w * 0.01)
+                      else f"lines {off:.0f} px apart"},
+        "contrast": {"ok": contrast >= MIN_CONTRAST, "note": f"{contrast:.1f} to 1" + (" (darkened behind the words)" if darkened else "")},
+        "_caps": (cap1, cap2),
+    }
+
+
+def _mobile(report: dict, fmt: str, canvas_w: int, face_px: float) -> dict:
+    ph = PHONE[fmt]
+    f = ph["width"] / canvas_w
+    cap1, cap2 = report.pop("_caps")
+    p2, p1, fp = cap2 * f, cap1 * f, face_px * f
+    ok = (not cap2 or p2 >= MIN_PAYOFF_PX) and (not cap1 or p1 >= MIN_LINE_PX) and (not face_px or fp >= MIN_FACE_PX)
+    report["mobile"] = {"ok": ok, "note": f"on {ph['where']}: big line {p2:.0f} px, small line {p1:.0f} px, faces {fp:.0f} px tall"}
+    return report
+
+
+def text_checks(c: dict, o: dict, fmt: str = "instagram", st: dict | None = None) -> dict:
+    """The checklist for one cover in one format, without keeping the picture."""
+    return render_checked(c, o, DRAFT, st, fmt)[1]
+
+
+def render(c: dict, o: dict, scale: float = DRAFT, st: dict | None = None, fmt: str = "instagram") -> Image.Image:
+    return render_checked(c, o, scale, st, fmt)[0]
+
+
+def render_checked(c: dict, o: dict, scale: float = DRAFT, st: dict | None = None, fmt: str = "instagram"):
     st = st or load()
-    s = scale
+    return (_render_youtube if fmt == "youtube" else _render_instagram)(c, o, scale, st)
+
+
+def _people(canvas, o: dict, st: dict, pal: dict, spots: dict, s: float, solo: bool, centre_x: float) -> float:
+    """Guest on the left, Himeesh on the right, the same face size; one person alone is centred. Returns the face height."""
+    guest_key, host_key = o.get("guest_photo") or "", o.get("host_photo") or ""
+    if solo:
+        key = guest_key or host_key
+        if key:
+            g = spots["guest"]
+            _place_person(canvas, key, st, pal, cx=g[0], face_top=g[1], face_h=g[2], s=s)
+            return g[2] * s
+        return 0
+    both = guest_key and host_key
+    g = spots["guest"]
+    if host_key:   # Himeesh first, so the guest is in front where they meet
+        cx, ft, fh = spots["host"] if both else (centre_x, g[1], g[2])
+        _place_person(canvas, host_key, st, pal, cx=cx, face_top=ft, face_h=fh, s=s,
+                      flip=bool(both) and _faces_away(st, host_key, toward="left"))
+    if guest_key:
+        cx, ft, fh = g if both else (centre_x, g[1], g[2])
+        _place_person(canvas, guest_key, st, pal, cx=cx, face_top=ft, face_h=fh, s=s,
+                      flip=bool(both) and _faces_away(st, guest_key, toward="right"))
+    return g[2] * s if (guest_key or host_key) else 0
+
+
+def _render_instagram(c: dict, o: dict, s: float, st: dict):
     w, h = round(W * s), round(H * s)
     pal = palette(st["settings"]["style"], pillar_of(c))
     canvas = _backdrop(c, o, pal, w, h, s, st)
@@ -1351,56 +1500,61 @@ def render(c: dict, o: dict, scale: float = DRAFT, st: dict | None = None) -> Im
     if plain and lay == "scene":   # "picture leads" with no picture that passed the check: the people lead instead
         lay = "duo"
     spots = LAYOUT_SPOTS_PLAIN[lay] if plain else LAYOUT_SPOTS[lay]
-    guest_key = o.get("guest_photo") or ""
-    host_key = o.get("host_photo") or ""
-    if lay == "solo":
-        key = guest_key or host_key
-        if key:
-            _place_person(canvas, key, st, pal, cx=spots["guest"][0], face_top=spots["guest"][1], face_h=spots["guest"][2], s=s)
-    else:
-        both = guest_key and host_key
-        # the one further back first; a single person is centred
-        if host_key:
-            cx, ft, fh = spots["host"] if both else (540, spots["guest"][1], spots["guest"][2])
-            _place_person(canvas, host_key, st, pal, cx=cx, face_top=ft, face_h=fh, s=s,
-                          flip=both and _faces_away(st, host_key, toward="left"))
-        if guest_key:
-            cx, ft, fh = spots["guest"] if both else (540, spots["guest"][1], spots["guest"][2])
-            _place_person(canvas, guest_key, st, pal, cx=cx, face_top=ft, face_h=fh, s=s,
-                          flip=both and _faces_away(st, guest_key, toward="right"))
+    face = _people(canvas, o, st, pal, spots, s, lay == "solo", 540)
     # the bottom goes black under the words, over the people's bodies
     canvas = Image.composite(Image.new("RGB", (w, h), pal["base"]), canvas, _vfade(w, h, 0.6, 0.78))
     draw = ImageDraw.Draw(canvas)
-    # Himeesh's name, like the book's author line
     brand = (st["settings"].get("brand") or BRAND).upper()
-    if brand:
-        tr = 9 * s
-        _spaced(draw, w / 2, round((SAFE_TOP + 90) * s), brand, font("Oswald", round(46 * s), "SemiBold"), pal["name"], tr)
-    # the yellow band, like the book's subtitle band, with the guest
+    if brand:   # Himeesh's name, like the book's author line
+        _spaced(draw, w / 2, round((SAFE_TOP + 90) * s), brand, font("Oswald", round(46 * s), "SemiBold"), pal["name"], 9 * s)
     band_top, band_h = round(1545 * s), round(92 * s)
+    line1, line2 = accent_split(o.get("hook") or "", o.get("accent") or "")
+    rep = _draw_words(canvas, line1.upper(), line2.upper(), pal, cx=w / 2, base2=band_top - round(34 * s),
+                      maxw=round(920 * s), big2=round((260 if lay == "scene" else 240) * s), big1=round(104 * s), s=s,
+                      fmt="instagram")
+    # the yellow band, like the book's subtitle band, with the guest (drawn last, so nothing darkens it)
+    draw = ImageDraw.Draw(canvas)
     draw.rectangle((0, band_top, w, band_top + band_h), fill=pal["band"])
     guest = (c.get("guest") or "").upper()
     ft = f"FT. {guest}" if guest else f"THE {brand} PODCAST" if brand else ""
     if ft:
-        tr = 5 * s
-        size = _fit_size(draw, ft, "SemiBold", round(980 * s), round(50 * s), round(28 * s), tr)
-        _spaced(draw, w / 2, band_top + round(64 * s), ft, font("Oswald", size, "SemiBold"), pal["band_text"], tr)
-    # the words: a white first line in spaced capitals, the payoff big in the pillar's colour (THE MANIFESTATION / BLUEPRINT)
+        size = _fit_size(draw, ft, "SemiBold", round(980 * s), round(50 * s), round(28 * s), 5 * s)
+        _spaced(draw, w / 2, band_top + round(64 * s), ft, font("Oswald", size, "SemiBold"), pal["band_text"], 5 * s)
+    return canvas, _mobile(rep, "instagram", w, face)
+
+
+# The YouTube thumbnail (Shashank, 2026-12-15): the same brand, landscape. Guest left, Himeesh right, same face size;
+# the words in the centre; the guest's name small in a lower third on the left (YouTube puts the length bottom right).
+YT_SPOTS = {"guest": (330, 100, 235), "host": (950, 100, 235)}
+
+
+def _render_youtube(c: dict, o: dict, s: float, st: dict):
+    w, h = round(YW * s), round(YH * s)
+    pal = palette(st["settings"]["style"], pillar_of(c))
+    canvas = _backdrop(c, o, pal, w, h, s, st)
+    # always both on YouTube, guest left and Himeesh right: a "guest alone" option borrows Himeesh's best photo for its mood
+    o = dict(o)
+    if not o.get("host_photo"):
+        o["host_photo"] = (ordered_photos(host(), (c.get("plan") or {}).get("mood", "curious"), st) or [""])[0]
+    solo = not o.get("guest_photo") and not o.get("host_photo")
+    face = _people(canvas, o, st, pal, YT_SPOTS, s, False, 640)
+    canvas = Image.composite(Image.new("RGB", (w, h), pal["base"]), canvas, _vfade(w, h, 0.5, 0.86))
+    draw = ImageDraw.Draw(canvas)
+    brand = (st["settings"].get("brand") or BRAND).upper()
+    if brand:
+        _spaced(draw, w / 2, round(52 * s), brand, font("Oswald", round(28 * s), "SemiBold"), pal["name"], 6 * s)
     line1, line2 = accent_split(o.get("hook") or "", o.get("accent") or "")
-    line1, line2 = line1.upper(), line2.upper()
-    maxw = round(920 * s)
-    base2 = band_top - round(34 * s)
-    if line2:
-        size2 = _fit_size(draw, line2, "Bold", maxw, round((260 if lay == "scene" else 240) * s), round(80 * s))
-        draw.text((w / 2, base2), line2, font=font("Oswald", size2, "Bold"), fill=pal["accent"], anchor="ms")
-        top2 = base2 - round(size2 * 0.74)
-    else:
-        top2 = base2
-    if line1:
-        tr = 4 * s
-        size1 = _fit_size(draw, line1, "Medium", maxw, round(104 * s), round(44 * s), tr)
-        _spaced(draw, w / 2, top2 - round(26 * s), line1, font("Oswald", size1, "Medium"), pal["text"], tr)
-    return canvas
+    rep = _draw_words(canvas, line1.upper(), line2.upper(), pal, cx=w / 2, base2=round(616 * s), maxw=round(1040 * s),
+                      big2=round(156 * s), big1=round(84 * s), s=s, fmt="youtube")
+    guest = (c.get("guest") or "").upper()
+    if guest:   # the lower third: the guest's name, small, bottom left
+        f = font("Oswald", round(24 * s), "SemiBold")
+        label = f"FT. {guest}"
+        tw = draw.textlength(label, font=f) + 3 * s * (len(label) - 1)
+        x0, y0, pad = round(36 * s), round(650 * s), round(14 * s)
+        draw.rectangle((x0, y0, x0 + tw + 2 * pad, y0 + round(40 * s)), fill=pal["band"])
+        _spaced(draw, x0 + pad + tw / 2, y0 + round(29 * s), label, f, pal["band_text"], 3 * s)
+    return canvas, _mobile(rep, "youtube", w, face)
 
 
 def _faces_away(st: dict, key: str, toward: str) -> bool:
@@ -1418,19 +1572,24 @@ def draw_option(cid: str, n: int) -> None:
     d.mkdir(parents=True, exist_ok=True)
     stamp = hashlib.sha1(json.dumps([o, st["settings"], pillar_of(c), c.get("guest"), bool(seg_model()), DRAW_VERSION],
                                     sort_keys=True).encode()).hexdigest()[:8]
-    dest = d / f"cover-{n}-{stamp}.jpg"
-    if not dest.exists():
-        render(c, o, DRAFT, st).save(dest, quality=88)
-        for old in d.glob(f"cover-{n}-*.jpg"):
-            if old != dest:
-                old.unlink(missing_ok=True)
+    out, checks = {}, {}
+    for fmt, prefix in (("instagram", "cover"), ("youtube", "youtube")):
+        dest = d / f"{prefix}-{n}-{stamp}.jpg"
+        img, rep = render_checked(c, o, DRAFT, st, fmt)
+        if not dest.exists():
+            img.save(dest, quality=88)
+            for old in d.glob(f"{prefix}-{n}-*.jpg"):
+                if old != dest:
+                    old.unlink(missing_ok=True)
+        out[fmt], checks[fmt] = _rel(dest), rep
     with _lock:
         st = load()
-        _opt(_clip(st, cid), n)["draft"] = _rel(dest)
+        x = _opt(_clip(st, cid), n)
+        x["draft"], x["youtube_draft"], x["checks"] = out["instagram"], out["youtube"], checks
         save(st)
 
 
-DRAW_VERSION = 4   # bump when the drawing changes, so old drafts are drawn again
+DRAW_VERSION = 5   # bump when the drawing changes, so old drafts are drawn again
 
 
 def redraw_all():

@@ -254,13 +254,15 @@ def test_swaps_words_and_layout(cc, ready):
         cc.swap_backdrop(ready, 1, "scene")   # there is no scene picture for this clip
 
 
-def test_pick_saves_a_full_size_cover(cc, ready):
+def test_pick_saves_the_instagram_cover_and_the_youtube_thumbnail(cc, ready):
     c = cc.pick(ready, 2)
     assert c["status"] == "picked" and c["picked"] == 2
-    f = cc.root() / c["final"]
-    assert f.parent.name == "Final Covers" and Image.open(f).size == (1080, 1920)
+    f, yt = cc.root() / c["final"], cc.root() / c["final_youtube"]
+    assert f.parent.name == "Final Covers" and Image.open(f).size == (1080, 1920) and f.name.endswith("Instagram cover.png")
+    assert Image.open(yt).size == (1280, 720) and yt.name.endswith("YouTube thumbnail.jpg")
+    assert yt.stat().st_size < 2_000_000                      # YouTube's limit for a thumbnail
     # Putin came from our own folder: no credits file is needed
-    assert not (f.parent / f"{f.stem} credits.txt").exists()
+    assert not list(f.parent.glob("*credits.txt"))
 
 
 def test_the_guest_can_be_changed(cc, ready):
@@ -396,3 +398,44 @@ def test_if_the_picture_check_cannot_run_nothing_is_used(cc):
     cc._ask = broken
     assert cc._vet(d, [{"file": cc._rel(d / "a.jpg"), "source": "commons"}], "a sunrise") == []
     assert not (d / "a.jpg").exists()
+
+
+def test_every_option_has_a_youtube_thumbnail_and_the_text_checklist(cc, ready):
+    for o in cc.get(ready)["options"]:
+        assert Image.open(cc.root() / o["youtube_draft"]).size == (640, 360)
+        for fmt in cc.FORMATS:
+            assert set(o["checks"][fmt]) == {"leading", "alignment", "contrast", "hierarchy", "tracking", "mobile"}
+            assert all(v["ok"] for v in o["checks"][fmt].values()), o["checks"][fmt]
+
+
+def test_the_guest_is_left_himeesh_right_and_their_faces_the_same_size(cc):
+    for spots in (cc.LAYOUT_SPOTS["duo"], cc.LAYOUT_SPOTS["scene"], cc.LAYOUT_SPOTS_PLAIN["duo"], cc.YT_SPOTS):
+        g, h = spots["guest"], spots["host"]
+        assert g[0] < h[0]                      # guest on the left
+        assert g[1] == h[1] and g[2] == h[2]    # same face line, same face size
+
+
+def test_youtube_always_shows_both_even_for_a_guest_alone_cover(cc, ready, monkeypatch):
+    c = cc.get(ready)
+    o = dict(next(o for o in c["options"] if o["layout"] == "solo"), host_photo="")
+    placed = []
+    real = cc._place_person
+    monkeypatch.setattr(cc, "_place_person", lambda canvas, key, *a, **k: placed.append((key, k["cx"])) or real(canvas, key, *a, **k))
+    cc.render(c, o, 0.5, fmt="youtube")
+    st = cc.load()
+    who = {st["photos"][k]["person"]: x for k, x in placed}
+    assert who["Dean Graziosi"] < who["Himeesh"]
+
+
+def test_low_contrast_behind_the_words_is_darkened_until_it_passes(cc):
+    pal = cc.palette("Blueprint", "mindset")
+    canvas = Image.new("RGB", (1080, 1920), (235, 235, 235))     # a white shirt behind the words
+    rep = cc._draw_words(canvas, "NOT ONE", "RELAXED MEMORY", pal, cx=540, base2=1500, maxw=920, big2=240, big1=104,
+                         s=1.0, fmt="instagram")
+    assert rep["contrast"]["ok"] and "darkened" in rep["contrast"]["note"]
+    assert rep["hierarchy"]["ok"] and rep["alignment"]["ok"] and rep["leading"]["ok"]
+
+
+def test_the_mobile_test_fails_words_too_small_for_a_phone(cc):
+    rep = cc._mobile({"_caps": (20, 40)}, "instagram", 1080, 300)   # 40 px capitals shrink to 4 px on the grid
+    assert not rep["mobile"]["ok"] and "profile grid" in rep["mobile"]["note"]

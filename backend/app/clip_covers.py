@@ -1348,7 +1348,9 @@ def render(c: dict, o: dict, scale: float = DRAFT, st: dict | None = None) -> Im
     canvas = _backdrop(c, o, pal, w, h, s, st)
     lay = o.get("layout") if o.get("layout") in LAYOUT_SPOTS else "duo"
     plain = o.get("scene") is None and all(f is None for f in o.get("famous") or [])
-    spots = LAYOUT_SPOTS_PLAIN[lay] if plain and lay in LAYOUT_SPOTS_PLAIN else LAYOUT_SPOTS[lay]
+    if plain and lay == "scene":   # "picture leads" with no picture that passed the check: the people lead instead
+        lay = "duo"
+    spots = LAYOUT_SPOTS_PLAIN[lay] if plain else LAYOUT_SPOTS[lay]
     guest_key = o.get("guest_photo") or ""
     host_key = o.get("host_photo") or ""
     if lay == "solo":
@@ -1428,7 +1430,7 @@ def draw_option(cid: str, n: int) -> None:
         save(st)
 
 
-DRAW_VERSION = 3   # bump when the drawing changes, so old drafts are drawn again
+DRAW_VERSION = 4   # bump when the drawing changes, so old drafts are drawn again
 
 
 def redraw_all():

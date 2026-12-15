@@ -105,3 +105,18 @@ def test_no_more_reels_are_developed_once_the_limit_is_reached(monkeypatch):
     lim = {"ideas": 0, "REEL": have, "CAROUSEL": 0, "COMPILATION": 0, "QUOTE": 0}
     monkeypatch.setattr(cfg, "pieces_for", lambda ep: lim)
     assert not any(s["title"].startswith("Develop the reel") for s in plan.plan("EP_0001")["steps"])
+
+
+def test_a_silent_claude_call_is_stopped(monkeypatch, tmp_path):
+    # 2026-12-15: a call hung 40 minutes after the internet dropped, and Reel 1 looked stuck
+    import subprocess
+    from app.engine import runner
+    monkeypatch.setattr(runner, "relay_mode", lambda: False)
+    monkeypatch.setattr(runner, "get", lambda rid: {})
+    monkeypatch.setattr(runner, "runs_dir", lambda: tmp_path)
+    monkeypatch.setattr(runner, "claude_bin", lambda: "claude")
+    def hang(*a, **k):
+        raise subprocess.TimeoutExpired("claude", k.get("timeout"))
+    monkeypatch.setattr(runner.subprocess, "run", hang)
+    out = runner._call("r1", "hi")
+    assert out["is_error"] and "No answer from Claude" in out["result"]

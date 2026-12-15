@@ -544,6 +544,9 @@ def _relay(run_id: str, text: str) -> dict:
     return {"is_error": True, "result": "No answer from the Claude helper within 6 hours."}
 
 
+MESSAGE_TIMEOUT_S = 25 * 60   # the longest normal message takes about 10 minutes
+
+
 def _call(run_id: str, text: str) -> dict:
     if relay_mode():
         return _relay(run_id, text)
@@ -558,7 +561,13 @@ def _call(run_id: str, text: str) -> dict:
         args += ["--resume", r["session_id"]]
     env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY",)}
     env["TZ"] = "Asia/Kolkata"
-    p = subprocess.run(args, input=text, capture_output=True, text=True, cwd=agent, env=env, timeout=60 * 60)
+    try:
+        p = subprocess.run(args, input=text, capture_output=True, text=True, cwd=agent, env=env, timeout=MESSAGE_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        # 2026-12-15: after the Mac's internet dropped, a call sat waiting 40 minutes with nothing coming back, and
+        # Reel 1 looked stuck. Stopped here, auto-run sets the task aside and does the step again.
+        return {"is_error": True, "_exit": -1, "_stderr": "",
+                "result": f"No answer from Claude within {MESSAGE_TIMEOUT_S // 60} minutes (the connection probably dropped)."}
     try:
         out = json.loads(p.stdout.strip().splitlines()[-1]) if p.stdout.strip() else {}
     except ValueError:

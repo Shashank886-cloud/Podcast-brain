@@ -158,6 +158,8 @@ def load() -> dict:
     st.setdefault("settings", {})
     st["settings"].setdefault("inbox", "")
     st["settings"]["style"] = "Blueprint"
+    if st["settings"].get("typeface") not in TYPEFACES:
+        st["settings"]["typeface"] = DEFAULT_TYPEFACE
     if st["settings"].get("brand") in (None, host().upper()):   # the earlier default was the first name alone
         st["settings"]["brand"] = BRAND
     st.setdefault("clips", [])
@@ -221,7 +223,8 @@ def file_path(rel: str) -> Path:
 
 # ------------------------------------------------------------------ settings
 
-def set_settings(*, inbox_path: str | None = None, style: str | None = None, brand: str | None = None) -> dict:
+def set_settings(*, inbox_path: str | None = None, style: str | None = None, brand: str | None = None,
+                 typeface: str | None = None) -> dict:
     with _lock:
         st = load()
         s = st["settings"]
@@ -234,13 +237,17 @@ def set_settings(*, inbox_path: str | None = None, style: str | None = None, bra
             if style not in STYLES:
                 raise CoverProblem("That look isn't available.")
             s["style"] = style
+        if typeface is not None:
+            if typeface not in TYPEFACES:
+                raise CoverProblem("That font isn't one of the choices.")
+            s["typeface"] = typeface
         if brand is not None:
             b = brand.strip()
             if len(b) > 24:
                 raise CoverProblem("Keep the name on the cover to 24 letters or fewer.")
             s["brand"] = b
         save(st)
-    if style is not None or brand is not None:
+    if style is not None or brand is not None or typeface is not None:
         redraw_all()
     return status()
 
@@ -1192,6 +1199,35 @@ def pillar_of(c: dict) -> str:
     return p if p in PILLARS else "other"
 
 
+# The cover words' font, chosen on the page with a sample of each (Shashank, 2026-12-15: "font options in the
+# console which allows the user to choose them with an example of how they would look"). All open-licence and bundled.
+TYPEFACES = {
+    "inter": {"label": "Inter Black", "about": "Clean and modern; reads best when small.",
+              "file": "Inter", "weight": "Black", "track1": 0.02, "track2": 0.0},
+    "manrope": {"label": "Manrope ExtraBold", "about": "Softer, rounder letters; a premium feel.",
+                "file": "Manrope", "weight": "ExtraBold", "track1": 0.02, "track2": 0.0},
+    "oswald": {"label": "Oswald", "about": "Tall and narrow, like the book cover's title.",
+               "file": "Oswald", "weight": "Bold", "track1": 0.04, "track2": 0.01},
+}
+DEFAULT_TYPEFACE = "inter"
+
+
+def typeface(st: dict) -> dict:
+    return TYPEFACES.get(st["settings"].get("typeface"), TYPEFACES[DEFAULT_TYPEFACE])
+
+
+def highlight(accent) -> tuple:
+    """(box colour, word colour) for the highlight behind the main words (Shashank: "a highlight behind the main word
+    with a colour that makes the main text pop"). The box is the topic colour; light colours (the book's yellow) get
+    black words, the others white words on a shade deep enough for 4.5 to 1."""
+    if _lum(accent) > 0.35:
+        return tuple(accent), (10, 10, 11)
+    box = tuple(accent)
+    while _ratio(_lum((255, 255, 255)), _lum(box)) < MIN_CONTRAST + 0.3:
+        box = tuple(max(0, round(v * 0.94)) for v in box)
+    return box, (255, 255, 255)
+
+
 def palette(style: str, pillar: str) -> dict:
     s = dict(STYLES.get(style) or STYLES["Blueprint"])
     s["accent"] = PILLARS.get(pillar, PILLARS["other"])["colour"]
@@ -1536,8 +1572,9 @@ def _spaced(draw, cx: float, base: float, text: str, f, fill, track: float) -> N
         x += cw + track
 
 
-def _fit_size(draw, text: str, weight: str, maxw: int, size: int, min_size: int, track: float = 0) -> int:
-    while size > min_size and draw.textlength(text, font=font("Oswald", size, weight)) + track * max(0, len(text) - 1) > maxw:
+def _fit_size(draw, text: str, weight: str, maxw: int, size: int, min_size: int, track: float = 0,
+              family: str = "Oswald") -> int:
+    while size > min_size and draw.textlength(text, font=font(family, size, weight)) + track * max(0, len(text) - 1) > maxw:
         size -= 3
     return size
 
@@ -1569,82 +1606,97 @@ def _cap(f) -> int:
     return -f.getbbox("H", anchor="ls")[1]
 
 
-def _draw_words(canvas: Image.Image, line1: str, line2: str, pal: dict, *, cx: float, base2: float, maxw: int,
-                big2: int, big1: int, s: float, fmt: str) -> dict:
-    """The two lines of words, set by a checklist (Shashank: "leading, alignment, contrast, hierarchy, tracking"):
-    - hierarchy: the payoff line is at least 1.5 times the size of the first line;
-    - tracking: the first line is spaced 4% of its size, the big payoff line 1% (big letters need less);
-    - leading: the gap from the first line to the payoff's capitals is 30% of the first line's capital height;
+def _draw_words(canvas: Image.Image, line1: str, line2: str, pal: dict, *, cx: float, bottom: float, maxw: int,
+                big2: int, big1: int, s: float, fmt: str, tf: dict | None = None) -> dict:
+    """The two lines of words, set by a checklist (Shashank: "leading, alignment, contrast, hierarchy, tracking"), in
+    the chosen font, the main words on a highlight box in the topic colour:
+    - hierarchy: the main line is at least 1.5 times the size of the first line;
+    - tracking: set per font (a little on the small line, none on the big one);
+    - leading: the gap from the first line to the box is 30% of the first line's capital height;
     - alignment: both lines share one centre;
-    - contrast: at least 4.5 to 1 against what is behind every letter; if not, the area behind the words is darkened.
-    Returns the checklist with what was measured."""
+    - contrast: at least 4.5 to 1: the main words against their box, the first line against what is behind it (if not,
+      the area behind it is darkened).
+    bottom is the lowest the box may reach. Returns the checklist with what was measured."""
+    tf = tf or TYPEFACES[DEFAULT_TYPEFACE]
+    fam, wt = tf["file"], tf["weight"]
     w, h = canvas.size
     d = ImageDraw.Draw(canvas)
-    size2 = _fit_size(d, line2, "Bold", maxw, big2, round(60 * s)) if line2 else 0
+    box_col, word_col = highlight(pal["accent"])
+    pad_k = (0.42, 0.30)                       # the box's padding, as parts of the main line's capital height
+    size2 = _fit_size(d, line2, wt, round(maxw * 0.86), big2, round(50 * s), 0, fam) if line2 else 0
     size1 = min(round(big1), round(size2 / 1.5)) if line2 else round(big1)
-    tr1 = lambda sz: sz * 0.04                     # noqa: E731
-    size1 = _fit_size(d, line1, "Medium", maxw, size1, round(30 * s), tr1(size1)) if line1 else 0
-    f2 = font("Oswald", size2, "Bold") if line2 else None
-    f1 = font("Oswald", size1, "Medium") if line1 else None
-    t1, t2 = tr1(size1), size2 * 0.01
+    size1 = _fit_size(d, line1, wt, maxw, size1, round(30 * s), size1 * tf["track1"], fam) if line1 else 0
+    f2 = font(fam, size2, wt) if line2 else None
+    f1 = font(fam, size1, wt) if line1 else None
+    t1, t2 = size1 * tf["track1"], size2 * tf["track2"]
     cap2 = _cap(f2) if f2 else 0
     cap1 = _cap(f1) if f1 else 0
+    padx, pady = round(cap2 * pad_k[0]), round(cap2 * pad_k[1])
+    base2 = bottom - pady
     gap = round(cap1 * 0.30)
-    base1 = base2 - cap2 - gap if line2 else base2
-    # where the letters go, to measure what is behind them before they are drawn
+    base1 = base2 - cap2 - pady - gap if line2 else base2
     masks = []
     for text, f, tr, base in ((line1, f1, t1, base1), (line2, f2, t2, base2)):
         m = Image.new("L", (w, h), 0)
         if text:
             _spaced(ImageDraw.Draw(m), cx, base, text, f, 255, tr)
         masks.append(m)
+    box = None
+    if line2 and masks[1].getbbox():
+        bb = masks[1].getbbox()
+        half = (bb[2] - bb[0]) / 2 + padx
+        box = (round(cx - half), base2 - cap2 - pady, round(cx + half), base2 + pady)
     import numpy as np  # noqa: PLC0415
-    colours = (pal["text"], pal["accent"])
 
-    def worst_contrast(img):
+    def first_line_contrast(img):
+        if not line1:
+            return 99.0
         a = np.asarray(img, dtype=np.float32) / 255
         lin = np.where(a <= 0.03928, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
         lum = lin[..., 0] * 0.2126 + lin[..., 1] * 0.7152 + lin[..., 2] * 0.0722
-        out = []
-        for m, col in zip(masks, colours):
-            near = np.asarray(m.filter(ImageFilter.MaxFilter(5)), dtype=np.uint8) > 0
-            if near.any():
-                bg = float(np.percentile(lum[near], 95))      # the brightest things behind the letters
-                out.append(_ratio(_lum(col), bg))
-        return min(out) if out else 99.0
-    contrast, darkened = worst_contrast(canvas), 0
+        near = np.asarray(masks[0].filter(ImageFilter.MaxFilter(5)), dtype=np.uint8) > 0
+        return _ratio(_lum(pal["text"]), float(np.percentile(lum[near], 95))) if near.any() else 99.0
+    contrast, darkened = first_line_contrast(canvas), 0
     block = Image.new("L", (w, h), 0)
-    for m in masks:
-        bb = m.getbbox()
-        if bb:
-            pad = round(40 * s)
-            ImageDraw.Draw(block).rounded_rectangle((bb[0] - pad, bb[1] - pad, bb[2] + pad, bb[3] + pad), pad, fill=255)
+    bb = masks[0].getbbox()
+    if bb:
+        pad = round(40 * s)
+        ImageDraw.Draw(block).rounded_rectangle((bb[0] - pad, bb[1] - pad, bb[2] + pad, bb[3] + pad), pad, fill=255)
     block = block.filter(ImageFilter.GaussianBlur(round(30 * s)))
     for strength in (0.5, 0.75, 0.92):
         if contrast >= MIN_CONTRAST:
             break
         canvas.paste(Image.new("RGB", (w, h), pal["base"]), (0, 0), block.point(lambda v: int(v * strength)))
-        contrast, darkened = worst_contrast(canvas), strength
+        contrast, darkened = first_line_contrast(canvas), strength
+    # a soft shadow under the box and the first line, for depth
     shadow = Image.new("L", (w, h), 0)
-    for m in masks:
-        shadow.paste(255, (0, round(5 * s)), m)
-    shadow = shadow.filter(ImageFilter.GaussianBlur(round(10 * s))).point(lambda v: int(v * 0.75))
+    sd = ImageDraw.Draw(shadow)
+    if box:
+        sd.rounded_rectangle((box[0], box[1] + round(8 * s), box[2], box[3] + round(8 * s)), round(12 * s), fill=210)
+    shadow.paste(210, (0, round(5 * s)), masks[0])
+    shadow = shadow.filter(ImageFilter.GaussianBlur(round(14 * s)))
     canvas.paste(Image.new("RGB", (w, h), (0, 0, 0)), (0, 0), shadow)
     d = ImageDraw.Draw(canvas)
+    if box:
+        d.rounded_rectangle(box, round(12 * s), fill=box_col)
     if line1:
         _spaced(d, cx, base1, line1, f1, pal["text"], t1)
     if line2:
-        _spaced(d, cx, base2, line2, f2, pal["accent"], t2)
+        _spaced(d, cx, base2, line2, f2, word_col, t2)
+    word_contrast = _ratio(_lum(word_col), _lum(box_col)) if line2 else 99.0
     centres = [((bb[0] + bb[2]) / 2) for bb in (m.getbbox() for m in masks) if bb]
     off = max(centres) - min(centres) if len(centres) > 1 else 0
+    worst = min(contrast, word_contrast)
     return {
         "hierarchy": {"ok": not line1 or not line2 or size2 >= 1.5 * size1 - 1,
-                      "note": f"payoff {size2} px, first line {size1} px" if line1 else f"payoff {size2} px"},
-        "tracking": {"ok": True, "note": "first line 4% of its size, payoff 1%"},
+                      "note": f"main line {size2} px, first line {size1} px" if line1 else f"main line {size2} px"},
+        "tracking": {"ok": True, "note": f"{tf['label']}: first line {tf['track1']:.0%} of its size, main line {tf['track2']:.0%}"},
         "leading": {"ok": not line1 or 0.2 * cap1 <= gap <= 0.45 * max(1, cap1), "note": f"{gap} px between the lines"},
         "alignment": {"ok": off <= max(2, w * 0.01), "note": "both lines centred" if off <= max(2, w * 0.01)
                       else f"lines {off:.0f} px apart"},
-        "contrast": {"ok": contrast >= MIN_CONTRAST, "note": f"{contrast:.1f} to 1" + (" (darkened behind the words)" if darkened else "")},
+        "contrast": {"ok": worst >= MIN_CONTRAST,
+                     "note": f"main words {word_contrast:.1f} to 1 on their box, first line {contrast:.1f} to 1"
+                     + (" (darkened behind it)" if darkened else "")},
         "_caps": (cap1, cap2),
     }
 
@@ -1714,9 +1766,9 @@ def _render_instagram(c: dict, o: dict, s: float, st: dict):
         _spaced(draw, w / 2, round((SAFE_TOP + 90) * s), brand, font("Oswald", round(46 * s), "SemiBold"), pal["name"], 9 * s)
     band_top, band_h = round(1545 * s), round(92 * s)
     line1, line2 = accent_split(o.get("hook") or "", o.get("accent") or "")
-    rep = _draw_words(canvas, _caps_text(line1), _caps_text(line2), pal, cx=w / 2, base2=band_top - round(34 * s),
-                      maxw=round(920 * s), big2=round((260 if lay == "scene" else 240) * s), big1=round(104 * s), s=s,
-                      fmt="instagram")
+    rep = _draw_words(canvas, _caps_text(line1), _caps_text(line2), pal, cx=w / 2, bottom=band_top - round(36 * s),
+                      maxw=round(940 * s), big2=round((200 if lay == "scene" else 190) * s), big1=round(96 * s), s=s,
+                      fmt="instagram", tf=typeface(st))
     # the yellow band, like the book's subtitle band, with the guest (drawn last, so nothing darkens it)
     draw = ImageDraw.Draw(canvas)
     draw.rectangle((0, band_top, w, band_top + band_h), fill=pal["band"])
@@ -1749,8 +1801,8 @@ def _render_youtube(c: dict, o: dict, s: float, st: dict):
     if brand:
         _spaced(draw, w / 2, round(52 * s), brand, font("Oswald", round(28 * s), "SemiBold"), pal["name"], 6 * s)
     line1, line2 = accent_split(o.get("hook") or "", o.get("accent") or "")
-    rep = _draw_words(canvas, _caps_text(line1), _caps_text(line2), pal, cx=w / 2, base2=round(616 * s), maxw=round(1040 * s),
-                      big2=round(156 * s), big1=round(84 * s), s=s, fmt="youtube")
+    rep = _draw_words(canvas, _caps_text(line1), _caps_text(line2), pal, cx=w / 2, bottom=round(642 * s), maxw=round(1000 * s),
+                      big2=round(132 * s), big1=round(76 * s), s=s, fmt="youtube", tf=typeface(st))
     guest = (c.get("guest") or "").upper()
     if guest:   # the lower third: the guest's name, small, bottom left
         f = font("Oswald", round(24 * s), "SemiBold")
@@ -1797,7 +1849,7 @@ def draw_option(cid: str, n: int) -> None:
         save(st)
 
 
-DRAW_VERSION = 9   # bump when the drawing changes, so old drafts are drawn again
+DRAW_VERSION = 10   # bump when the drawing changes, so old drafts are drawn again
 
 
 def redraw_all():
@@ -1839,6 +1891,23 @@ def style_samples() -> dict:
         dest = d / f"{name}.jpg"
         render(dict(c, pillar=name), c["options"][0], 0.34, st).save(dest, quality=85)
         out[name] = _rel(dest)
+    return out
+
+
+def font_samples() -> dict:
+    """The newest clip's first cover as a YouTube thumbnail in each font, so the page can show them side by side."""
+    st = load()
+    c = next((c for c in st["clips"] if c.get("options")), None)
+    if not c:
+        return {}
+    out = {}
+    d = root() / "work" / "font-samples"
+    d.mkdir(parents=True, exist_ok=True)
+    for key in TYPEFACES:
+        dest = d / f"{key}.jpg"
+        st2 = {**st, "settings": {**st["settings"], "typeface": key}}
+        render(c, c["options"][0], 0.5, st2, "youtube").save(dest, quality=85)
+        out[key] = _rel(dest)
     return out
 
 
@@ -1927,6 +1996,7 @@ def status() -> dict:
     return {"folder": str(root()), "inbox": str(inbox()), "inbox_custom": bool(st["settings"].get("inbox")),
             "photos_folder": str(photos_dir()), "final_folder": str(final_dir()), "host": host(),
             "settings": st["settings"], "styles": {k: v["about"] for k, v in STYLES.items()},
+            "typefaces": {k: {"label": v["label"], "about": v["about"]} for k, v in TYPEFACES.items()},
             "pillars": {k: {"label": v["label"], "about": v["about"], "colour": "#%02x%02x%02x" % v["colour"]} for k, v in PILLARS.items()},
             "moods": list(MOODS), "layouts": list(LAYOUTS), "max_words": MAX_WORDS,
             "people": people(), "clips": clips, "busy": bool(busy()), "cutouts": {**cut, "size": SEG_SIZE}}

@@ -95,7 +95,7 @@ function Look({ d }: { d: R }) {
       <h2 className="font-display text-[17px] font-bold">The look: Blueprint</h2>
       <p className="mt-1 text-[14px] text-muted">
         Taken from Himeesh's book The Manifestation Blueprint: black, the book's yellow and clean tall capitals, with "{d.settings.brand}" at the
-        top and the yellow band on every cover. Only the big last line changes colour, by what the clip is about. Claude picks the topic; you
+        top and the yellow band on every cover. Only the highlight box behind the main words changes colour, by what the clip is about. Claude picks the topic; you
         can change it on each clip.
       </p>
       <div className="mt-3 grid gap-3 sm:grid-cols-4">
@@ -108,6 +108,46 @@ function Look({ d }: { d: R }) {
         ))}
       </div>
       {!s || Object.keys(s).length === 0 ? <p className="mt-2 text-[13px] text-muted">Samples appear here once the first clip has covers.</p> : null}
+    </Card>
+  )
+}
+
+function Fonts({ d }: { d: R }) {
+  // Shashank, 2026-12-15: "font options in the console which allows the user to choose them with an example of how
+  // they would look". Each font is shown on the newest clip's first cover; the main words sit on a highlight box.
+  const act = useAct()
+  const qc = useQueryClient()
+  const samples = useQuery({ queryKey: ['clip-covers-font-samples', (d.clips as R[]).length], queryFn: () => get<R>('/api/clip-covers/font-samples') })
+  const s = samples.data as R | undefined
+  const faces = d.typefaces as Record<string, R>
+  const current = d.settings.typeface as string
+  const choose = async (key: string) => {
+    if (await act.run('/api/clip-covers/settings', { typeface: key })) qc.invalidateQueries({ queryKey: ['clip-covers-samples'] })
+  }
+  return (
+    <Card>
+      <h2 className="font-display text-[17px] font-bold">Font for the cover words</h2>
+      <p className="mt-1 text-[14px] text-muted">
+        The main words sit on a highlight box in the topic colour so they pop. Pick the font; every cover is drawn again in it.
+      </p>
+      <div role="radiogroup" aria-label="Font for the cover words" className="mt-3 grid gap-3 md:grid-cols-3">
+        {Object.entries(faces).map(([key, f]) => {
+          const on = key === current
+          return (
+            <button key={key} role="radio" aria-checked={on} disabled={act.busy} onClick={() => !on && choose(key)}
+              className={`rounded-2xl border-2 p-3 text-left disabled:opacity-60 ${on ? 'border-accent' : 'border-line hover:border-accent'}`}>
+              {s?.[key] ? <img src={fileUrl(s[key])} alt={`A cover in ${f.label}`} className="mb-2 w-full rounded-lg" /> : null}
+              <div className="flex items-center gap-2 text-[14.5px] font-semibold">
+                {on ? <Check size={16} aria-hidden /> : null}{f.label}{on ? <span className="text-[12.5px] font-normal text-muted">(in use)</span> : null}
+              </div>
+              <div className="mt-0.5 text-[13px] text-muted">{f.about}</div>
+            </button>
+          )
+        })}
+      </div>
+      {!s || Object.keys(s).length === 0 ? <p className="mt-2 text-[13px] text-muted">Examples appear here once the first clip has covers.</p> : null}
+      {act.busy ? <div className="mt-2"><Working text="Drawing every cover again in the new font…" /></div> : null}
+      <div className="mt-2"><Problem text={act.err} /></div>
     </Card>
   )
 }
@@ -320,6 +360,7 @@ export default function ClipCovers() {
         <Cutouts d={d} />
         <Folders d={d} />
         <Look d={d} />
+        <Fonts d={d} />
       </div>
 
       <H2 right={

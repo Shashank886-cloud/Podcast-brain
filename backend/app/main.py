@@ -782,7 +782,8 @@ def covers_make_all():
 
 @app.post("/api/clip-covers/settings")
 def covers_settings(body: dict = Body(...)):
-    return _covers(clip_covers.set_settings, inbox_path=body.get("inbox"), style=body.get("style"), brand=body.get("brand"))
+    return _covers(clip_covers.set_settings, inbox_path=body.get("inbox"), style=body.get("style"), brand=body.get("brand"),
+                   typeface=body.get("typeface"))
 
 
 @app.post("/api/clip-covers/cutouts")
@@ -793,6 +794,11 @@ def covers_cutouts():
 @app.get("/api/clip-covers/samples")
 def covers_samples():
     return _covers(clip_covers.style_samples)
+
+
+@app.get("/api/clip-covers/font-samples")
+def covers_font_samples():
+    return _covers(clip_covers.font_samples)
 
 
 @app.get("/api/clip-covers/file")

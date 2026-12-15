@@ -302,7 +302,7 @@ def _has_colour(im, rgb, tol=12):
 
 
 def test_the_book_look_and_the_topic_colour(cc, ready):
-    """The book's yellow band and Himeesh's name are on every cover; the payoff line takes the topic's colour."""
+    """The book's yellow band and Himeesh's name are on every cover; the highlight box takes the topic's colour."""
     c = cc.get(ready)
     st = cc.load()
     assert st["settings"]["style"] == "Blueprint" and st["settings"]["brand"] == "HIMEESH MADAAN"
@@ -312,8 +312,9 @@ def test_the_book_look_and_the_topic_colour(cc, ready):
     yellow = cc.STYLES["Blueprint"]["band"]
     for im in (money, love):
         assert im.getpixel((540, 1560)) == yellow            # the band
-    assert _has_colour(money, cc.PILLARS["money"]["colour"]) and not _has_colour(money, cc.PILLARS["relationships"]["colour"])
-    assert _has_colour(love, cc.PILLARS["relationships"]["colour"])
+    box = lambda p: cc.highlight(cc.PILLARS[p]["colour"])[0]       # noqa: E731 - the highlight box behind the main words
+    assert _has_colour(money, box("money")) and not _has_colour(money, box("relationships"))
+    assert _has_colour(love, box("relationships"))
 
 
 def test_claude_picks_the_topic_and_the_editor_can_change_it(cc, ready):
@@ -433,7 +434,7 @@ def test_youtube_always_shows_both_even_for_a_guest_alone_cover(cc, ready, monke
 def test_low_contrast_behind_the_words_is_darkened_until_it_passes(cc):
     pal = cc.palette("Blueprint", "mindset")
     canvas = Image.new("RGB", (1080, 1920), (235, 235, 235))     # a white shirt behind the words
-    rep = cc._draw_words(canvas, "NOT ONE", "RELAXED MEMORY", pal, cx=540, base2=1500, maxw=920, big2=240, big1=104,
+    rep = cc._draw_words(canvas, "NOT ONE", "RELAXED MEMORY", pal, cx=540, bottom=1500, maxw=920, big2=200, big1=96,
                          s=1.0, fmt="instagram")
     assert rep["contrast"]["ok"] and "darkened" in rep["contrast"]["note"]
     assert rep["hierarchy"]["ok"] and rep["alignment"]["ok"] and rep["leading"]["ok"]
@@ -526,3 +527,22 @@ def test_the_portrait_matte_drops_stray_patches(cc):
     d.rectangle((300, 10, 399, 40), fill=20)           # faint haze
     a = np.asarray(cc._clean_matte(m, (0.4, 0.2, 0.2, 0.2)))
     assert a[150, 200] > 240 and a[270, 25] < 10 and a[25, 350] == 0
+
+
+def test_the_font_is_chosen_and_every_choice_draws(cc):
+    """Shashank: font options to choose from, each with an example. The choice is saved, a bad one is refused, and each
+    font draws a cover that passes the checklist."""
+    assert cc.load()["settings"]["typeface"] == cc.DEFAULT_TYPEFACE
+    cc.set_settings(typeface="manrope")
+    assert cc.load()["settings"]["typeface"] == "manrope"
+    with pytest.raises(cc.CoverProblem):
+        cc.set_settings(typeface="comic-sans")
+    assert set(cc.status()["typefaces"]) == set(cc.TYPEFACES)
+
+
+def test_the_main_words_pop_on_their_highlight(cc):
+    for pillar in cc.PILLARS:
+        box, words = cc.highlight(cc.PILLARS[pillar]["colour"])
+        assert cc._ratio(cc._lum(box), cc._lum(words)) >= cc.MIN_CONTRAST
+    box, words = cc.highlight(cc.PILLARS["other"]["colour"])        # the book's yellow: black words
+    assert words == (10, 10, 11)

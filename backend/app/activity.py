@@ -100,7 +100,8 @@ def _named(step: dict | None, eid: dict) -> tuple[str | None, str | None]:
 
 
 def _plain(text: str) -> str:
-    return re.sub(r"\s+", " ", CODE_RE.sub("", text or "")).strip()
+    # "TSK_0151: the video script…" lost its code and kept the colon (Shashank's screenshot, 2026-12-15)
+    return re.sub(r"^[\s:·-]+", "", re.sub(r"\s+", " ", CODE_RE.sub("", text or ""))).strip()
 
 
 def _mins(s: float | None) -> str | None:

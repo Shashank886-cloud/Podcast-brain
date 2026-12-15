@@ -120,3 +120,9 @@ def test_a_silent_claude_call_is_stopped(monkeypatch, tmp_path):
     monkeypatch.setattr(runner.subprocess, "run", hang)
     out = runner._call("r1", "hi")
     assert out["is_error"] and "No answer from Claude" in out["result"]
+
+
+def test_waiting_text_has_no_stray_colon():
+    # Shashank's screenshot, 2026-12-15: "Waiting  : the video script needs a look."
+    from app import activity
+    assert activity._plain("TSK_0151: the video script needs a look.") == "the video script needs a look."

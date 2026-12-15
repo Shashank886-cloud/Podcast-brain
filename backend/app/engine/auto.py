@@ -334,7 +334,8 @@ def tick(ep: str):
             probs = (r.get("production") or {}).get("problems") or []
             if probs:
                 _give_up(ep, r, "its video script has commands the console won't run (" + "; ".join(probs)[:300] + ").",
-                         f"{r['task_id']}: the video script needs a look.")
+                         "The video script for this reel tried to do something the console doesn't allow. Press Try "
+                         "again and Claude writes it again.")
                 return
             else:
                 # The console has checked every command in the script: it only cuts and checks the episode's own video.

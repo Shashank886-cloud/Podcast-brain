@@ -63,7 +63,7 @@ class FakeClaude:
         if "tagging photos" in text:
             keys = [Path(x.split(" ")[1]).stem for x in text.splitlines() if x.startswith("- photos/")]
             exprs = ["serious", "smiling"]
-            return "```json\n" + json.dumps({"photos": [{"key": k, "expression": exprs[i % 2], "angle": "front",
+            return "```json\n" + json.dumps({"photos": [{"key": k, "expression": exprs[i % 2], "angle": "front", "facing": "picture-left",
                                                          "gaze": "camera", "usable": True, "note": "ok"} for i, k in enumerate(keys)]}) + "\n```"
         if "You check pictures" in text:
             files = next(x for x in text.splitlines() if x.startswith("Files: "))[7:].split(", ")
@@ -261,6 +261,9 @@ def test_pick_saves_the_instagram_cover_and_the_youtube_thumbnail(cc, ready):
     assert f.parent.name == "Final Covers" and Image.open(f).size == (1080, 1920) and f.name.endswith("Instagram cover.png")
     assert Image.open(yt).size == (1280, 720) and yt.name.endswith("YouTube thumbnail.jpg")
     assert yt.stat().st_size < 2_000_000                      # YouTube's limit for a thumbnail
+    k4 = f.parent / "4K"
+    assert Image.open(next(k4.glob("*Instagram cover 4K.png"))).size == (2160, 3840)
+    assert Image.open(next(k4.glob("*YouTube thumbnail 4K.png"))).size == (3840, 2160)
     # Putin came from our own folder: no credits file is needed
     assert not list(f.parent.glob("*credits.txt"))
 
@@ -439,3 +442,27 @@ def test_low_contrast_behind_the_words_is_darkened_until_it_passes(cc):
 def test_the_mobile_test_fails_words_too_small_for_a_phone(cc):
     rep = cc._mobile({"_caps": (20, 40)}, "instagram", 1080, 300)   # 40 px capitals shrink to 4 px on the grid
     assert not rep["mobile"]["ok"] and "profile grid" in rep["mobile"]["note"]
+
+
+def test_the_two_look_at_each_other(cc):
+    """The guest stands on the left and must look right, Himeesh on the right and must look left; a photo looking the
+    other way is mirrored, one looking straight out is left alone."""
+    st = {"photos": {"a": {"facing": "picture-left"}, "b": {"facing": "picture-right"}, "c": {"facing": "straight"}, "d": {}}}
+    assert cc._faces_away(st, "a", toward="right")          # guest looking left, away from Himeesh: mirrored
+    assert not cc._faces_away(st, "b", toward="right")      # guest already looking at Himeesh
+    assert not cc._faces_away(st, "a", toward="left")       # Himeesh looking left, at the guest
+    assert cc._faces_away(st, "b", toward="left")
+    assert not cc._faces_away(st, "c", toward="left") and not cc._faces_away(st, "d", toward="right")
+
+
+def test_photos_are_tagged_again_when_their_facing_is_missing(cc, ready):
+    st = cc.load()
+    k = next(iter(st["photos"]))
+    st["photos"][k].pop("facing", None)
+    cc.save(st)
+    fake = FakeClaude(cc, [])
+    cc._ask = fake
+    assert cc.tag_photos(cc.root() / "work" / "t") == 1
+    assert cc.load()["photos"][k]["facing"] == "picture-left"
+    assert "OF THE PICTURE" in fake.asked[-1] and "plainly a different person" in fake.asked[-1]
+

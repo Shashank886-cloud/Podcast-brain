@@ -481,8 +481,47 @@ def _small(key: str, rec: dict, dest: Path) -> Path:
     return out
 
 
+FACE_MODEL = Path(__file__).parent / "models" / "face_detection_yunet_2023mar.onnx"   # OpenCV's YuNet, MIT licence
+FACE_VERSION = 2   # bump when the face measure changes, so stored faces are measured again
+
+
 def face_box(img: Image.Image) -> tuple[float, float, float, float] | None:
-    """The largest face in a photo, as shares of the photo: x, y, w, h."""
+    """The largest face in a photo, as shares of the photo: x, y, w, h. Measured from the eyes and the mouth (OpenCV's
+    YuNet finds them), so two faces with the same box height really are the same size on the cover, whichever way the
+    head turns and however much hair is around it (Shashank: "kabhi koi bada chhota nahi hona chahiye"). The box runs
+    from the forehead to the chin: 2.8 times the eyes-to-mouth distance. Falls back to OpenCV's older face finder."""
+    got = _face_landmarks(img)
+    if got:
+        return got
+    return _face_box_haar(img)
+
+
+def _face_landmarks(img: Image.Image):
+    try:
+        import cv2  # noqa: PLC0415
+        import numpy as np  # noqa: PLC0415
+    except ImportError:
+        return None
+    if not FACE_MODEL.exists() or not hasattr(cv2, "FaceDetectorYN"):
+        return None
+    g = img.convert("RGB")
+    g.thumbnail((960, 960))
+    a = np.array(g)[:, :, ::-1].copy()
+    det = cv2.FaceDetectorYN.create(str(FACE_MODEL), "", (g.width, g.height), 0.75, 0.3, 50)
+    _, faces = det.detect(a)
+    if faces is None or len(faces) == 0:
+        return None
+    f = max(faces, key=lambda r: r[2] * r[3])
+    eyes = ((f[4] + f[6]) / 2, (f[5] + f[7]) / 2)
+    mouth = ((f[10] + f[12]) / 2, (f[11] + f[13]) / 2)
+    d = max(1.0, float(((mouth[0] - eyes[0]) ** 2 + (mouth[1] - eyes[1]) ** 2) ** 0.5))
+    h, wd = 2.8 * d, 2.2 * d
+    cx = (eyes[0] + mouth[0]) / 2
+    top = eyes[1] - 1.0 * d
+    return (float((cx - wd / 2) / g.width), float(top / g.height), float(wd / g.width), float(h / g.height))
+
+
+def _face_box_haar(img: Image.Image):
     try:
         import cv2  # noqa: PLC0415
         import numpy as np  # noqa: PLC0415
@@ -501,21 +540,25 @@ def face_box(img: Image.Image) -> tuple[float, float, float, float] | None:
     return (float(x / g.width), float(y / g.height), float(w / g.width), float(h / g.height))
 
 
+FACING = ("picture-left", "picture-right", "straight")
+
+
 def tag_photos(work: Path) -> int:
     """Claude looks at each photo it hasn't seen and records the expression, angle and gaze."""
     photos = scan_photos()
-    todo = {k: v for k, v in photos.items() if not v.get("expression")}
+    todo = {k: v for k, v in photos.items() if not v.get("expression") or v.get("facing") not in FACING}
     for k, v in photos.items():
-        if "face" not in v:
+        if "face" not in v or v.get("face_v") != FACE_VERSION:
             try:
                 v["face"] = face_box(ImageOps.exif_transpose(Image.open(root() / v["file"])))
             except OSError:
                 v["face"] = None
+            v["face_v"] = FACE_VERSION
     with _lock:
         st = load()
         for k, v in photos.items():
             if k in st["photos"]:
-                st["photos"][k]["face"] = v.get("face")
+                st["photos"][k].update(face=v.get("face"), face_v=v.get("face_v"))
         save(st)
     if not todo:
         return 0
@@ -540,6 +583,7 @@ def tag_photos(work: Path) -> int:
                 expr = str(t.get("expression") or "").lower()
                 st["photos"][k].update(expression=expr if expr in EXPRESSIONS else "neutral",
                                        angle=str(t.get("angle") or "")[:40], gaze=str(t.get("gaze") or "")[:40],
+                                       facing=str(t.get("facing") or "").lower() if str(t.get("facing") or "").lower() in FACING else "straight",
                                        usable=t.get("usable") is not False, note=str(t.get("note") or "")[:160])
                 done += 1
             save(st)
@@ -555,12 +599,16 @@ For each photo give:
 - expression: one of {expressions}
 - angle: front, three-quarter left, three-quarter right, profile left or profile right (which way the face turns)
 - gaze: camera, off camera left, off camera right, down or up
-- usable: false if the face is blurred, cut off, hidden or tiny, or the photo has someone else in front; true otherwise
+- facing: which side OF THE PICTURE the person's nose and eyes point to, as you look at the picture (not the person's
+  own left or right): picture-left, picture-right or straight. The cover puts two people side by side looking at
+  each other, so this must be right.
+- usable: false if the face is blurred, cut off, hidden or tiny, or the photo has someone else in front, or it is
+  plainly a different person from the other photos given that name (a photo filed in the wrong folder); true otherwise
 - note: a few words on what makes it strong or weak for a cover (for example "hand on chin, intense, well lit")
 
 Answer with one JSON block and nothing after it:
 ```json
-{{"photos": [{{"key": "<file name without .jpg>", "expression": "...", "angle": "...", "gaze": "...", "usable": true, "note": "..."}}]}}
+{{"photos": [{{"key": "<file name without .jpg>", "expression": "...", "angle": "...", "gaze": "...", "facing": "...", "usable": true, "note": "..."}}]}}
 ```"""
 
 
@@ -704,7 +752,7 @@ def _plan(cid: str, work: Path) -> dict:
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "transcript.txt").write_text(f"# Clip: {c['name']}\n" + transcript_text(c) + "\n", encoding="utf-8")
     (folder / "cover_guide.md").write_text(GUIDE.read_text(encoding="utf-8"), encoding="utf-8")
-    tags = {k: {kk: v.get(kk) for kk in ("person", "expression", "angle", "gaze", "note")}
+    tags = {k: {kk: v.get(kk) for kk in ("person", "expression", "angle", "gaze", "facing", "note")}
             for k, v in st["photos"].items() if v.get("usable", True) and v.get("expression")}
     (folder / "photos.json").write_text(json.dumps(tags, ensure_ascii=False, indent=1), encoding="utf-8")
     guests = [x["name"] for x in people() if not x["host"]]
@@ -1059,6 +1107,13 @@ def pick(cid: str, n: int) -> dict:
     render(c, o, scale=1.0, st=st).save(dest, optimize=True)
     yt = final_dir() / f"{name} - YouTube thumbnail.jpg"     # a JPEG: YouTube takes thumbnails up to 2 MB
     render(c, o, scale=1.0, st=st, fmt="youtube").save(yt, quality=92)
+    # 4K masters as well (Shashank: "can you turn this in 4k?"), drawn at 4K rather than enlarged, so the words and
+    # the band are sharp; the people are only as sharp as their photos. The upload-ready sizes above stay the ones to
+    # post: Instagram shows covers at 1080 wide and YouTube refuses thumbnails over 2 MB.
+    k4 = final_dir() / "4K"
+    k4.mkdir(exist_ok=True)
+    render(c, o, scale=K4_SCALE["instagram"], st=st).save(k4 / f"{name} - Instagram cover 4K.png", optimize=True)
+    render(c, o, scale=K4_SCALE["youtube"], st=st, fmt="youtube").save(k4 / f"{name} - YouTube thumbnail 4K.png", optimize=True)
     credits = [f"{(p['credit'].get('title') + ' by ') if p['credit'].get('title') else 'By '}{p['credit'].get('author') or 'unknown'}"
                f" ({p['credit'].get('license') or 'own library'}) {p['credit'].get('url') or ''}".strip()
                for p in _pictures_used(c, o) if p.get("source") != "folder"]
@@ -1205,7 +1260,7 @@ def cutout_file(src: Path) -> Image.Image | None:
     return out
 
 
-CUTOUT_VERSION = 2   # bump when the cut-out changes, so cached cut-outs are made again
+CUTOUT_VERSION = 3   # bump when the cut-out changes, so cached cut-outs are made again
 
 
 def _tighten(mask: Image.Image) -> Image.Image:
@@ -1318,6 +1373,9 @@ def _place_person(canvas: Image.Image, key: str, st: dict, pal: dict, *, cx: flo
     fx = (face[0] + face[2] / 2) * im.width
     x, y = round(cx * s - fx), round(face_top * s - face[1] * im.height)
     a = im.getchannel("A")
+    # the photo's own bottom edge never shows as a hard line: the person fades out over its last fifth
+    fade = Image.linear_gradient("L").resize((1, im.height)).point(lambda v: 255 if v < 204 else int((255 - v) * 5))
+    a = ImageChops.multiply(a, fade.resize(im.size))
     sh = a.filter(ImageFilter.GaussianBlur(max(2, 30 * s))).point(lambda v: int(v * 0.6))
     canvas.paste(Image.new("RGB", im.size, (0, 0, 0)), (x + round(14 * s), y + round(10 * s)), sh)
     if pal.get("rim"):   # a thin light edge, only where the person meets the dark
@@ -1344,6 +1402,7 @@ def _fit_size(draw, text: str, weight: str, maxw: int, size: int, min_size: int,
 
 
 YW, YH = 1280, 720          # a YouTube thumbnail
+K4_SCALE = {"instagram": 2.0, "youtube": 3.0}   # 4K: 2160 x 3840 and 3840 x 2160
 FORMATS = ("instagram", "youtube")
 # What a cover must still read at on a phone (Shashank: "should pass mobile test"): the smallest place each format is
 # seen, as a width in pixels, and the smallest letter and face height (in those pixels) that still read there.
@@ -1483,11 +1542,11 @@ def _people(canvas, o: dict, st: dict, pal: dict, spots: dict, s: float, solo: b
     if host_key:   # Himeesh first, so the guest is in front where they meet
         cx, ft, fh = spots["host"] if both else (centre_x, g[1], g[2])
         _place_person(canvas, host_key, st, pal, cx=cx, face_top=ft, face_h=fh, s=s,
-                      flip=bool(both) and _faces_away(st, host_key, toward="left"))
+                      flip=bool(both) and _faces_away(st, host_key, toward="left"))   # Himeesh looks left, to the guest
     if guest_key:
         cx, ft, fh = g if both else (centre_x, g[1], g[2])
         _place_person(canvas, guest_key, st, pal, cx=cx, face_top=ft, face_h=fh, s=s,
-                      flip=bool(both) and _faces_away(st, guest_key, toward="right"))
+                      flip=bool(both) and _faces_away(st, guest_key, toward="right"))   # the guest looks right, to Himeesh
     return g[2] * s if (guest_key or host_key) else 0
 
 
@@ -1558,10 +1617,13 @@ def _render_youtube(c: dict, o: dict, s: float, st: dict):
 
 
 def _faces_away(st: dict, key: str, toward: str) -> bool:
-    """True if the photo's person looks away from where the other person stands (so it is mirrored to face them)."""
-    ang = ((st["photos"].get(key) or {}).get("angle") or "").lower() + " " + ((st["photos"].get(key) or {}).get("gaze") or "").lower()
-    other = "right" if toward == "left" else "left"
-    return other in ang and toward not in ang
+    """True if the person in the photo looks away from where the other person stands, so the photo is mirrored and the
+    two look at each other (Shashank: "speaker and guest should look at each other"). toward is the side of the cover
+    the other person is on. Uses the picture-side facing Claude records; a photo looking straight out stays as it is."""
+    facing = (st["photos"].get(key) or {}).get("facing")
+    if facing not in ("picture-left", "picture-right"):
+        return False
+    return facing != f"picture-{toward}"
 
 
 def draw_option(cid: str, n: int) -> None:
@@ -1589,7 +1651,7 @@ def draw_option(cid: str, n: int) -> None:
         save(st)
 
 
-DRAW_VERSION = 5   # bump when the drawing changes, so old drafts are drawn again
+DRAW_VERSION = 7   # bump when the drawing changes, so old drafts are drawn again
 
 
 def redraw_all():

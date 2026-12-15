@@ -14,8 +14,10 @@ How it works (one job at a time, like compilations):
    every new photo in `People Photos/<Name>/` once and tags its expression and angle; then Claude reads the clip's
    transcript, the photo tags and the cover guide and plans three covers (mood, the line behind it, layout, a hook of
    at most 4 words, which photo of each person). The console checks the plan and sends problems back once.
-3. A recognisable topic gets a freely licensed background picture (the show's B-roll Library, then Wikimedia
-   Commons, credit kept), found with the same search as reel b-roll.
+3. The picture at the top, behind the people (his references, 2026-12-15): a generic scene made by AI when an AI
+   picture tool is switched on ("for generic scenes you have full creative AI liberty"), else a stock picture; famous
+   real people the clip is about only from the show's own folders ("for real people you'll pull from the folders"),
+   with a freely licensed Commons photo standing in, marked, until the show adds one. Never an AI-made real person.
 4. Three half-size drafts are drawn in the house style. The editor swaps photos, backgrounds or words, then picks one:
    the full 1080x1920 cover is saved in `Clip Covers/Final Covers/`.
 
@@ -61,6 +63,7 @@ TAG_BATCH = 30
 SEG_MODEL = "u2net_human_seg.onnx"
 SEG_URL = "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net_human_seg.onnx"
 SEG_BYTES = 175_997_641
+SEG_SHA256 = "01eb6a29a5c4d8edb30b56adad9bb3a2a0535338e480724a213e0acfd2d1c73c"
 SEG_SIZE = "about 176 MB"
 
 MOODS = {   # mood -> accent colour, and the photo expressions that fit it, best first
@@ -73,20 +76,25 @@ MOODS = {   # mood -> accent colour, and the photo expressions that fit it, best
     "curious": ((0, 209, 255), ("thoughtful", "surprised", "confident", "neutral")),
 }
 EXPRESSIONS = ("serious", "intense", "thoughtful", "sad", "neutral", "confident", "smiling", "laughing", "surprised", "shocked")
-LAYOUTS = ("duo", "solo", "quote")
+LAYOUTS = ("duo", "solo", "scene")
 
-# Three starting directions for the house look. One is used for every cover, so the grid reads as one show; the mood
-# changes only the accent. Shashank picks one (and it gets refined with him); "Ink" until then.
+# Three starting directions for the house look (Shashank, 2026-12-15: his reference covers are a guide to what works,
+# not a look to copy). All are dark and poster-like: cut-out people at the bottom, the story's picture on top melting
+# into black, two lines of words with the payoff line in the accent, "Ft. <guest>" under them and the show's mark top
+# left. One look is used for every cover, so the grid reads as one show; the mood changes only the accent colour.
 STYLES = {
-    "Ink": {"base": (11, 11, 14), "text": (255, 255, 255), "tag": (255, 255, 255), "rim": (255, 255, 255), "rim_px": 6,
-            "highlight": "colour", "bg_dim": 0.42, "bg_grey": 0.55, "font": "Inter-ExtraBold", "light": False,
-            "about": "Near-black, white type, one bright accent word: a quiet, serious look like a documentary."},
-    "Signal": {"base": None, "text": (255, 255, 255), "tag": (255, 255, 255), "rim": None, "rim_px": 8,
-               "highlight": "box", "bg_dim": 0.5, "bg_grey": 1.0, "font": "PBCaptions-ExtraBold", "light": False,
-               "about": "A deep field in the mood's colour, heavy type, the key word in a bright box: loud and instantly recognisable."},
-    "Paper": {"base": (242, 236, 226), "text": (22, 19, 16), "tag": (22, 19, 16), "rim": (255, 255, 255), "rim_px": 0,
-              "highlight": "colour", "bg_dim": 0.0, "bg_grey": 1.0, "font": "Manrope", "light": True,
-              "about": "Warm off-white, dark editorial type, faces with a soft shadow: calm and premium."},
+    "Ink": {"base": (9, 9, 11), "text": (255, 255, 255), "font": "Inter-ExtraBold", "weight": "ExtraBold",
+            "accent_font": "Inter-ExtraBold", "accent_weight": "ExtraBold", "accent_scale": 1.0, "accent_gap": 1.0,
+            "accent_box": False, "desat": 0.35, "tint": 0.15, "dim": 0.3, "rim": True,
+            "about": "Clean and bold: white words, the payoff line in the mood's colour. Serious and documentary."},
+    "Signal": {"base": (8, 8, 10), "text": (255, 255, 255), "font": "PBCaptions-ExtraBold", "weight": "ExtraBold",
+               "accent_font": "PBCaptions-ExtraBold", "accent_weight": "ExtraBold", "accent_scale": 1.0, "accent_gap": 1.12,
+               "accent_box": True, "desat": 0.55, "tint": 0.35, "dim": 0.25, "rim": False,
+               "about": "Loud: heavy words, the payoff line in a bright box of the mood's colour. Stops the scroll."},
+    "Cinema": {"base": (11, 9, 9), "text": (255, 255, 255), "font": "Manrope", "weight": "ExtraBold",
+               "accent_font": "Lora", "accent_weight": "Bold", "accent_scale": 1.3, "accent_gap": 1.0,
+               "accent_box": False, "desat": 0.2, "tint": 0.1, "dim": 0.3, "rim": True,
+               "about": "Film-poster feel: modern words, the payoff line large in a serif. Emotional and premium."},
 }
 
 _lock = threading.RLock()
@@ -149,6 +157,8 @@ def load() -> dict:
     st.setdefault("settings", {})
     st["settings"].setdefault("inbox", "")
     st["settings"].setdefault("style", "Ink")
+    if st["settings"]["style"] not in STYLES:
+        st["settings"]["style"] = "Ink"
     st["settings"].setdefault("brand", host().upper())
     st.setdefault("clips", [])
     st.setdefault("photos", {})
@@ -258,7 +268,7 @@ def check_inbox() -> dict:
             n = 1 + max([c["number"] for c in st["clips"]] or [0])
             st["clips"].insert(0, {"id": f"clip-{n}", "number": n, "name": p.stem, "file": str(p.resolve()), "sha": sha,
                                    "added_at": now(), "status": "new", "message": "Waiting for you to press Make covers.",
-                                   "transcript": None, "guest": "", "plan": None, "options": [], "backgrounds": [],
+                                   "transcript": None, "guest": "", "plan": None, "options": [], "backdrop": None,
                                    "changes": [], "final": None})
             known.add(sha)
             added += 1
@@ -371,19 +381,23 @@ def _make(cid: str):
     tag_photos(work)
     _update(cid, message="Claude is reading the clip and planning three covers…")
     plan = _plan(cid, work)
-    _update(cid, message="Finding a picture of what the clip is about…" if plan["topic"].get("recognisable") else "Drawing the covers…")
-    bgs = find_backgrounds(plan, work)
+    _update(cid, message="Making the picture behind the people…" if plan["backdrop"]["scene"] or plan["backdrop"]["famous"]
+            else "Drawing the covers…")
+    bd = find_backdrop(plan, work)
     with _lock:
         st = load()
         c = _clip(st, cid)
-        c["plan"], c["backgrounds"], c["guest"] = plan, bgs, plan.get("guest") or c.get("guest") or ""
-        c["options"] = [_option_from(o, i + 1, bgs, plan, c["guest"], st) for i, o in enumerate(plan["options"])]
+        c["plan"], c["backdrop"], c["guest"] = plan, bd, plan.get("guest") or c.get("guest") or ""
+        c["options"] = [_option_from(o, i + 1, bd, plan, c["guest"], st) for i, o in enumerate(plan["options"])]
         c["final"] = None
         save(st)
     for o in get(cid)["options"]:
         draw_option(cid, o["n"])
+    missing = [f["name"] for f in bd["famous"] if not any(p["source"] == "folder" for p in f["pictures"])]
+    note = (f" Add your own photo of {', '.join(missing)} to People Photos (a folder named after them): a freely "
+            "licensed stand-in is used until then." if missing else "")
     _update(cid, status="ready", finished_at=now(),
-            message=f"Three covers are ready. The mood: {plan['mood']}. Swap anything, then pick one.")
+            message=f"Three covers are ready. The mood: {plan['mood']}. Swap anything, then pick one.{note}")
 
 
 # ------------------------------------------------------------------ transcribing
@@ -482,7 +496,7 @@ def face_box(img: Image.Image) -> tuple[float, float, float, float] | None:
     if len(hits) == 0:
         return None
     x, y, w, h = max(hits, key=lambda r: r[2] * r[3])
-    return (x / g.width, y / g.height, w / g.width, h / g.height)
+    return (float(x / g.width), float(y / g.height), float(w / g.width), float(h / g.height))
 
 
 def tag_photos(work: Path) -> int:
@@ -586,31 +600,35 @@ Work out:
 1. mood: the clip's emotional angle, one of {moods}.
 2. why: one plain sentence on why, and line: the words from the transcript that carry it (as said).
 3. guest: which of the guests above speaks in this clip ("" if none of them).
-4. topic: is the clip about something instantly recognisable that a picture can show (a named famous person, a real
-   event, a well-known place, company or object)? If yes, recognisable: true, about: a few words, and searches: one or
-   two short English searches for a freely licensed photo of it (a person's full name; an event or object in plain
-   words, e.g. "nuclear explosion mushroom cloud"). Personal stories, mindset and advice clips are not: recognisable false.
+4. backdrop: the picture at the top of the cover, behind the people.
+   - famous: up to two well-known REAL people the clip is about (full names, e.g. "Vladimir Putin"), only when the clip
+     is really about them. They come from the show's own photo folders, never from AI. [] if none.
+   - scene: a generic, non-person scene that tells the story at a glance (e.g. "a nuclear mushroom cloud over a dark
+     city at dusk", "a world map at night with glowing red lines spreading from China"). Written as a picture
+     description for an AI image maker: vivid, cinematic, dark, no people's faces, no text. "" if a plain dark backdrop
+     is stronger (many personal-story and mindset clips).
+   - scene_search: 2 to 4 plain English words to find a stock photo of the same scene if AI can't make it.
 5. options: exactly {n} different covers. Each has:
-   - layout: duo ({host} and the guest side by side), solo (the guest alone, large) or quote (one face, the words large)
+   - layout: duo ({host} and the guest together), solo (the guest alone, large) or scene (the backdrop leads; people smaller)
    - hook: AT MOST {max_words} WORDS, in Roman script (English, or everyday Hinglish like the show's captions; never
      Devanagari). It must make the viewer curious or feel they need to watch. A question is one way, not the only way.
-     It may ask, but must never claim something the clip doesn't say. No hashtags, no emojis.
-   - highlight: the one word of the hook to set in the accent colour
+     It may ask, but must never claim something the clip doesn't say. No hashtags, no emojis. Sentence case.
+   - accent: the last 1 or 2 words of the hook that go on the second line in the accent colour (the payoff words)
    - host_photo and guest_photo: keys from photos.json whose expression fits the mood (serious clip: serious faces).
-     Use "" when the layout doesn't show that person or there's no photo of them.
+     "" when the layout doesn't show that person or there's no photo of them.
    - why: a few words on the psychology this option uses
-   Make the three options genuinely different (different hook angle, and a different layout or photo).
+   Make the three options genuinely different (a different hook angle, and a different layout or photo).
 {changes}
 Answer with one JSON block and nothing after it:
 ```json
 {{"mood": "...", "why": "...", "line": "...", "guest": "...",
-  "topic": {{"recognisable": false, "about": "", "searches": []}},
-  "options": [{{"layout": "duo", "hook": "...", "highlight": "...", "host_photo": "...", "guest_photo": "...", "why": "..."}}]}}
+  "backdrop": {{"famous": [], "scene": "", "scene_search": ""}},
+  "options": [{{"layout": "duo", "hook": "...", "accent": "...", "host_photo": "...", "guest_photo": "...", "why": "..."}}]}}
 ```"""
 
 
 def words(hook: str) -> list[str]:
-    return [w for w in re.split(r"\s+", hook.strip()) if re.search(r"\w", w)]
+    return [w for w in re.split(r"\s+", (hook or "").strip()) if re.search(r"\w", w)]
 
 
 def hook_problem(hook: str) -> str | None:
@@ -626,6 +644,20 @@ def hook_problem(hook: str) -> str | None:
     return None
 
 
+def accent_split(hook: str, accent: str) -> tuple[str, str]:
+    """(first line, accent line). The accent is the hook's last word(s); if it isn't, the last word is."""
+    ws = (hook or "").split()
+    if not ws:
+        return "", ""
+    acc = (accent or "").split()
+    n = len(acc) if acc and [w.lower() for w in ws[-len(acc):]] == [w.lower() for w in acc] and len(acc) < len(ws) else 0
+    if len(ws) == 1:
+        return "", ws[0]
+    if not n:
+        n = 2 if len(ws) >= 4 else 1
+    return " ".join(ws[:len(ws) - n]), " ".join(ws[len(ws) - n:])
+
+
 def check_plan(p: dict, st: dict) -> list[str]:
     probs = []
     if p.get("mood") not in MOODS:
@@ -638,7 +670,7 @@ def check_plan(p: dict, st: dict) -> list[str]:
         probs.append(f"Give exactly {OPTIONS} options.")
     for i, o in enumerate(opts, 1):
         if o.get("layout") not in LAYOUTS:
-            probs.append(f"Option {i}: layout must be duo, solo or quote.")
+            probs.append(f"Option {i}: layout must be duo, solo or scene.")
         hp = hook_problem(o.get("hook") or "")
         if hp:
             probs.append(f"Option {i} hook \"{o.get('hook')}\": {hp}")
@@ -646,9 +678,6 @@ def check_plan(p: dict, st: dict) -> list[str]:
             k = o.get(role)
             if k and (k not in st["photos"] or st["photos"][k]["person"] != person):
                 probs.append(f"Option {i}: {role} \"{k}\" isn't a photo of {person or 'the guest'} in photos.json.")
-    t = p.get("topic") or {}
-    if t.get("recognisable") and not [s for s in t.get("searches") or [] if str(s).strip()]:
-        probs.append("topic: give one or two searches for the recognisable topic.")
     return probs
 
 
@@ -677,66 +706,123 @@ def _plan(cid: str, work: Path) -> dict:
             break
         plan = _json(_ask(folder, "Your plan has these problems. Fix them and answer with the whole plan again as one JSON block:\n"
                           + "\n".join(f"- {x}" for x in probs)))
-    probs = check_plan(plan, st)
-    hard = [x for x in probs if "hook" in x or "layout" in x or "exactly" in x or "mood" in x]
+    hard = [x for x in check_plan(plan, st) if "hook" in x or "layout" in x or "exactly" in x or "mood" in x]
     if hard:
         raise CoverProblem("Claude's plan still broke the cover rules: " + " ".join(hard[:3]) + " Press Make covers again.")
     if plan.get("guest") not in {x["name"] for x in people()}:
         plan["guest"] = c.get("guest") or ""
-    plan["topic"] = {"recognisable": bool((plan.get("topic") or {}).get("recognisable")),
-                     "about": str((plan.get("topic") or {}).get("about") or ""),
-                     "searches": [str(s).strip() for s in (plan.get("topic") or {}).get("searches") or [] if str(s).strip()][:2]}
+    b = plan.get("backdrop") or {}
+    plan["backdrop"] = {"famous": [str(x).strip() for x in b.get("famous") or [] if str(x).strip()][:2],
+                        "scene": str(b.get("scene") or "").strip()[:400],
+                        "scene_search": str(b.get("scene_search") or "").strip()[:60]}
     return plan
 
 
-# ------------------------------------------------------------------ backgrounds
+# ------------------------------------------------------------------ the backdrop
 
-def find_backgrounds(plan: dict, work: Path, fetch=None) -> list[dict]:
-    """For each search: up to three freely licensed pictures on disk, the show's own B-roll Library first."""
+def _library_photos_of(name: str) -> list[Path]:
+    """A famous person's photos from the show's own folders: People Photos/<name>, then the B-roll Library."""
     from . import reel_broll
-    if not plan["topic"]["recognisable"]:
-        return []
     out = []
-    d = work / "backgrounds"
-    d.mkdir(parents=True, exist_ok=True)
-    for i, q in enumerate(plan["topic"]["searches"]):
-        got = []
-        cands = [x for x in reel_broll.from_library(q) if x["type"] == "image"] + reel_broll.from_commons(q, "image", fetch)
-        for j, cand in enumerate(cands):
-            if len(got) >= 3:
-                break
-            dest = d / f"{i}-{j}.jpg"
-            try:
-                if cand["source"] == "library":
-                    Image.open(cand["file"]).convert("RGB").save(dest, quality=90)
-                else:
-                    raw = d / f"{i}-{j}.download"
-                    reel_broll._download(cand["url"], raw)
-                    try:
-                        im = Image.open(raw)
-                        im.thumbnail((2000, 2000))
-                        im.convert("RGB").save(dest, quality=90)
-                    finally:
-                        raw.unlink(missing_ok=True)
-            except Exception:  # noqa: BLE001 - this picture just isn't used
-                dest.unlink(missing_ok=True)
-                continue
-            got.append({"file": _rel(dest), "credit": cand.get("credit") or {}, "source": cand["source"]})
-        out.append({"search": q, "pictures": got})
+    for d in photos_dir().iterdir():
+        if d.is_dir() and d.name.lower() == name.lower():
+            out += sorted(p for p in d.iterdir() if p.suffix.lower() in PHOTO and not p.name.startswith("."))
+    out += [Path(x["file"]) for x in reel_broll.from_library(name) if x["type"] == "image"]
     return out
 
 
-def _option_from(o: dict, n: int, bgs: list[dict], plan: dict, guest: str, st: dict) -> dict:
+def _save_picture(src_url: str | None, src_file: Path | None, dest: Path) -> bool:
+    from . import reel_broll
+    try:
+        if src_file:
+            im = Image.open(src_file)
+        else:
+            raw = dest.with_suffix(".download")
+            reel_broll._download(src_url, raw)
+            try:
+                im = Image.open(raw)
+                im.load()
+            finally:
+                raw.unlink(missing_ok=True)
+        im = ImageOps.exif_transpose(im)
+        im.thumbnail((2000, 2000))
+        if im.mode in ("RGBA", "LA"):
+            im.convert("RGBA").save(dest.with_suffix(".png"))
+            return True
+        im.convert("RGB").save(dest, quality=90)
+        return True
+    except Exception:  # noqa: BLE001 - this picture just isn't used
+        dest.unlink(missing_ok=True)
+        return False
+
+
+def _famous(name: str, i: int, d: Path, fetch=None) -> dict:
+    """Pictures of one famous person: the show's own folders first. Until the show adds one, a freely licensed photo
+    from Wikimedia Commons stands in, marked as a stand-in on the page."""
+    from . import reel_broll
+    got = []
+    for j, f in enumerate(_library_photos_of(name)[:4]):
+        dest = d / f"famous{i}-{j}.jpg"
+        if _save_picture(None, f, dest):
+            dest = dest if dest.exists() else dest.with_suffix(".png")
+            got.append({"file": _rel(dest), "credit": {"title": f.stem, "author": "the show's own folder", "license": ""},
+                        "source": "folder", "stand_in": False})
+    if not got:
+        for j, cand in enumerate(reel_broll.from_commons(name + " portrait", "image", fetch)[:6]):
+            if len(got) >= 3:
+                break
+            dest = d / f"famous{i}-c{j}.jpg"
+            if _save_picture(cand["url"], None, dest):
+                got.append({"file": _rel(dest), "credit": cand.get("credit") or {}, "source": "commons", "stand_in": True})
+    return {"name": name, "pictures": got,
+            "folder": str(photos_dir() / name)}
+
+
+def _scene_pictures(plan: dict, d: Path, start: int = 0, fetch=None, ai: bool = True) -> list[dict]:
+    """The generic scene: made by AI when an AI picture tool is switched on, else stock pictures (library, Commons)."""
+    from . import reel_broll, tools
+    b = plan["backdrop"]
+    out = []
+    if ai and b["scene"]:
+        for tid in tools.switched_on("ai_image"):
+            dest = d / f"scene-ai-{start}.png"
+            got = tools.make_image(tid, b["scene"], dest, "9:16")
+            if got:
+                out.append({"file": _rel(dest), "credit": {"title": b["scene"][:80], "author": tools.one(tid)["name"],
+                                                           "license": f"AI-made, about ${got['cost']:.2f}"}, "source": "ai"})
+                break
+    q = b["scene_search"] or (b["scene"][:60] if b["scene"] else "")
+    if q and not out:
+        cands = [x for x in reel_broll.from_library(q) if x["type"] == "image"] + reel_broll.from_commons(q, "image", fetch)
+        for j, cand in enumerate(cands):
+            if len(out) >= 3:
+                break
+            dest = d / f"scene-{j}.jpg"
+            if _save_picture(cand.get("url"), Path(cand["file"]) if cand["source"] == "library" else None, dest):
+                out.append({"file": _rel(dest), "credit": cand.get("credit") or {}, "source": cand["source"]})
+    return out
+
+
+def find_backdrop(plan: dict, work: Path, fetch=None) -> dict:
+    d = work / "backdrop"
+    d.mkdir(parents=True, exist_ok=True)
+    b = plan["backdrop"]
+    return {"scene": _scene_pictures(plan, d, fetch=fetch) if (b["scene"] or b["scene_search"]) else [],
+            "famous": [_famous(n, i, d, fetch) for i, n in enumerate(b["famous"])]}
+
+
+def _option_from(o: dict, n: int, bd: dict, plan: dict, guest: str, st: dict) -> dict:
     mood = plan["mood"]
     hp = o.get("host_photo") if o.get("host_photo") in st["photos"] else ""
     gp = o.get("guest_photo") if o.get("guest_photo") in st["photos"] else ""
-    if not hp:
+    lay = o.get("layout") if o.get("layout") in LAYOUTS else "duo"
+    if not hp and lay == "duo":
         hp = (ordered_photos(host(), mood, st) or [""])[0]
     if not gp and guest:
         gp = (ordered_photos(guest, mood, st) or [""])[0]
-    return {"n": n, "layout": o.get("layout") if o.get("layout") in LAYOUTS else "duo", "hook": (o.get("hook") or "").strip(),
-            "highlight": (o.get("highlight") or "").strip(), "why": o.get("why") or "", "host_photo": hp, "guest_photo": gp,
-            "bg": [0 if b["pictures"] else None for b in bgs], "draft": None}
+    return {"n": n, "layout": lay, "hook": (o.get("hook") or "").strip(), "accent": (o.get("accent") or "").strip(),
+            "why": o.get("why") or "", "host_photo": hp, "guest_photo": gp,
+            "scene": 0 if bd["scene"] else None, "famous": [0 if f["pictures"] else None for f in bd["famous"]], "draft": None}
 
 
 # ------------------------------------------------------------------ editing an option
@@ -776,23 +862,57 @@ def swap_photo(cid: str, n: int, who: str) -> dict:
     return get(cid)
 
 
-def swap_background(cid: str, n: int, which: int) -> dict:
-    """Next picture for one of the topic searches; past the last one, that picture is left out."""
+def swap_backdrop(cid: str, n: int, which: str) -> dict:
+    """which = "scene" or "famous-<i>": the next picture; past the last one, that picture is left out."""
     with _lock:
         st, c = _editable(cid)
         o = _opt(c, n)
-        bgs = c.get("backgrounds") or []
-        if not (0 <= which < len(bgs)) or not bgs[which]["pictures"]:
+        bd = c.get("backdrop") or {"scene": [], "famous": []}
+        if which == "scene":
+            pics, cur = bd["scene"], o.get("scene")
+        elif which.startswith("famous-") and which[7:].isdigit() and int(which[7:]) < len(bd["famous"]):
+            i = int(which[7:])
+            pics, cur = bd["famous"][i]["pictures"], o["famous"][i]
+        else:
             raise CoverProblem("There's no other picture for that.")
-        cur = o["bg"][which]
-        k = len(bgs[which]["pictures"])
-        o["bg"][which] = 0 if cur is None else (cur + 1 if cur + 1 < k else None)
+        if not pics:
+            raise CoverProblem("There's no other picture for that.")
+        nxt = 0 if cur is None else (cur + 1 if cur + 1 < len(pics) else None)
+        if which == "scene":
+            o["scene"] = nxt
+        else:
+            o["famous"][int(which[7:])] = nxt
         save(st)
     draw_option(cid, n)
     return get(cid)
 
 
-def set_words(cid: str, n: int, hook: str, highlight: str | None = None) -> dict:
+def new_scene(cid: str) -> dict:
+    """Ask the AI picture tool for another scene (it costs a few cents), added to the scene's choices."""
+    from . import tools
+    if not tools.switched_on("ai_image"):
+        raise CoverProblem("No AI picture tool is switched on. Add a Google AI pictures key in Settings, Connected tools.")
+    with _lock:
+        st, c = _editable(cid)
+        plan = c["plan"]
+        n = len((c.get("backdrop") or {}).get("scene") or [])
+    pics = _scene_pictures(plan, root() / "work" / cid / "backdrop", start=n, ai=True)
+    pics = [p for p in pics if p["source"] == "ai"]
+    if not pics:
+        raise CoverProblem("The AI picture tool didn't make a picture (its monthly limit may be reached). Try again later.")
+    with _lock:
+        st = load()
+        c = _clip(st, cid)
+        c["backdrop"]["scene"] += pics
+        for o in c["options"]:
+            o["scene"] = len(c["backdrop"]["scene"]) - 1
+        save(st)
+    for o in get(cid)["options"]:
+        draw_option(cid, o["n"])
+    return get(cid)
+
+
+def set_words(cid: str, n: int, hook: str, accent: str | None = None) -> dict:
     p = hook_problem(hook)
     if p:
         raise CoverProblem(p)
@@ -800,10 +920,8 @@ def set_words(cid: str, n: int, hook: str, highlight: str | None = None) -> dict
         st, c = _editable(cid)
         o = _opt(c, n)
         o["hook"] = hook.strip()
-        if highlight is not None:
-            o["highlight"] = highlight.strip()
-        if o["highlight"] and o["highlight"].lower() not in [w.lower() for w in words(o["hook"])]:
-            o["highlight"] = ""
+        if accent is not None:
+            o["accent"] = accent.strip()
         save(st)
     draw_option(cid, n)
     return get(cid)
@@ -811,10 +929,13 @@ def set_words(cid: str, n: int, hook: str, highlight: str | None = None) -> dict
 
 def set_layout(cid: str, n: int, layout: str) -> dict:
     if layout not in LAYOUTS:
-        raise CoverProblem("That layout isn't one of duo, solo or quote.")
+        raise CoverProblem("That layout isn't one of duo, solo or scene.")
     with _lock:
         st, c = _editable(cid)
-        _opt(c, n)["layout"] = layout
+        o = _opt(c, n)
+        o["layout"] = layout
+        if layout == "duo" and not o.get("host_photo"):
+            o["host_photo"] = (ordered_photos(host(), c["plan"]["mood"], st) or [""])[0]
         save(st)
     draw_option(cid, n)
     return get(cid)
@@ -848,9 +969,23 @@ def ask_for_changes(cid: str, text: str, *, background: bool = True) -> dict:
     with _lock:
         st = load()
         c = _clip(st, cid)
+        if c["status"] == "working":
+            raise CoverProblem("Claude is working on this clip. Wait for it to finish.")
         c.setdefault("changes", []).append(t)
         save(st)
     return make(cid, background=background)
+
+
+def _pictures_used(c: dict, o: dict) -> list[dict]:
+    bd = c.get("backdrop") or {"scene": [], "famous": []}
+    out = []
+    if o.get("scene") is not None and o["scene"] < len(bd["scene"]):
+        out.append(bd["scene"][o["scene"]])
+    for i, f in enumerate(bd["famous"]):
+        k = (o.get("famous") or [])[i] if i < len(o.get("famous") or []) else None
+        if k is not None and k < len(f["pictures"]):
+            out.append({**f["pictures"][k], "name": f["name"]})
+    return out
 
 
 def pick(cid: str, n: int) -> dict:
@@ -864,7 +999,7 @@ def pick(cid: str, n: int) -> dict:
     img.save(dest, optimize=True)
     credits = [f"{(p['credit'].get('title') + ' by ') if p['credit'].get('title') else 'By '}{p['credit'].get('author') or 'unknown'}"
                f" ({p['credit'].get('license') or 'own library'}) {p['credit'].get('url') or ''}".strip()
-               for p in _bg_pictures(c, o)]
+               for p in _pictures_used(c, o) if p.get("source") != "folder"]
     cred = final_dir() / f"{name} cover credits.txt"
     if credits:
         cred.write_text("Pictures used on this cover:\n" + "\n".join(credits) + "\n", encoding="utf-8")
@@ -884,13 +1019,13 @@ def pick(cid: str, n: int) -> dict:
 _fonts: dict = {}
 
 
-def font(name: str, size: int) -> ImageFont.FreeTypeFont:
-    key = (name, size)
+def font(name: str, size: int, weight: str = "ExtraBold") -> ImageFont.FreeTypeFont:
+    key = (name, size, weight)
     if key not in _fonts:
         f = ImageFont.truetype(str(FONTS / f"{name}.ttf"), size)
         try:
             names = [x.decode() if isinstance(x, bytes) else x for x in f.get_variation_names()]
-            f.set_variation_by_name("ExtraBold" if "ExtraBold" in names else names[-1])
+            f.set_variation_by_name(weight if weight in names else names[-1])
         except OSError:
             pass   # a font with one weight
         _fonts[key] = f
@@ -903,14 +1038,7 @@ def _mix(a, b, t: float):
 
 def palette(style: str, mood: str) -> dict:
     s = dict(STYLES.get(style) or STYLES["Ink"])
-    accent = MOODS.get(mood, MOODS["curious"])[0]
-    if s["base"] is None:
-        s["base"] = _mix(accent, (8, 8, 12), 0.8)
-    if s["rim"] is None:
-        s["rim"] = accent
-    if s["light"]:
-        accent = _mix(accent, (0, 0, 0), 0.25)   # a little deeper on a light background, so it reads
-    s["accent"] = accent
+    s["accent"] = s.get("fixed_accent") or MOODS.get(mood, MOODS["curious"])[0]
     return s
 
 
@@ -922,58 +1050,64 @@ def _fit(img: Image.Image, w: int, h: int, focus=(0.5, 0.4)) -> Image.Image:
     return im.crop((left, top, left + w, top + h))
 
 
-def _bg_pictures(c: dict, o: dict) -> list[dict]:
-    out = []
-    for i, b in enumerate(c.get("backgrounds") or []):
-        k = (o.get("bg") or [None] * 9)[i] if i < len(o.get("bg") or []) else None
-        if k is not None and k < len(b["pictures"]):
-            out.append(b["pictures"][k])
-    return out
-
-
-def _treat(im: Image.Image, pal: dict, w: int, h: int) -> Image.Image:
-    """A background picture in the house look: toned towards the base colour so faces and words stay on top."""
+def _grade(im: Image.Image, pal: dict) -> Image.Image:
+    """A backdrop picture in the house grade: darker, a little desaturated, pulled towards the mood's colour."""
     im = im.convert("RGB")
     grey = ImageOps.grayscale(im).convert("RGB")
-    if pal["light"]:
-        out = Image.blend(im, grey, pal["bg_grey"])
-        return Image.blend(out, Image.new("RGB", im.size, pal["base"]), 0.45)
-    if pal["highlight"] == "box":   # Signal: a duotone in the mood's colour
-        toned = ImageOps.colorize(ImageOps.grayscale(im), black=(0, 0, 0), white=_mix(pal["accent"], (255, 255, 255), 0.35))
-        return Image.blend(toned, Image.new("RGB", im.size, pal["base"]), pal["bg_dim"])
-    out = Image.blend(im, grey, pal["bg_grey"])
-    return Image.blend(out, Image.new("RGB", im.size, pal["base"]), pal["bg_dim"])
+    im = Image.blend(im, grey, pal["desat"])
+    tint = ImageOps.colorize(ImageOps.grayscale(im), black=(0, 0, 0), white=_mix(pal["accent"], (255, 255, 255), 0.55))
+    im = Image.blend(im, tint, pal["tint"])
+    return Image.blend(im, Image.new("RGB", im.size, (0, 0, 0)), pal["dim"])
 
 
-def _background(c: dict, o: dict, pal: dict, w: int, h: int) -> Image.Image:
-    canvas = Image.new("RGB", (w, h), pal["base"])
-    pics = [p for p in _bg_pictures(c, o)]
-    layers = []
-    for p in pics:
+def _vfade(w: int, h: int, start: float, end: float) -> Image.Image:
+    """A mask that is 0 above start and 255 below end (shares of h), smooth in between."""
+    g = Image.linear_gradient("L").resize((1, 256))
+    lut = [0 if v / 255 < start else 255 if v / 255 > end else int(255 * ((v / 255 - start) / (end - start)) ** 1.2)
+           for v in range(256)]
+    return g.point(lut).resize((w, h))
+
+
+def _backdrop(c: dict, o: dict, pal: dict, w: int, h: int, s: float, st: dict) -> Image.Image:
+    base = pal["base"]
+    canvas = Image.new("RGB", (w, h), base)
+    used = _pictures_used(c, o)
+    scene = next((p for p in used if "name" not in p), None)
+    famous = [p for p in used if "name" in p]
+    lay = o.get("layout")
+    scene_h = round(h * (0.78 if lay == "scene" else 0.64))
+    if scene:
         try:
-            layers.append(_treat(Image.open(root() / p["file"]), pal, w, h))
+            canvas.paste(_grade(_fit(Image.open(root() / scene["file"]), w, scene_h, (0.5, 0.35)), pal), (0, 0))
+        except OSError:
+            pass
+    else:   # no scene: a soft light in the mood's colour, high up, so the dark isn't flat
+        glow = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(glow).ellipse((-w * 0.3, -h * 0.15, w * 1.3, h * 0.55), fill=60)
+        canvas = Image.composite(Image.new("RGB", (w, h), _mix(pal["accent"], base, 0.55)), canvas,
+                                 glow.filter(ImageFilter.GaussianBlur(w * 0.2)))
+    # famous people: cut out, large and faded behind everyone, in the top half
+    spots = [(0.5,)] if len(famous) == 1 else [(0.27,), (0.73,)]
+    for p, (fx,) in zip(famous, spots):
+        try:
+            cut = cutout_file(root() / p["file"])
         except OSError:
             continue
-    if len(layers) == 1:
-        canvas = _fit(layers[0], w, h, (0.5, 0.3))
-    elif len(layers) >= 2:   # two pictures: one each side, melting into each other in the middle
-        a, b = _fit(layers[0], w, h, (0.5, 0.3)), _fit(layers[1], w, h, (0.5, 0.3))
-        a = _fit(layers[0], int(w * 0.62), h, (0.5, 0.3))
-        b = _fit(layers[1], int(w * 0.62), h, (0.5, 0.3))
-        canvas.paste(a, (0, 0))
-        mask = Image.linear_gradient("L").rotate(90, expand=True).transpose(Image.FLIP_LEFT_RIGHT).resize(b.size)
-        canvas.paste(b, (w - b.width, 0), mask)
-    else:   # no topic: a soft light in the mood's colour behind the faces
-        glow = Image.new("RGB", (w, h), pal["accent"])
-        m = Image.new("L", (w, h), 0)
-        ImageDraw.Draw(m).ellipse((-w * 0.2, h * 0.12, w * 1.2, h * 0.75), fill=70 if not pal["light"] else 55)
-        canvas = Image.composite(glow, canvas, m.filter(ImageFilter.GaussianBlur(w * 0.18)))
-    # the bottom fades into the base colour so the words always read
-    fade = Image.linear_gradient("L").resize((w, h))
-    fade = fade.point(lambda v: 0 if v < 120 else int(min(255, (v - 120) * 255 / 100)))
-    canvas = Image.composite(Image.new("RGB", (w, h), pal["base"]), canvas, fade)
-    top = Image.linear_gradient("L").rotate(180).resize((w, h)).point(lambda v: 0 if v < 215 else int((v - 215) * 4))
-    return Image.composite(Image.new("RGB", (w, h), pal["base"]), canvas, top)
+        if cut is None:
+            continue
+        box = cut.getchannel("A").getbbox()
+        if not box:
+            continue
+        cut = cut.crop(box)
+        target_h = round(scene_h * (0.95 if len(famous) == 1 else 0.8))
+        r = target_h / cut.height
+        im = cut.resize((max(1, round(cut.width * r)), target_h), Image.LANCZOS)
+        im = Image.merge("RGBA", (*_grade(im.convert("RGB"), {**pal, "dim": pal["dim"] * 0.5}).split(), im.getchannel("A")))
+        a = ImageChops.multiply(im.getchannel("A"), Image.new("L", im.size, 225))
+        canvas.paste(im.convert("RGB"), (round(w * fx - im.width / 2), round(scene_h * 0.02)), a)
+    # the scene melts into the base colour, then the bottom goes nearly black for the words
+    canvas = Image.composite(Image.new("RGB", (w, h), base), canvas, _vfade(w, h, scene_h / h * 0.62, scene_h / h))
+    return canvas
 
 
 def seg_model() -> Path | None:
@@ -981,14 +1115,13 @@ def seg_model() -> Path | None:
     return p if p.exists() and p.stat().st_size > 1_000_000 else None
 
 
-def cutout(key: str, rec: dict) -> Image.Image | None:
-    """The person on a transparent background: a cut-out PNG as it is, else the on-computer cut-out model (cached),
-    else None (the photo is then shown in a frame)."""
-    src = root() / rec["file"]
+def cutout_file(src: Path) -> Image.Image | None:
+    """The person in a picture on a transparent background: a cut-out PNG as it is, else the on-computer cut-out
+    model (cached by the picture's content), else None."""
     im = ImageOps.exif_transpose(Image.open(src))
     if im.mode in ("RGBA", "LA") and im.getchannel("A").getextrema()[0] < 20:
         return im.convert("RGBA")
-    cache = root() / "work" / "cutouts" / f"{key}.png"
+    cache = root() / "work" / "cutouts" / f"{_fingerprint(src)}.png"
     if cache.exists():
         return Image.open(cache)
     model = seg_model()
@@ -997,11 +1130,30 @@ def cutout(key: str, rec: dict) -> Image.Image | None:
     mask = _segment(im.convert("RGB"), model)
     if mask is None:
         return None
+    mask = _keep_person(mask, face_box(im))
     out = im.convert("RGBA")
     out.putalpha(mask)
     cache.parent.mkdir(parents=True, exist_ok=True)
     out.save(cache)
     return out
+
+
+def _keep_person(mask: Image.Image, face) -> Image.Image:
+    """The cut-out model also keeps chairs, sofas and microphones next to a person in a studio shot. Keep the band a
+    body takes around the face (about two face-widths either side, fading out by three), and nothing above the head."""
+    if not face:
+        return mask
+    w, h = mask.size
+    cx, fw = (face[0] + face[2] / 2) * w, face[2] * w
+    top = max(0, round((face[1] - face[3] * 0.6) * h))
+    row = Image.new("L", (w, 1), 0)
+    for x in range(w):
+        d = abs(x - cx) / max(1.0, fw)
+        row.putpixel((x, 0), 255 if d <= 2.0 else 0 if d >= 3.0 else int(255 * (3.0 - d)))
+    keep = row.resize((w, h))
+    ImageDraw.Draw(keep).rectangle((0, 0, w, top), fill=0)
+    keep = keep.filter(ImageFilter.GaussianBlur(max(2, fw * 0.08)))
+    return ImageChops.multiply(mask, keep)
 
 
 _session: dict = {}
@@ -1022,144 +1174,167 @@ def _segment(im: Image.Image, model: Path) -> Image.Image | None:
     out = sess.run(None, {sess.get_inputs()[0].name: x})[0][0, 0]
     out = (out - out.min()) / max(1e-6, float(out.max() - out.min()))
     mask = Image.fromarray((out * 255).astype("uint8"), "L").resize(im.size, Image.LANCZOS)
-    return mask.point(lambda v: 0 if v < 25 else min(255, int((v - 25) * 1.2)))
+    return mask.point(lambda v: 0 if v < 30 else 255 if v > 200 else int((v - 30) * 1.5))
 
 
-def _place_person(canvas: Image.Image, key: str, st: dict, pal: dict, *, cx: float, face_top: float, face_h: float,
-                  s: float, bottom: float | None = None):
-    """One person, sized and placed by their face: cut out with a rim in the house look, or in a framed panel."""
-    rec = st["photos"].get(key)
-    if not rec:
-        return
-    try:
-        cut = cutout(key, rec)
-        photo = ImageOps.exif_transpose(Image.open(root() / rec["file"]))
-    except OSError:
-        return
-    face = rec.get("face") or (0.35, 0.12, 0.3, 0.3)
-    if cut is not None:
-        box = cut.getchannel("A").getbbox()
-        if not box:
-            return
-        r = (face_h * s) / max(1.0, face[3] * cut.height)
-        im = cut.resize((max(1, round(cut.width * r)), max(1, round(cut.height * r))), Image.LANCZOS)
-        fx = (face[0] + face[2] / 2) * im.width
-        x, y = round(cx * s - fx), round(face_top * s - face[1] * im.height)
-        a = im.getchannel("A")
-        if pal["rim_px"]:
-            rim = a.filter(ImageFilter.MaxFilter(1 + 2 * max(1, round(pal["rim_px"] * s / 2))))
-            canvas.paste(Image.new("RGB", im.size, pal["rim"]), (x, y), rim)
-        sh = a.filter(ImageFilter.GaussianBlur(max(2, 24 * s))).point(lambda v: int(v * 0.55))
-        canvas.paste(Image.new("RGB", im.size, (0, 0, 0)), (x + round(10 * s), y + round(18 * s)), sh)
-        canvas.paste(im.convert("RGB"), (x, y), a)
-        return
-    # no cut-out: a portrait panel cropped around the face
-    pw = round(face_h * 2.3 * s)
-    ph = round(pw * 1.3)
-    fx, fy, fw, fh = (face[0] * photo.width, face[1] * photo.height, face[2] * photo.width, face[3] * photo.height)
-    k = (face_h * s) / max(1.0, fh)
-    im = photo.convert("RGB").resize((max(1, round(photo.width * k)), max(1, round(photo.height * k))), Image.LANCZOS)
-    left = round((fx + fw / 2) * k - pw / 2)
-    top = round(fy * k - (face_top - (face_top - face_h * 0.55)) * s * 0 - ph * 0.22)
-    left = max(0, min(left, im.width - pw)) if im.width >= pw else 0
-    top = max(0, min(top, im.height - ph)) if im.height >= ph else 0
-    panel = _fit(im.crop((left, top, left + min(pw, im.width), top + min(ph, im.height))), pw, ph)
-    m = Image.new("L", (pw, ph), 0)
-    ImageDraw.Draw(m).rounded_rectangle((0, 0, pw - 1, ph - 1), round(36 * s), fill=255)
-    x, y = round(cx * s - pw / 2), round(face_top * s - ph * 0.22)
-    if bottom is not None:
-        y = min(y, round(bottom * s) - ph)
-    edge = round(max(4, pal["rim_px"] or 4) * s)
-    ImageDraw.Draw(canvas).rounded_rectangle((x - edge, y - edge, x + pw + edge, y + ph + edge), round(40 * s), fill=pal["rim"])
-    canvas.paste(panel, (x, y), m)
-
-
-LAYOUT_SPOTS = {   # where faces go, at full size: (face centre x, face top y, face height)
-    "duo": {"host": (300, 600, 250), "guest": (790, 560, 285)},
-    "solo": {"guest": (540, 470, 380)},
-    "quote": {"guest": (540, 430, 250)},
+# where the people go, at full size: (face centre x, face top y, face height). Bottom-anchored and big, like a
+# poster: their shoulders run off the frame and their bodies fade into the dark under the words.
+LAYOUT_SPOTS = {
+    "duo": {"guest": (330, 760, 300), "host": (765, 790, 290)},
+    "solo": {"guest": (540, 640, 400)},
+    "scene": {"guest": (380, 1000, 230), "host": (720, 1020, 220)},
 }
 
 
-def _layout_text(draw, hook: str, fam: str, maxw: int, max_size: int, min_size: int):
-    """Best one- or two-line split of the hook, at the biggest size that fits the width."""
-    ws = hook.upper().split()
-    splits = [[" ".join(ws)]] + [[" ".join(ws[:i]), " ".join(ws[i:])] for i in range(1, len(ws))]
-    best = None
-    for lines in splits:
-        size = max_size
-        while size > min_size:
-            f = font(fam, size)
-            if max(draw.textlength(l, font=f) for l in lines) <= maxw:
-                break
-            size -= 4
-        score = size * (1.0 if len(lines) == 1 else 0.93)   # one line is easier to read, if it's nearly as big
-        if not best or score > best[0]:
-            best = (score, lines, size)
-    return best[1], best[2]
+def _place_person(canvas: Image.Image, key: str, st: dict, pal: dict, *, cx: float, face_top: float, face_h: float,
+                  s: float, flip: bool = False) -> bool:
+    """One person, cut out, sized and placed by their face, with a soft shadow. Without a cut-out (no model yet and
+    not a PNG cut-out) the photo is faded in as a soft-edged portrait instead."""
+    rec = st["photos"].get(key)
+    if not rec:
+        return False
+    try:
+        src = root() / rec["file"]
+        cut = cutout_file(src)
+        photo = ImageOps.exif_transpose(Image.open(src)).convert("RGBA")
+    except OSError:
+        return False
+    im = cut if cut is not None else photo
+    face = rec.get("face") or (0.4, 0.15, 0.22, 0.3)
+    if cut is None:   # soft oval vignette around the face instead of a cut-out
+        m = Image.new("L", im.size, 0)
+        fx, fy, fw, fh = face[0] * im.width, face[1] * im.height, face[2] * im.width, face[3] * im.height
+        ImageDraw.Draw(m).ellipse((fx - fw * 1.6, fy - fh * 0.9, fx + fw * 2.6, im.height * 1.4), fill=255)
+        im = im.copy()
+        im.putalpha(m.filter(ImageFilter.GaussianBlur(fw * 0.5)))
+    if flip:
+        im = ImageOps.mirror(im)
+        face = (1 - face[0] - face[2], face[1], face[2], face[3])
+    r = (face_h * s) / max(1.0, face[3] * im.height)
+    im = im.resize((max(1, round(im.width * r)), max(1, round(im.height * r))), Image.LANCZOS)
+    fx = (face[0] + face[2] / 2) * im.width
+    x, y = round(cx * s - fx), round(face_top * s - face[1] * im.height)
+    a = im.getchannel("A")
+    sh = a.filter(ImageFilter.GaussianBlur(max(2, 30 * s))).point(lambda v: int(v * 0.6))
+    canvas.paste(Image.new("RGB", im.size, (0, 0, 0)), (x + round(14 * s), y + round(10 * s)), sh)
+    if pal.get("rim"):   # a thin light edge, only where the person meets the dark
+        rim = a.filter(ImageFilter.MaxFilter(3))
+        canvas.paste(Image.new("RGB", im.size, _mix(pal["accent"], (255, 255, 255), 0.6)), (x, y),
+                     ImageChops.subtract(rim, a).point(lambda v: int(v * 0.5)))
+    canvas.paste(im.convert("RGB"), (x, y), a)
+    return True
+
+
+def _fit_line(draw, text: str, fam: str, weight: str, maxw: int, size: int, min_size: int):
+    while size > min_size and draw.textlength(text, font=font(fam, size, weight)) > maxw:
+        size -= 3
+    return size
 
 
 def render(c: dict, o: dict, scale: float = DRAFT, st: dict | None = None) -> Image.Image:
     st = st or load()
     s = scale
     w, h = round(W * s), round(H * s)
-    pal = palette(st["settings"]["style"], (c.get("plan") or {}).get("mood", "curious"))
-    canvas = _background(c, o, pal, w, h)
-    spots = LAYOUT_SPOTS[o.get("layout") if o.get("layout") in LAYOUT_SPOTS else "duo"]
-    if "host" in spots and o.get("host_photo"):
-        cx, ft, fh = spots["host"]
-        _place_person(canvas, o["host_photo"], st, pal, cx=cx, face_top=ft, face_h=fh, s=s, bottom=1250)
-    if "guest" in spots:
-        g = o.get("guest_photo") or (o.get("host_photo") if not o.get("guest_photo") and o.get("layout") != "duo" else "")
-        if g:
-            cx, ft, fh = spots["guest"]
-            if o.get("layout") == "duo" and not o.get("host_photo"):
-                cx = 540
-            _place_person(canvas, g, st, pal, cx=cx, face_top=ft, face_h=fh, s=s, bottom=1250)
-    # words: big, in the safe band, the highlight word in the accent
+    mood = (c.get("plan") or {}).get("mood", "curious")
+    pal = palette(st["settings"]["style"], mood)
+    canvas = _backdrop(c, o, pal, w, h, s, st)
+    lay = o.get("layout") if o.get("layout") in LAYOUT_SPOTS else "duo"
+    spots = LAYOUT_SPOTS[lay]
+    guest_key = o.get("guest_photo") or ""
+    host_key = o.get("host_photo") or ""
+    if lay == "solo":
+        key = guest_key or host_key
+        if key:
+            _place_person(canvas, key, st, pal, cx=spots["guest"][0], face_top=spots["guest"][1], face_h=spots["guest"][2], s=s)
+    else:
+        both = guest_key and host_key
+        # the one further back first; a single person is centred
+        if host_key:
+            cx, ft, fh = spots["host"] if both else (540, spots["guest"][1], spots["guest"][2])
+            _place_person(canvas, host_key, st, pal, cx=cx, face_top=ft, face_h=fh, s=s,
+                          flip=both and _faces_away(st, host_key, toward="left"))
+        if guest_key:
+            cx, ft, fh = spots["guest"] if both else (540, spots["guest"][1], spots["guest"][2])
+            _place_person(canvas, guest_key, st, pal, cx=cx, face_top=ft, face_h=fh, s=s,
+                          flip=both and _faces_away(st, guest_key, toward="right"))
+    # the bottom goes dark under the words, over the people's bodies
+    canvas = Image.composite(Image.new("RGB", (w, h), pal["base"]), canvas, _vfade(w, h, 0.66, 0.83))
     draw = ImageDraw.Draw(canvas)
-    fam = pal["font"]
-    quote = o.get("layout") == "quote"
-    lines, size = _layout_text(draw, o.get("hook") or "", fam, round(960 * s), round((210 if quote else 170) * s), round(70 * s))
-    f = font(fam, size)
-    lh = round(size * 1.02)
-    block_bottom = round((SAFE_BOTTOM - 70) * s)
-    y = block_bottom - lh * len(lines)
-    hl = (o.get("highlight") or "").upper()
-    shadow = (0, 0, 0) if not pal["light"] else None
-    for line in lines:
-        x = (w - draw.textlength(line, font=f)) / 2
-        for word in line.split(" "):
-            ww = draw.textlength(word, font=f)
-            is_hl = hl and re.sub(r"\W", "", word) == re.sub(r"\W", "", hl)
-            colour = pal["text"]
-            if is_hl and pal["highlight"] == "box":
-                pad = round(size * 0.12)
-                draw.rounded_rectangle((x - pad, y + round(size * 0.04), x + ww + pad, y + lh - round(size * 0.02)),
-                                       round(size * 0.12), fill=pal["accent"])
-                colour = (12, 12, 12)
-            elif is_hl:
-                colour = pal["accent"]
-            if shadow and not (is_hl and pal["highlight"] == "box"):
-                draw.text((x + round(5 * s), y + round(7 * s)), word, font=f, fill=shadow)
-            draw.text((x, y), word, font=f, fill=colour)
-            x += ww + draw.textlength(" ", font=f)
-        y += lh
-    # the show's mark: the same on every cover, at the top of the grid's band
-    brand = (st["settings"].get("brand") or "").upper()
-    if brand:
-        bf = font("Inter-ExtraBold", round(34 * s))
-        spaced = " ".join(brand)
-        tw = draw.textlength(spaced, font=bf)
-        ty = round((SAFE_TOP + 70) * s)
-        bar = round(46 * s)
-        draw.text(((w - tw) / 2, ty), spaced, font=bf, fill=pal["tag"])
-        draw.rectangle(((w - tw) / 2 - bar - round(18 * s), ty + round(17 * s), (w - tw) / 2 - round(18 * s), ty + round(23 * s)), fill=pal["accent"])
-        draw.rectangle(((w + tw) / 2 + round(18 * s), ty + round(17 * s), (w + tw) / 2 + bar + round(18 * s), ty + round(23 * s)), fill=pal["accent"])
-    # accent rule under the words: the signature line on every cover
-    rw = round(120 * s)
-    draw.rectangle(((w - rw) / 2, block_bottom + round(26 * s), (w + rw) / 2, block_bottom + round(36 * s)), fill=pal["accent"])
+    line1, line2 = accent_split(o.get("hook") or "", o.get("accent") or "")
+    maxw = round(940 * s)
+    big = round((132 if lay != "scene" else 140) * s)
+    f1 = (pal["font"], pal["weight"])
+    f2 = (pal["accent_font"], pal["accent_weight"])
+    size2 = _fit_line(draw, line2, *f2, maxw, round(big * pal["accent_scale"]), round(60 * s)) if line2 else 0
+    size1 = _fit_line(draw, line1, *f1, maxw, big, round(60 * s)) if line1 else 0
+    if line1 and line2:
+        size1 = size2 = min(size1, round(size2 / pal["accent_scale"])) if pal["accent_scale"] == 1 else size1
+    guest_name = c.get("guest") or ""
+    ft_line = f"Ft. {guest_name}" if guest_name else ""
+    base2 = round((SAFE_BOTTOM - (95 if ft_line else 40)) * s)
+    base1 = base2 - round(size2 * pal["accent_gap"]) if line2 else base2
+    shadow = round(5 * s)
+    for text, (fam, wt), size, base, colour in ((line1, f1, size1, base1, pal["text"]), (line2, f2, size2, base2, pal["accent"])):
+        if not text:
+            continue
+        f = font(fam, size, wt)
+        x = (w - draw.textlength(text, font=f)) / 2
+        if pal["accent_box"] and colour == pal["accent"]:
+            tw = draw.textlength(text, font=f)
+            pad = round(size * 0.16)
+            draw.rounded_rectangle((x - pad, base - round(size * 0.84), x + tw + pad, base + round(size * 0.2)),
+                                   round(size * 0.14), fill=pal["accent"])
+            draw.text((x, base), text, font=f, fill=(14, 14, 14), anchor="ls")
+            continue
+        draw.text((x + shadow, base + shadow), text, font=f, fill=(0, 0, 0), anchor="ls")
+        draw.text((x, base), text, font=f, fill=colour, anchor="ls")
+    if ft_line:
+        ff = font("Inter", round(38 * s), "Medium")
+        draw.text(((w - draw.textlength(ft_line, font=ff)) / 2, round((SAFE_BOTTOM - 22) * s)), ft_line, font=ff,
+                  fill=_mix(pal["text"], pal["base"], 0.2), anchor="ls")
+    _mark(canvas, st, pal, s)
     return canvas
+
+
+def _faces_away(st: dict, key: str, toward: str) -> bool:
+    """True if the photo's person looks away from where the other person stands (so it is mirrored to face them)."""
+    ang = ((st["photos"].get(key) or {}).get("angle") or "").lower() + " " + ((st["photos"].get(key) or {}).get("gaze") or "").lower()
+    other = "right" if toward == "left" else "left"
+    return other in ang and toward not in ang
+
+
+def brand_logo() -> Path | None:
+    for d in (root() / "Brand", config.library() / "Brand"):
+        if d.is_dir():
+            for p in sorted(d.iterdir()):
+                if p.suffix.lower() == ".png" and not p.name.startswith("."):
+                    return p
+    return None
+
+
+def _mark(canvas: Image.Image, st: dict, pal: dict, s: float):
+    """The show's mark, the same on every cover, top left inside the grid's band: the logo from the Brand folder if
+    there is one (a PNG with transparency), else the name in letters."""
+    w = canvas.width
+    logo = brand_logo()
+    x0, y0 = round(64 * s), round((SAFE_TOP + 48) * s)
+    if logo:
+        try:
+            im = Image.open(logo).convert("RGBA")
+            r = round(84 * s) / im.height
+            im = im.resize((max(1, round(im.width * r)), round(84 * s)), Image.LANCZOS)
+            canvas.paste(im, (x0, y0), im)
+            return
+        except OSError:
+            pass
+    brand = (st["settings"].get("brand") or "").upper()
+    if not brand:
+        return
+    draw = ImageDraw.Draw(canvas)
+    f = font("Inter-ExtraBold", round(40 * s))
+    spaced = " ".join(brand)
+    draw.rectangle((x0, y0 + round(4 * s), x0 + round(8 * s), y0 + round(44 * s)), fill=pal["accent"])
+    draw.text((x0 + round(22 * s), y0), spaced, font=f, fill=(255, 255, 255))
 
 
 def draw_option(cid: str, n: int) -> None:
@@ -1168,7 +1343,9 @@ def draw_option(cid: str, n: int) -> None:
     o = _opt(c, n)
     d = root() / "work" / cid / "drafts"
     d.mkdir(parents=True, exist_ok=True)
-    stamp = hashlib.sha1(json.dumps([o, st["settings"], (c.get("plan") or {}).get("mood")], sort_keys=True).encode()).hexdigest()[:8]
+    logo = brand_logo()
+    stamp = hashlib.sha1(json.dumps([o, st["settings"], (c.get("plan") or {}).get("mood"), c.get("guest"),
+                                     bool(seg_model()), str(logo and logo.stat().st_mtime)], sort_keys=True).encode()).hexdigest()[:8]
     dest = d / f"cover-{n}-{stamp}.jpg"
     if not dest.exists():
         render(c, o, DRAFT, st).save(dest, quality=88)
@@ -1211,6 +1388,14 @@ def style_samples() -> dict:
 
 # ------------------------------------------------------------------ the cut-out model
 
+def _sha256(p: Path) -> str:
+    h = hashlib.sha256()
+    with p.open("rb") as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def install_cutouts(*, background: bool = True) -> dict:
     """Download the person cut-out model once (a free model from the rembg project, run on this computer)."""
     with _lock:
@@ -1233,11 +1418,11 @@ def install_cutouts(*, background: bool = True) -> dict:
             with urllib.request.urlopen(req, timeout=60) as r, part.open("wb") as fh:
                 while chunk := r.read(1 << 20):
                     n += len(chunk)
-                    if n > SEG_BYTES * 1.2:
+                    if n > SEG_BYTES + 1:
                         raise OSError("The download was bigger than expected, so it was stopped.")
                     fh.write(chunk)
-            if n < SEG_BYTES * 0.9:
-                raise OSError("The download stopped part-way.")
+            if n != SEG_BYTES or _sha256(part) != SEG_SHA256:
+                raise OSError("the file that came down isn't the expected model, so it wasn't used.")
             part.replace(models_dir() / SEG_MODEL)
             shutil.rmtree(root() / "work" / "cutouts", ignore_errors=True)
             with _lock:
@@ -1280,7 +1465,7 @@ def status() -> dict:
             o["host_photo_file"] = photos.get(o.get("host_photo") or "", {}).get("file")
             o["guest_photo_file"] = photos.get(o.get("guest_photo") or "", {}).get("file")
             o["word_count"] = len(words(o.get("hook") or ""))
-            o["pictures"] = _bg_pictures(c, o)
+            o["pictures"] = _pictures_used(c, o)
         clips.append(x)
     return {"folder": str(root()), "inbox": str(inbox()), "inbox_custom": bool(st["settings"].get("inbox")),
             "photos_folder": str(photos_dir()), "final_folder": str(final_dir()), "host": host(),

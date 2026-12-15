@@ -1,0 +1,57 @@
+# Clip cover playbook
+
+These are the show's rules for Instagram reel covers on the clips page, from Shashank (2026-12-15). Follow them for every clip.
+
+## What a cover is for
+A cover has one job: make someone scrolling stop and tap. On Discover and on the profile grid it is small, seen for half a second, next to dozens of others. Every cover must also look like **Himeesh's**, so the clips page reads as one show.
+
+## The words: the golden rule
+- **At most 4 words.** Never more.
+- The words must **make the viewer curious or feel they need to watch**. They open a loop that only the clip closes.
+- A question is one way, not the only way. Good patterns:
+  - **A question the clip answers:** "World War 3?", "Why he quit?"
+  - **A shock or stakes statement:** "He lost everything", "₹50 crore gone"
+  - **A half-reveal:** "The real reason...", "Nobody tells you this"
+  - **A blunt verdict or warning:** "Stop saving money", "Don't trust them"
+  - **A specific number or detail:** "3 AM habit", "Age 19, broke"
+  - **The guest's own sharpest phrase**, when it already hooks (a short quote, as said)
+- **Never claim what the clip doesn't say.** The words may ask or tease, but a statement must be true to the clip. If the guest says "it could lead to war", "World War 3?" is fine; "War starts tomorrow" is not.
+- **Roman script only:** English, or everyday Hinglish the way the show writes its captions ("Paisa kahan gaya?"). Never Devanagari.
+- Use sentence case, no hashtags and no emojis. Don't repeat the reel's title word for word.
+- **The last word or two is the payoff.** It goes on the second line in the accent colour, so write the hook to land there: "Fury reveals / why he'll win" works; "Why he'll win / Fury reveals" doesn't.
+
+## Faces and expressions
+- **The expression is part of the hook.** It must match the clip's mood:
+  - **serious:** a hard stare or a thoughtful frown. No smiles on a serious clip, ever.
+  - **shocking:** surprise, wide eyes, a hand over the mouth.
+  - **controversial:** intensity, a confident challenge, a raised brow.
+  - **emotional:** soft, thoughtful, vulnerable.
+  - **inspiring:** confident, a warm smile, looking up or out.
+  - **funny:** laughing, big smiles.
+  - **curious:** thoughtful, intrigued, a slight squint.
+- If the clip is serious, **both Himeesh and the guest** must look serious.
+- Prefer photos where the face is large, sharp and well lit, the eyes are visible, and the person looks at the camera or at the other person.
+- In a duo, the guest is usually the bigger presence. Himeesh is the anchor that makes it "our" show.
+
+## The picture behind the people
+- The top half of the cover tells the story at a glance. It melts into near-black at the bottom, where the words sit.
+- **Generic scenes:** you have full creative freedom with AI. Describe a vivid, cinematic, dark scene that shows the topic (a map with glowing lines, a storm over a city, stacks of cash in shadow, a cracked mask, a chess board mid-game). No real people's faces, and no text in the picture.
+- **Famous real people:** only when the clip is really about them (Putin in a clip about Russia and nuclear war). They **always come from the show's own photo folders**, never from AI. Name them in full.
+- **Many clips need no picture.** Personal stories, mindset and advice clips are often stronger with just the faces on a dark backdrop and the words doing the work. Leave the scene empty then.
+
+## Layouts
+- **duo:** Himeesh and the guest together, big, at the bottom. This is the default for most clips.
+- **solo:** the guest alone, very large. Best when the guest's face and reaction are the hook.
+- **scene:** the picture leads and the people are smaller. Best when the topic itself is the hook (a war, a scandal, a famous person).
+
+## Learning from the best, without copying
+Shashank's reference pages are Raj Shamani, Mel Robbins, Diary of a CEO and Prakhar Gupta. Take their **principles**, not their look:
+- One clear idea per cover, readable in half a second.
+- Big, emotional faces, cut out and close, with their bodies fading into the dark.
+- The story's picture on top and the words at the bottom: a strong top-to-bottom reading order.
+- Very few words, high contrast, one accent colour that points at the payoff.
+- The same structure on every cover, so the grid is a recognisable brand.
+
+## Our identity
+- The show's mark sits top left on every cover, the guest's name sits as "Ft. <guest>" under the words, and the house look stays the same on every cover. Only the mood's accent colour changes.
+- Everything that matters (faces, words, mark) stays inside the middle 3:4 of the cover, the part the profile grid shows.

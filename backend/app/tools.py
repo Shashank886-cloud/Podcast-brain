@@ -128,6 +128,23 @@ PRESETS: dict[str, dict] = {
             "license": "Made with Google Veo",
         },
     },
+    "imagen": {
+        "name": "Google AI pictures (Imagen)",
+        "about": "Makes a picture from a description: the moody scene at the top of a clip cover (a map, a storm, money). "
+                 "Never used for real people. Uses the same kind of Gemini API key as Veo, from Google AI Studio, with billing on.",
+        "get_key": "https://aistudio.google.com/apikey",
+        "uses": ["ai_image"],
+        "paid": True,
+        "cost": "About $0.04 per picture with Imagen 4. Google bills the account the key belongs to.",
+        "cost_per_image": 0.04,
+        "model": "imagen-4.0-generate-001",
+        "recipe": {
+            "auth": {"in": "header", "name": "x-goog-api-key"},
+            "test": {"url": "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1"},
+            "find": {},
+            "license": "Made with Google Imagen",
+        },
+    },
 }
 
 
@@ -640,4 +657,42 @@ def make_video(tid: str, prompt: str, need_s: float, dest: Path, http=None, wait
                     fh.write(chunk)
         return {"file": dest, "seconds": secs, "cost": cost} if dest.exists() and dest.stat().st_size > 1000 else None
     except Exception:  # noqa: BLE001 - the moment just keeps the speaker on screen
+        return None
+
+
+def make_image(tid: str, prompt: str, dest: Path, aspect: str = "9:16", http=None) -> dict | None:
+    """One AI picture (Shashank, 2026-12-15: "for generic scenes you have full creative AI liberty"), if the tool is
+    on, has a key, is set for AI pictures and the month's limit allows it. Never for real people: the prompt says so.
+    http(method, url, headers, body) -> dict is for tests."""
+    import base64
+    saved, key, _recipe = _secret(tid)
+    pre = PRESETS.get(tid) or {}
+    t = one(tid)
+    if tid != "imagen" or not (t["on"] and key and "ai_image" in t["uses"] and prompt.strip()):
+        return None
+    cost = float(pre.get("cost_per_image") or 0)
+    if t["spent"] + cost > t["monthly_limit"]:
+        return None
+    hdr = {"x-goog-api-key": key, "Content-Type": "application/json", "User-Agent": AGENT}
+    text = (f"{prompt.strip()}. Cinematic, dramatic light, rich shadows, photographic. No text, no letters, no logos, "
+            "no watermarks, and no recognisable real person.")
+    body = {"instances": [{"prompt": text}], "parameters": {"sampleCount": 1, "aspectRatio": aspect, "personGeneration": "dont_allow"}}
+    url = f"{GEMINI}/models/{saved.get('model') or pre.get('model')}:predict"
+    spend(tid, cost)
+    try:
+        if http:
+            out = http("POST", url, hdr, body)
+        else:
+            req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
+                                         headers={k: v for k, v in hdr.items() if k != "x-goog-api-key"})
+            req.add_unredirected_header("x-goog-api-key", key)
+            with urllib.request.urlopen(req, timeout=120) as r:
+                out = json.loads(r.read().decode("utf-8"))
+        b64 = pick(out, "predictions.0.bytesBase64Encoded")
+        if not isinstance(b64, str):
+            return None
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(base64.b64decode(b64))
+        return {"file": dest, "cost": cost} if dest.stat().st_size > 1000 else None
+    except Exception:  # noqa: BLE001 - the cover just uses a stock picture or none
         return None

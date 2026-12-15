@@ -13,13 +13,14 @@ from fastapi.staticfiles import StaticFiles
 
 from . import actions, change_request, derive, drive, search, store
 from . import episodes as new_episode
-from . import activity, carousel_images, crossep, episode_delete, guest_words, media, production_replace, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
+from . import activity, carousel_images, clip_covers, crossep, episode_delete, guest_words, media, production_replace, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
 from .engine import auto as engine_auto, orchestration as engine_orch, production as engine_prod, settings as engine_settings
 from .engine import dryrun as engine_dryrun, merge as engine_merge, plan as engine_plan, runner as engine_runner
 
 actions.register("merge_task", engine_merge.build_merge, engine_merge.after_confirm)
 engine_auto.resume_after_restart()
 crossep.recover()
+clip_covers.recover()
 from .config import ROOT, workspace_root
 
 app = FastAPI(title="Podcast Brain Operator Console", docs_url="/api/docs", openapi_url="/api/openapi.json")
@@ -754,6 +755,103 @@ def compilations_file(path: str):
         return FileResponse(crossep.file_path(path))
     except crossep.CrossProblem as e:
         raise HTTPException(404, str(e))
+
+
+# ---- Instagram reel covers for the clips page (app/clip_covers.py)
+def _covers(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except clip_covers.CoverProblem as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/clip-covers")
+def covers_status():
+    return clip_covers.status()
+
+
+@app.post("/api/clip-covers/check")
+def covers_check():
+    return _covers(clip_covers.check_inbox)
+
+
+@app.post("/api/clip-covers/make-all")
+def covers_make_all():
+    return _covers(clip_covers.make_all_new)
+
+
+@app.post("/api/clip-covers/settings")
+def covers_settings(body: dict = Body(...)):
+    return _covers(clip_covers.set_settings, inbox_path=body.get("inbox"), style=body.get("style"), brand=body.get("brand"))
+
+
+@app.post("/api/clip-covers/cutouts")
+def covers_cutouts():
+    return _covers(clip_covers.install_cutouts)
+
+
+@app.get("/api/clip-covers/samples")
+def covers_samples():
+    return _covers(clip_covers.style_samples)
+
+
+@app.get("/api/clip-covers/file")
+def covers_file(path: str):
+    try:
+        return FileResponse(clip_covers.file_path(path))
+    except clip_covers.CoverProblem as e:
+        raise HTTPException(404, str(e))
+
+
+@app.post("/api/clip-covers/{cid}/make")
+def covers_make(cid: str):
+    return _covers(clip_covers.make, cid)
+
+
+@app.post("/api/clip-covers/{cid}/remove")
+def covers_remove(cid: str):
+    return _covers(clip_covers.remove, cid)
+
+
+@app.post("/api/clip-covers/{cid}/guest")
+def covers_guest(cid: str, body: dict = Body(...)):
+    return _covers(clip_covers.set_guest, cid, str(body.get("guest") or ""))
+
+
+@app.post("/api/clip-covers/{cid}/changes")
+def covers_changes(cid: str, body: dict = Body(...)):
+    return _covers(clip_covers.ask_for_changes, cid, str(body.get("text") or ""))
+
+
+@app.post("/api/clip-covers/{cid}/new-scene")
+def covers_new_scene(cid: str):
+    return _covers(clip_covers.new_scene, cid)
+
+
+@app.post("/api/clip-covers/{cid}/{n}/photo")
+def covers_photo(cid: str, n: int, body: dict = Body(...)):
+    return _covers(clip_covers.swap_photo, cid, n, "host" if body.get("who") == "host" else "guest")
+
+
+@app.post("/api/clip-covers/{cid}/{n}/backdrop")
+def covers_backdrop(cid: str, n: int, body: dict = Body(...)):
+    return _covers(clip_covers.swap_backdrop, cid, n, str(body.get("which") or ""))
+
+
+@app.post("/api/clip-covers/{cid}/{n}/words")
+def covers_words(cid: str, n: int, body: dict = Body(...)):
+    return _covers(clip_covers.set_words, cid, n, str(body.get("hook") or ""),
+                   None if body.get("accent") is None else str(body.get("accent")))
+
+
+@app.post("/api/clip-covers/{cid}/{n}/layout")
+def covers_layout(cid: str, n: int, body: dict = Body(...)):
+    return _covers(clip_covers.set_layout, cid, n, str(body.get("layout") or ""))
+
+
+@app.post("/api/clip-covers/{cid}/{n}/pick")
+def covers_pick(cid: str, n: int):
+    return _covers(clip_covers.pick, cid, n)
 
 
 @app.get("/api/search")

@@ -48,3 +48,10 @@ Each clip on the clips page gets a cover (the Instagram reel thumbnail) that mat
 - The final brand look (fonts and colours) is to be chosen by Shashank after seeing the starter styles on real clips.
 - The study of the four reference pages (browsing them) feeds `clip_covers_guide.md` later.
 - CTR or reach feedback from Instagram is for later.
+
+## Update, same day: Shashank's reference covers
+Shashank shared six reference reel covers ("do not copy these styles these are just references") and said: "for generic scenes you have full creative AI liberty, for real people you'll pull from the folders as discussed". This replaces the layout parts above:
+- **People:** cut out, large and low, poster-style, with their bodies fading into the dark under the words. There are no framed panels. The cut-out model (rembg's `u2net_human_seg.onnx`, 176 MB, checked by SHA-256) runs on the Mac through onnxruntime and is trimmed to a band around each face, so studio sofas and chairs don't come along. Without the model, photos fade in softly.
+- **Backdrop:** a generic scene at the top, made by AI when the new "Google AI pictures (Imagen)" connected tool is on (about $0.04 a picture, monthly limit, `personGeneration: dont_allow`), else a stock picture. Famous real people come only from the show's folders (`People Photos/<Full Name>` or the B-roll Library). A Commons photo stands in, marked on the page, until the show adds one.
+- **Words:** two lines, the payoff word(s) on the second line in the accent colour, "Ft. <guest>" under them, and the show's mark top left (a PNG in `Clip Covers/Brand/` or the library's `Brand/` folder replaces the name).
+- **Layouts:** duo, solo and scene (the picture leads). **Looks:** Ink, Signal and Cinema, all dark.

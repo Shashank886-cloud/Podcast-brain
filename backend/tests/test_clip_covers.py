@@ -1,0 +1,318 @@
+"""Clip covers (app/clip_covers.py): Instagram reel covers for the clips page. Shashank, 2026-12-15: at most 4 words
+that make people curious, expressions that match the mood, generic scenes may be AI-made, famous real people only
+from the show's own folders, and one look across the page.
+
+These tests use a tiny workspace of their own (never a copy of the real one), the stand-in transcriber and canned
+answers in place of Claude."""
+import json
+import sys
+from pathlib import Path
+
+import pytest
+from PIL import Image, ImageDraw
+
+HERE = Path(__file__).parent
+
+
+@pytest.fixture()
+def cc(tmp_path, monkeypatch):
+    ws = tmp_path / "ws"
+    (ws / "Podcast Brain").mkdir(parents=True)
+    monkeypatch.setenv("PB_WORKSPACE", str(ws))
+    monkeypatch.setenv("PB_SETTINGS", str(tmp_path / "settings.json"))
+    monkeypatch.setenv("PB_TOOLS", str(tmp_path / "tools.json"))
+    monkeypatch.setenv("PB_TRANSCRIBE_WORKER", str(HERE / "fake_whisper.py"))
+    monkeypatch.setenv("PB_TRANSCRIBE_ENGINE", "faster")
+    from app import clip_covers, reel_broll
+    monkeypatch.setattr(reel_broll, "from_commons", lambda *a, **k: [])   # never online in tests
+    clip_covers._running.clear()
+    return clip_covers
+
+
+def _photo(path: Path, colour=(180, 140, 120)):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    im = Image.new("RGB", (600, 800), (40, 40, 50))
+    d = ImageDraw.Draw(im)
+    d.ellipse((220, 150, 380, 350), fill=colour)          # a head
+    d.rectangle((150, 360, 450, 800), fill=(30, 60, 90))  # shoulders
+    im.save(path)
+
+
+def _clip(cc, name="Dean on money fears.mp4"):
+    f = cc.inbox() / name
+    f.write_bytes(b"not really a video " + name.encode())
+    return f
+
+
+def _people(cc):
+    _photo(cc.photos_dir() / "Himeesh" / "h1.jpg")
+    _photo(cc.photos_dir() / "Himeesh" / "h2.jpg", (200, 160, 140))
+    _photo(cc.photos_dir() / "Dean Graziosi" / "d1.jpg", (170, 130, 110))
+    _photo(cc.photos_dir() / "Dean Graziosi" / "d2.jpg", (160, 120, 100))
+    _photo(cc.photos_dir() / "Vladimir Putin" / "p1.jpg", (150, 150, 150))
+
+
+class FakeClaude:
+    """Answers in place of Claude: tags for the photos, then the cover plan (or a broken plan first)."""
+
+    def __init__(self, cc, plans):
+        self.cc, self.plans, self.asked = cc, list(plans), []
+
+    def __call__(self, folder: Path, text: str) -> str:
+        self.asked.append(text)
+        if "tagging photos" in text:
+            keys = [Path(x.split(" ")[1]).stem for x in text.splitlines() if x.startswith("- photos/")]
+            exprs = ["serious", "smiling"]
+            return "```json\n" + json.dumps({"photos": [{"key": k, "expression": exprs[i % 2], "angle": "front",
+                                                         "gaze": "camera", "usable": True, "note": "ok"} for i, k in enumerate(keys)]}) + "\n```"
+        return "```json\n" + json.dumps(self.plans.pop(0)) + "\n```"
+
+
+def _plan(cc, hooks=("World War 3?", "Putin's real plan", "Nobody saw this")):
+    st = cc.load()
+    dean = [k for k, v in st["photos"].items() if v["person"] == "Dean Graziosi"]
+    him = [k for k, v in st["photos"].items() if v["person"] == "Himeesh"]
+    return {"mood": "serious", "why": "Nuclear threat talk.", "line": "वो न्यूक्लियर यूज़ कर सकते हैं", "guest": "Dean Graziosi",
+            "backdrop": {"famous": ["Vladimir Putin"], "scene": "a nuclear mushroom cloud over a dark city", "scene_search": "nuclear explosion"},
+            "options": [{"layout": lay, "hook": h, "accent": h.split()[-1], "host_photo": him[0] if lay != "solo" else "",
+                         "guest_photo": dean[0], "why": "fear"} for lay, h in zip(("duo", "solo", "scene"), hooks)]}
+
+
+# ------------------------------------------------------------------ the words
+
+def test_four_words_at_most_in_roman_script(cc):
+    assert cc.hook_problem("World War 3?") is None
+    assert cc.hook_problem("Paisa kahan gaya?") is None
+    assert "at most 4" in cc.hook_problem("This is far too many words")
+    assert "Roman script" in cc.hook_problem("पैसा कहाँ गया")
+    assert cc.hook_problem("  ") == "The words are empty."
+    # punctuation alone isn't a word
+    assert cc.hook_problem("Stop — saving money") is None
+
+
+def test_the_payoff_goes_on_the_second_line(cc):
+    assert cc.accent_split("Fury reveals his plan", "") == ("Fury reveals", "his plan")
+    assert cc.accent_split("World War 3?", "3?") == ("World War", "3?")
+    assert cc.accent_split("Stop saving money", "saving money") == ("Stop", "saving money")
+    assert cc.accent_split("He lost everything", "nonsense") == ("He lost", "everything")
+    assert cc.accent_split("Why?", "Why?") == ("", "Why?")
+
+
+# ------------------------------------------------------------------ clips and the whole job
+
+def test_new_clips_are_listed_once(cc):
+    _clip(cc)
+    assert cc.check_inbox()["added"] == 1
+    assert cc.check_inbox()["added"] == 0
+    (cc.inbox() / "notes.txt").write_text("not a clip")
+    assert cc.check_inbox()["added"] == 0
+    c = cc.load()["clips"][0]
+    assert c["status"] == "new" and c["name"] == "Dean on money fears"
+
+
+def test_make_covers_end_to_end(cc, monkeypatch):
+    _people(cc)
+    _clip(cc)
+    cc.check_inbox()
+    cc.scan_photos()
+    fake = FakeClaude(cc, [])
+    monkeypatch.setattr(cc, "_ask", fake)
+    fake.plans = [None]
+    # the plan needs the photo keys, which exist once photos are scanned
+    fake.plans = [_plan(cc)]
+    cid = cc.load()["clips"][0]["id"]
+    cc.make(cid, background=False)
+    c = cc.get(cid)
+    assert c["status"] == "ready", c["message"]
+    assert c["transcript"] and "फाइनली" in c["transcript"][0]["text"]
+    assert c["guest"] == "Dean Graziosi" and c["plan"]["mood"] == "serious"
+    # every photo was looked at once, with its expression
+    assert all(v.get("expression") for v in cc.load()["photos"].values())
+    # Putin comes from the show's own folder, not AI and not a stand-in
+    famous = c["backdrop"]["famous"][0]
+    assert famous["name"] == "Vladimir Putin" and famous["pictures"][0]["source"] == "folder"
+    assert not famous["pictures"][0]["stand_in"]
+    # no AI tool is on and Commons is off in tests: no scene picture, no crash
+    assert c["backdrop"]["scene"] == []
+    assert len(c["options"]) == 3 and all(o["draft"] for o in c["options"])
+    for o in c["options"]:
+        im = Image.open(cc.root() / o["draft"])
+        assert im.size == (540, 960)
+    # Claude was given the playbook, the transcript and the photo tags
+    plan_folder = cc.root() / "work" / cid / "plan"
+    assert (plan_folder / "cover_guide.md").read_text().startswith("# Clip cover playbook")
+    assert "फाइनली" in (plan_folder / "transcript.txt").read_text()
+    tags = json.loads((plan_folder / "photos.json").read_text())
+    assert {t["person"] for t in tags.values()} >= {"Himeesh", "Dean Graziosi"}
+
+
+def test_a_plan_that_breaks_the_word_rule_goes_back_once_then_fails(cc, monkeypatch):
+    _people(cc)
+    _clip(cc)
+    cc.check_inbox()
+    cc.scan_photos()
+    bad = _plan(cc, hooks=("This hook has far too many words", "Fine", "Also fine"))
+    fake = FakeClaude(cc, [bad, bad])
+    monkeypatch.setattr(cc, "_ask", fake)
+    cid = cc.load()["clips"][0]["id"]
+    cc.make(cid, background=False)
+    c = cc.get(cid)
+    assert c["status"] == "failed" and "cover rules" in c["message"]
+    assert any("Fix them" in t and "at most 4" in t for t in fake.asked)
+
+    fixed = _plan(cc)
+    fake.plans = [bad, fixed]
+    cc.make(cid, background=False)
+    assert cc.get(cid)["status"] == "ready"
+
+
+def test_a_famous_person_with_no_photo_of_ours_gets_a_marked_stand_in(cc, monkeypatch, tmp_path):
+    from app import reel_broll
+    src = tmp_path / "commons.jpg"
+    _photo(src)
+    monkeypatch.setattr(reel_broll, "from_commons", lambda q, want="video", fetch=None: [
+        {"source": "commons", "url": "https://example.org/x.jpg", "type": "image", "credit": {"title": "x", "author": "y", "license": "CC BY 4.0"}}])
+    monkeypatch.setattr(reel_broll, "_download", lambda url, dest: dest.write_bytes(src.read_bytes()))
+    plan = {"backdrop": {"famous": ["Elon Musk"], "scene": "", "scene_search": ""}}
+    bd = cc.find_backdrop(plan, cc.root() / "work" / "t")
+    f = bd["famous"][0]
+    assert f["pictures"] and all(p["stand_in"] and p["source"] == "commons" for p in f["pictures"])
+    assert f["folder"].endswith("People Photos/Elon Musk")
+
+
+def test_generic_scenes_use_the_ai_picture_tool_when_it_is_on(cc, monkeypatch, tmp_path):
+    from app import tools
+    tools.update("imagen", {"key": "test-key-1234567890"})
+    tools.update("imagen", {"on": True})
+    calls = []
+    png = tmp_path / "ai.png"
+    Image.new("RGB", (900, 1600), (20, 30, 40)).save(png)
+    import base64
+
+    def http(method, url, headers, body):
+        calls.append((url, body))
+        return {"predictions": [{"bytesBase64Encoded": base64.b64encode(png.read_bytes()).decode()}]}
+    real = tools.make_image
+    monkeypatch.setattr(tools, "make_image", lambda tid, prompt, dest, aspect="9:16": real(tid, prompt, dest, aspect, http=http))
+    plan = {"backdrop": {"famous": [], "scene": "a storm over a dark city", "scene_search": "storm city"}}
+    bd = cc.find_backdrop(plan, cc.root() / "work" / "t")
+    assert bd["scene"] and bd["scene"][0]["source"] == "ai"
+    url, body = calls[0]
+    assert "imagen" in url and "no recognisable real person" in body["instances"][0]["prompt"]
+    assert body["parameters"]["personGeneration"] == "dont_allow"
+    assert tools.one("imagen")["spent"] == pytest.approx(0.04)
+    # past the monthly limit nothing more is made (and nothing is charged)
+    tools.update("imagen", {"monthly_limit": 0.05})
+    assert real("imagen", "another storm", tmp_path / "x.png", http=http) is None
+
+
+# ------------------------------------------------------------------ editing and picking
+
+@pytest.fixture()
+def ready(cc, monkeypatch):
+    _people(cc)
+    _clip(cc)
+    cc.check_inbox()
+    cc.scan_photos()
+    monkeypatch.setattr(cc, "_ask", FakeClaude(cc, [_plan(cc)]))
+    cid = cc.load()["clips"][0]["id"]
+    cc.make(cid, background=False)
+    assert cc.get(cid)["status"] == "ready"
+    return cid
+
+
+def test_swaps_words_and_layout(cc, ready):
+    o = cc.get(ready)["options"][0]
+    c = cc.swap_photo(ready, 1, "guest")
+    assert c["options"][0]["guest_photo"] != o["guest_photo"]
+    assert cc.swap_photo(ready, 1, "guest")["options"][0]["guest_photo"] == o["guest_photo"]   # two photos: back round
+    with pytest.raises(cc.CoverProblem, match="at most 4"):
+        cc.set_words(ready, 1, "one two three four five")
+    c = cc.set_words(ready, 1, "Kya hoga ab?", "ab?")
+    assert c["options"][0]["hook"] == "Kya hoga ab?"
+    assert c["options"][0]["draft"] != o["draft"]
+    c = cc.set_layout(ready, 2, "duo")
+    assert c["options"][1]["layout"] == "duo" and c["options"][1]["host_photo"]
+    # Putin can be switched off and back on
+    c = cc.swap_backdrop(ready, 1, "famous-0")
+    assert c["options"][0]["famous"] == [None]
+    assert cc.swap_backdrop(ready, 1, "famous-0")["options"][0]["famous"] == [0]
+    with pytest.raises(cc.CoverProblem):
+        cc.swap_backdrop(ready, 1, "scene")   # there is no scene picture for this clip
+
+
+def test_pick_saves_a_full_size_cover(cc, ready):
+    c = cc.pick(ready, 2)
+    assert c["status"] == "picked" and c["picked"] == 2
+    f = cc.root() / c["final"]
+    assert f.parent.name == "Final Covers" and Image.open(f).size == (1080, 1920)
+    # Putin came from our own folder: no credits file is needed
+    assert not (f.parent / f"{f.stem} credits.txt").exists()
+
+
+def test_the_guest_can_be_changed(cc, ready):
+    _photo(cc.photos_dir() / "Ritu Agarwal" / "r1.jpg")
+    cc.scan_photos()
+    c = cc.set_guest(ready, "Ritu Agarwal")
+    assert c["guest"] == "Ritu Agarwal"
+    assert all(cc.load()["photos"][o["guest_photo"]]["person"] == "Ritu Agarwal" for o in c["options"])
+    with pytest.raises(cc.CoverProblem):
+        cc.set_guest(ready, "Nobody")
+
+
+def test_every_look_and_layout_draws(cc, ready):
+    c = cc.get(ready)
+    st = cc.load()
+    for style in cc.STYLES:
+        st["settings"]["style"] = style
+        for lay in cc.LAYOUTS:
+            o = dict(c["options"][0], layout=lay)
+            im = cc.render(c, o, 1.0, st)
+            assert im.size == (1080, 1920)
+    assert set(cc.style_samples()) == set(cc.STYLES)
+
+
+def test_settings(cc, tmp_path):
+    with pytest.raises(cc.CoverProblem):
+        cc.set_settings(inbox_path=str(tmp_path / "missing"))
+    d = tmp_path / "Drive Clips"
+    d.mkdir()
+    assert cc.set_settings(inbox_path=str(d))["inbox"] == str(d)
+    with pytest.raises(cc.CoverProblem):
+        cc.set_settings(style="Neon")
+    assert cc.set_settings(style="Cinema")["settings"]["style"] == "Cinema"
+
+
+def test_cutouts_keep_the_person_not_the_sofa(cc):
+    mask = Image.new("L", (1000, 800), 255)          # the model kept everything, sofa included
+    out = cc._keep_person(mask, (0.45, 0.2, 0.1, 0.15))  # face centred at x=500, 100 wide
+    assert out.getpixel((500, 500)) == 255           # the body
+    assert out.getpixel((900, 500)) == 0             # the sofa four face-widths away
+    assert out.getpixel((500, 20)) == 0              # nothing above the head
+    assert cc._keep_person(mask, None) is mask
+
+
+def test_a_working_clip_left_by_a_closed_console_can_start_again(cc):
+    _clip(cc)
+    cc.check_inbox()
+    st = cc.load()
+    st["clips"][0]["status"] = "working"
+    cc.save(st)
+    cc.recover()
+    c = cc.load()["clips"][0]
+    assert c["status"] == "failed" and "Make covers again" in c["message"]
+
+
+def test_routes(cc, monkeypatch, tmp_path):
+    monkeypatch.setenv("PB_RUNS_DIR", str(tmp_path / "runs"))
+    from fastapi.testclient import TestClient
+    from app.main import app
+    api = TestClient(app)
+    _clip(cc)
+    assert api.post("/api/clip-covers/check").json()["added"] == 1
+    d = api.get("/api/clip-covers").json()
+    assert d["max_words"] == 4 and set(d["styles"]) == {"Ink", "Signal", "Cinema"}
+    cid = d["clips"][0]["id"]
+    r = api.post(f"/api/clip-covers/{cid}/1/words", json={"hook": "a b c d e"})
+    assert r.status_code == 400
+    assert api.get("/api/clip-covers/file", params={"path": "../../etc/passwd"}).status_code == 404

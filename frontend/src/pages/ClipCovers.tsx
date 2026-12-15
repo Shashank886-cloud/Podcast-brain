@@ -1,0 +1,303 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { Check, Download, FolderSearch, ImagePlus, RefreshCw, Shuffle, Sparkles, Trash2, Wand2 } from 'lucide-react'
+import { get, post, type R } from '../api'
+import { Card, Collapse, Empty, ErrorBox, H2, Loading, PageHeader } from '../ui'
+
+// Instagram reel covers for the clips page (backend app/clip_covers.py). Shashank, 2026-12-15: give the bot a clip,
+// it reads what is said, works out the mood, and makes covers with Himeesh's and the guest's real expressions to match,
+// at most 4 words that make people curious, and one look across the whole clips page.
+
+const useCovers = () => useQuery({
+  queryKey: ['clip-covers'], queryFn: () => get<R>('/api/clip-covers'),
+  refetchInterval: (q) => (q.state.data?.busy || q.state.data?.cutouts?.status === 'downloading' ? 3000 : false),
+})
+
+const fileUrl = (rel: string) => `/api/clip-covers/file?path=${encodeURIComponent(rel)}`
+
+function useAct() {
+  const qc = useQueryClient()
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const run = async (url: string, body?: unknown) => {
+    setBusy(true); setErr(null)
+    try { await post(url, body); await qc.invalidateQueries({ queryKey: ['clip-covers'] }); return true } catch (e) { setErr(e instanceof Error ? e.message : String(e)); return false } finally { setBusy(false) }
+  }
+  return { busy, err, run }
+}
+
+function Working({ text }: { text: string }) {
+  return (
+    <div role="status" className="flex items-center gap-2 rounded-xl bg-info-bg px-3 py-2 text-[14px] text-info-fg">
+      <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-wait pb-pulse" />{text}
+    </div>
+  )
+}
+
+function Problem({ text }: { text?: string | null }) {
+  return text ? <div role="alert" className="rounded-xl bg-bad-bg px-3 py-2 text-[14px] text-bad-fg">{text}</div> : null
+}
+
+const btn = 'inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12.5px] font-semibold hover:border-accent disabled:opacity-50'
+const primary = 'inline-flex items-center gap-1.5 rounded-lg bg-accent-strong px-3.5 py-2 text-[13.5px] font-semibold text-on-accent hover:opacity-90 disabled:opacity-50'
+
+function Path({ p }: { p: string }) {
+  return <code className="break-all rounded bg-surface-2 px-1.5 py-0.5 text-[12.5px]">{p}</code>
+}
+
+function Folders({ d }: { d: R }) {
+  const act = useAct()
+  const [inbox, setInbox] = useState<string>(d.inbox_custom ? d.inbox : '')
+  const [brand, setBrand] = useState<string>(d.settings.brand || '')
+  return (
+    <Card>
+      <h2 className="font-display text-[17px] font-bold">Folders</h2>
+      <ul className="mt-2 space-y-2 text-[14px]">
+        <li><span className="font-semibold">Clips go in:</span> <Path p={d.inbox} /></li>
+        <li><span className="font-semibold">Photos of Himeesh and the guests:</span> <Path p={d.photos_folder} />, one folder per person, named after them (for example "{d.host}" and "Dean Graziosi"). Photos of famous people a clip talks about go here too, in a folder with their full name.</li>
+        <li><span className="font-semibold">Finished covers are saved in:</span> <Path p={d.final_folder} /></li>
+      </ul>
+      {(d.people as R[]).length > 0 && (
+        <ul className="mt-3 flex flex-wrap gap-2 text-[13px]" aria-label="People with photos">
+          {(d.people as R[]).map((p) => (
+            <li key={p.name} className="rounded-full border border-line px-3 py-1">
+              <span className="font-semibold">{p.name}</span>: {p.photos} photo{p.photos === 1 ? '' : 's'}{p.photos > p.tagged ? `, ${p.photos - p.tagged} not looked at yet` : ''}
+            </li>
+          ))}
+        </ul>
+      )}
+      <Collapse summary="Change the clips folder or the name on the covers">
+        <div className="grid gap-3 md:grid-cols-2">
+          <div>
+            <label htmlFor="inbox" className="text-[13px] font-semibold">Clips folder (for example a Google Drive folder synced to this Mac). Leave empty for the default.</label>
+            <input id="inbox" value={inbox} onChange={(e) => setInbox(e.target.value)} placeholder="/Users/…/Google Drive/Clips"
+              className="mt-1 w-full rounded-xl border border-line bg-canvas p-2 text-[13.5px]" />
+          </div>
+          <div>
+            <label htmlFor="brand" className="text-[13px] font-semibold">Name on every cover (used until a logo is added to the Brand folder)</label>
+            <input id="brand" value={brand} onChange={(e) => setBrand(e.target.value)} maxLength={24}
+              className="mt-1 w-full rounded-xl border border-line bg-canvas p-2 text-[13.5px]" />
+          </div>
+        </div>
+        <button disabled={act.busy} onClick={() => act.run('/api/clip-covers/settings', { inbox, brand })} className={`${primary} mt-2`}>Save</button>
+        <div className="mt-2"><Problem text={act.err} /></div>
+      </Collapse>
+    </Card>
+  )
+}
+
+function Look({ d }: { d: R }) {
+  const act = useAct()
+  const samples = useQuery({ queryKey: ['clip-covers-samples', d.settings.style, (d.clips as R[]).length], queryFn: () => get<R>('/api/clip-covers/samples') })
+  const s = samples.data as R | undefined
+  return (
+    <Card>
+      <h2 className="font-display text-[17px] font-bold">The look</h2>
+      <p className="mt-1 text-[14px] text-muted">One look is used on every cover, so the clips page reads as one show. The mood of each clip changes only the accent colour.</p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-3" role="radiogroup" aria-label="House look">
+        {Object.entries(d.styles as Record<string, string>).map(([name, about]) => {
+          const on = d.settings.style === name
+          return (
+            <button key={name} role="radio" aria-checked={on} disabled={act.busy} onClick={() => act.run('/api/clip-covers/settings', { style: name })}
+              className={`rounded-2xl border p-3 text-left ${on ? 'border-accent-strong ring-2 ring-accent-soft' : 'border-line hover:border-accent'}`}>
+              {s?.[name] ? <img src={fileUrl(s[name])} alt={`${name} sample cover`} className="mb-2 w-full rounded-lg" /> : null}
+              <div className="flex items-center gap-1.5 text-[14.5px] font-semibold">{on && <Check size={15} aria-hidden />}{name}</div>
+              <div className="mt-0.5 text-[13px] text-muted">{about}</div>
+            </button>
+          )
+        })}
+      </div>
+      {!s || Object.keys(s).length === 0 ? <p className="mt-2 text-[13px] text-muted">Samples appear here once the first clip has covers.</p> : null}
+      <div className="mt-2"><Problem text={act.err} /></div>
+    </Card>
+  )
+}
+
+function Cutouts({ d }: { d: R }) {
+  const act = useAct()
+  const c = d.cutouts as R
+  if (c.status === 'on') return null
+  return (
+    <Card>
+      <div className="flex items-start justify-between gap-6">
+        <div>
+          <h2 className="font-display text-[17px] font-bold">Cut people out of their photos</h2>
+          <p className="mt-1 text-[14px] text-muted">
+            The covers look best with people cut out of their background. This needs a free cut-out model ({c.size}), downloaded once
+            from the rembg project and run on this Mac. Until then, photos are faded in softly. Photos that are already cut out (PNG with a
+            see-through background) work without it.
+          </p>
+        </div>
+        <button disabled={act.busy || c.status === 'downloading'} onClick={() => act.run('/api/clip-covers/cutouts')} className={`${primary} shrink-0`}>
+          <Download size={15} aria-hidden />Download it ({c.size})
+        </button>
+      </div>
+      <div className="mt-2">
+        {c.status === 'downloading' ? <Working text={c.message} /> : c.status === 'failed' ? <Problem text={c.message} /> : null}
+        <Problem text={act.err} />
+      </div>
+    </Card>
+  )
+}
+
+function Option({ c, o, d }: { c: R; o: R; d: R }) {
+  const act = useAct()
+  const [editing, setEditing] = useState(false)
+  const [hook, setHook] = useState<string>(o.hook)
+  const [accent, setAccent] = useState<string>(o.accent || '')
+  const n = (hook.trim().match(/\S+/g) || []).filter((w) => /\w/.test(w)).length
+  const picked = c.status === 'picked' && c.picked === o.n
+  const bd = (c.backdrop || { scene: [], famous: [] }) as R
+  const base = `/api/clip-covers/${c.id}/${o.n}`
+  return (
+    <div className={`rounded-2xl border p-3 ${picked ? 'border-go ring-2 ring-go/30' : 'border-line'}`} data-testid={`cover-${c.number}-${o.n}`}>
+      {o.draft ? <img src={fileUrl(o.draft)} alt={`Cover ${o.n}: ${o.hook}`} className="w-full rounded-lg bg-black" /> : <div className="aspect-[9/16] rounded-lg bg-surface-2" />}
+      <div className="mt-2 text-[14px] font-semibold">“{o.hook}”</div>
+      {o.why && <div className="text-[12.5px] text-muted">{o.why}</div>}
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {o.layout !== 'solo' && <button className={btn} disabled={act.busy} onClick={() => act.run(`${base}/photo`, { who: 'host' })}><Shuffle size={13} aria-hidden />{d.host}'s photo</button>}
+        {c.guest && <button className={btn} disabled={act.busy} onClick={() => act.run(`${base}/photo`, { who: 'guest' })}><Shuffle size={13} aria-hidden />{c.guest}'s photo</button>}
+        {(bd.scene as R[]).length > 0 && <button className={btn} disabled={act.busy} onClick={() => act.run(`${base}/backdrop`, { which: 'scene' })}><Shuffle size={13} aria-hidden />Scene{o.scene === null ? ' (off)' : ''}</button>}
+        {(bd.famous as R[]).map((f, i) => f.pictures.length > 0 && (
+          <button key={i} className={btn} disabled={act.busy} onClick={() => act.run(`${base}/backdrop`, { which: `famous-${i}` })}><Shuffle size={13} aria-hidden />{f.name}{o.famous?.[i] === null ? ' (off)' : ''}</button>
+        ))}
+        <button className={btn} onClick={() => setEditing(!editing)}>Edit words</button>
+        <label className="sr-only" htmlFor={`lay-${c.id}-${o.n}`}>Layout</label>
+        <select id={`lay-${c.id}-${o.n}`} value={o.layout} disabled={act.busy} onChange={(e) => act.run(`${base}/layout`, { layout: e.target.value })}
+          className="rounded-lg border border-line bg-canvas px-2 py-1 text-[12.5px] font-semibold">
+          <option value="duo">Both together</option><option value="solo">Guest alone</option><option value="scene">Picture leads</option>
+        </select>
+      </div>
+      {editing && (
+        <div className="mt-2 space-y-1.5">
+          <label className="text-[12.5px] font-semibold" htmlFor={`hook-${c.id}-${o.n}`}>Words ({n} of {d.max_words})</label>
+          <input id={`hook-${c.id}-${o.n}`} value={hook} onChange={(e) => setHook(e.target.value)} className="w-full rounded-lg border border-line bg-canvas p-1.5 text-[13.5px]" />
+          <label className="text-[12.5px] font-semibold" htmlFor={`acc-${c.id}-${o.n}`}>Last word(s) in colour, on the second line</label>
+          <input id={`acc-${c.id}-${o.n}`} value={accent} onChange={(e) => setAccent(e.target.value)} className="w-full rounded-lg border border-line bg-canvas p-1.5 text-[13.5px]" />
+          {n > d.max_words && <p className="text-[12.5px] text-bad-fg">At most {d.max_words} words.</p>}
+          <button disabled={act.busy || n === 0 || n > d.max_words} onClick={async () => { if (await act.run(`${base}/words`, { hook, accent })) setEditing(false) }} className={primary}>Save words</button>
+        </div>
+      )}
+      <button disabled={act.busy} onClick={() => act.run(`${base}/pick`)} className={`${primary} mt-3 w-full justify-center`}>
+        {picked ? <><Check size={15} aria-hidden />Picked: saved again</> : <><Check size={15} aria-hidden />Pick this cover</>}
+      </button>
+      <div className="mt-2"><Problem text={act.err} /></div>
+    </div>
+  )
+}
+
+function Clip({ c, d }: { c: R; d: R }) {
+  const act = useAct()
+  const [asking, setAsking] = useState(false)
+  const [words, setWords] = useState('')
+  const working = c.status === 'working'
+  const p = c.plan as R | null
+  const guests = (d.people as R[]).filter((x) => !x.host).map((x) => x.name as string)
+  const stand = ((c.backdrop?.famous || []) as R[]).filter((f) => f.pictures.some((x: R) => x.stand_in))
+  return (
+    <Card data-testid={`clip-${c.number}`}>
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="text-[12.5px] font-semibold uppercase tracking-wider text-muted">Clip {c.number}</div>
+          <h3 className="mt-0.5 break-words font-display text-[19px] font-bold tracking-tight">{c.name}</h3>
+          {p && <p className="mt-1 text-[14px]"><span className="font-semibold">Mood: {p.mood}.</span> {p.why}</p>}
+          {p?.line && <p className="mt-0.5 text-[13.5px] text-muted">The line behind it: “{p.line}”</p>}
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-2">
+          {!working && (
+            <button disabled={act.busy || d.busy || !c.file_found} onClick={() => act.run(`/api/clip-covers/${c.id}/make`)} className={primary}>
+              {c.options?.length ? <><RefreshCw size={15} aria-hidden />Make new covers</> : <><Wand2 size={15} aria-hidden />Make covers</>}
+            </button>
+          )}
+          {guests.length > 0 && (
+            <label className="text-[12.5px] text-muted">Guest{' '}
+              <select value={c.guest || ''} disabled={act.busy || working} onChange={(e) => act.run(`/api/clip-covers/${c.id}/guest`, { guest: e.target.value })}
+                className="rounded-lg border border-line bg-canvas px-2 py-1 text-[12.5px] font-semibold text-ink">
+                <option value="">Not set</option>{guests.map((g) => <option key={g} value={g}>{g}</option>)}
+              </select>
+            </label>
+          )}
+        </div>
+      </div>
+      <div className="mt-3">
+        {working ? <Working text={c.message} /> : c.status === 'failed' ? <Problem text={c.message} /> : <div className="text-[14px] text-muted">{c.message}</div>}
+        {!c.file_found && <Problem text="The clip's file isn't in the clips folder any more." />}
+      </div>
+      {stand.length > 0 && !working && (
+        <p className="mt-2 rounded-xl bg-warn-bg px-3 py-2 text-[13.5px] text-warn-fg">
+          {stand.map((f) => f.name).join(' and ')}: a freely licensed photo stands in. Add your own to {stand.map((f) => `"${f.folder || `${d.photos_folder}/${f.name}`}"`).join(' and ')} and press Make new covers.
+        </p>
+      )}
+      {c.options?.length > 0 && (
+        <div className="mt-4 grid gap-3 md:grid-cols-3">{(c.options as R[]).map((o) => <Option key={`${o.n}-${o.draft}`} c={c} o={o} d={d} />)}</div>
+      )}
+      {c.final && <p className="mt-3 text-[13.5px]"><a className="font-semibold text-accent-strong hover:underline" href={fileUrl(c.final)} target="_blank" rel="noreferrer">Open the finished cover</a> (1080 × 1920, saved in Final Covers)</p>}
+      {!working && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {c.options?.length > 0 && <button disabled={act.busy || d.busy} onClick={() => setAsking(!asking)} className={btn}>Ask for changes</button>}
+          {c.options?.length > 0 && (c.backdrop?.scene || []).length >= 0 && p?.backdrop?.scene && (
+            <button disabled={act.busy} onClick={() => act.run(`/api/clip-covers/${c.id}/new-scene`)} className={btn}><ImagePlus size={13} aria-hidden />Another AI scene</button>
+          )}
+          <button disabled={act.busy} onClick={() => act.run(`/api/clip-covers/${c.id}/remove`)} className={btn}><Trash2 size={13} aria-hidden />Take off this page</button>
+        </div>
+      )}
+      {asking && (
+        <div className="mt-3">
+          <label className="text-[13px] font-semibold" htmlFor={`ch-${c.id}`}>What should change? Claude plans the covers again with your words.</label>
+          <textarea id={`ch-${c.id}`} value={words} onChange={(e) => setWords(e.target.value)} rows={3}
+            className="mt-1 w-full rounded-xl border border-line bg-canvas p-2 text-[14px]" placeholder="For example: more serious, and put a picture of the stock market behind them." />
+          <button disabled={act.busy || !words.trim()} onClick={async () => { if (await act.run(`/api/clip-covers/${c.id}/changes`, { text: words })) { setWords(''); setAsking(false) } }}
+            className={`${primary} mt-2`}>Send to Claude</button>
+        </div>
+      )}
+      {c.transcript_text && (
+        <div className="mt-3"><Collapse summary="What is said in the clip"><pre className="whitespace-pre-wrap font-sans text-[13.5px]">{c.transcript_text}</pre></Collapse></div>
+      )}
+      <div className="mt-2"><Problem text={act.err} /></div>
+    </Card>
+  )
+}
+
+export default function ClipCovers() {
+  const q = useCovers()
+  const act = useAct()
+  if (q.isLoading) return <Loading what="Reading the clips" />
+  if (q.error) return <ErrorBox error={q.error} what="clip covers" />
+  const d = q.data as R
+  const clips = d.clips as R[]
+  const fresh = clips.filter((c) => c.status === 'new').length
+  return (
+    <div>
+      <PageHeader title="Clip covers" sub={<>Covers for the clips page on Instagram. Podcast Brain listens to each clip, works out its mood, and makes three covers: {d.host} and the guest with expressions that match, a picture of what the clip is about when that helps, and at most {d.max_words} words that make people want to watch.</>} />
+
+      <ol className="mb-6 grid gap-3 md:grid-cols-3" aria-label="How it works">
+        {[
+          ['Drop clips in', 'Put finished clips in the clips folder and press Check for new clips.'],
+          ['Make covers', 'Press Make covers. It writes down what is said, picks the mood and makes three covers. A few minutes per clip.'],
+          ['Pick one', 'Swap photos, the picture or the words until it feels right, then press Pick this cover. It is saved ready to upload.'],
+        ].map(([t, s], i) => (
+          <li key={t} className="flex gap-3 rounded-2xl border border-line bg-surface p-4">
+            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent-soft font-display text-[14px] font-bold text-accent-strong">{i + 1}</span>
+            <div><div className="text-[14.5px] font-semibold">{t}</div><div className="mt-0.5 text-[13px] text-muted">{s}</div></div>
+          </li>
+        ))}
+      </ol>
+
+      <div className="grid gap-4">
+        <Cutouts d={d} />
+        <Folders d={d} />
+        <Look d={d} />
+      </div>
+
+      <H2 right={
+        <div className="flex gap-2">
+          <button disabled={act.busy} onClick={() => act.run('/api/clip-covers/check')} className={btn}><FolderSearch size={14} aria-hidden />Check for new clips</button>
+          {fresh > 1 && <button disabled={act.busy || d.busy} onClick={() => act.run('/api/clip-covers/make-all')} className={btn}><Sparkles size={14} aria-hidden />Make covers for all {fresh} new clips</button>}
+        </div>
+      }>Clips</H2>
+      <Problem text={act.err} />
+      {clips.length === 0 && <Empty title="No clips yet." next="Put clips in the clips folder, then press Check for new clips." />}
+      <div className="grid gap-4">{clips.map((c) => <Clip key={c.id} c={c} d={d} />)}</div>
+    </div>
+  )
+}

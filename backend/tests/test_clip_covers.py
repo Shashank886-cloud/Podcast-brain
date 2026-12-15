@@ -72,7 +72,7 @@ def _plan(cc, hooks=("World War 3?", "Putin's real plan", "Nobody saw this")):
     st = cc.load()
     dean = [k for k, v in st["photos"].items() if v["person"] == "Dean Graziosi"]
     him = [k for k, v in st["photos"].items() if v["person"] == "Himeesh"]
-    return {"mood": "serious", "why": "Nuclear threat talk.", "line": "वो न्यूक्लियर यूज़ कर सकते हैं", "guest": "Dean Graziosi",
+    return {"mood": "serious", "pillar": "other", "why": "Nuclear threat talk.", "line": "वो न्यूक्लियर यूज़ कर सकते हैं", "guest": "Dean Graziosi",
             "backdrop": {"famous": ["Vladimir Putin"], "scene": "a nuclear mushroom cloud over a dark city", "scene_search": "nuclear explosion"},
             "options": [{"layout": lay, "hook": h, "accent": h.split()[-1], "host_photo": him[0] if lay != "solo" else "",
                          "guest_photo": dean[0], "why": "fear"} for lay, h in zip(("duo", "solo", "scene"), hooks)]}
@@ -260,16 +260,52 @@ def test_the_guest_can_be_changed(cc, ready):
         cc.set_guest(ready, "Nobody")
 
 
-def test_every_look_and_layout_draws(cc, ready):
+def test_every_topic_and_layout_draws(cc, ready):
     c = cc.get(ready)
     st = cc.load()
-    for style in cc.STYLES:
-        st["settings"]["style"] = style
+    for pillar in cc.PILLARS:
         for lay in cc.LAYOUTS:
             o = dict(c["options"][0], layout=lay)
-            im = cc.render(c, o, 1.0, st)
+            im = cc.render(dict(c, pillar=pillar), o, 1.0, st)
             assert im.size == (1080, 1920)
-    assert set(cc.style_samples()) == set(cc.STYLES)
+    assert set(cc.style_samples()) == set(cc.PILLARS)
+
+
+def test_the_old_default_name_becomes_the_full_name(cc):
+    st = cc.load()
+    st["settings"]["brand"] = "HIMEESH"
+    cc.save(st)
+    assert cc.load()["settings"]["brand"] == "HIMEESH MADAAN"
+
+
+def _has_colour(im, rgb, tol=12):
+    small = im.convert("RGB").resize((270, 480))
+    return any(all(abs(a - b) <= tol for a, b in zip(px, rgb)) for px in small.get_flattened_data())
+
+
+def test_the_book_look_and_the_topic_colour(cc, ready):
+    """The book's yellow band and Himeesh's name are on every cover; the payoff line takes the topic's colour."""
+    c = cc.get(ready)
+    st = cc.load()
+    assert st["settings"]["style"] == "Blueprint" and st["settings"]["brand"] == "HIMEESH MADAAN"
+    o = c["options"][0]
+    money = cc.render(dict(c, pillar="money"), o, 1.0, st)
+    love = cc.render(dict(c, pillar="relationships"), o, 1.0, st)
+    yellow = cc.STYLES["Blueprint"]["band"]
+    for im in (money, love):
+        assert im.getpixel((540, 1560)) == yellow            # the band
+    assert _has_colour(money, cc.PILLARS["money"]["colour"]) and not _has_colour(money, cc.PILLARS["relationships"]["colour"])
+    assert _has_colour(love, cc.PILLARS["relationships"]["colour"])
+
+
+def test_claude_picks_the_topic_and_the_editor_can_change_it(cc, ready):
+    c = cc.get(ready)
+    assert c["pillar"] == "other" and "the topic: everything else" in c["message"]
+    first = c["options"][0]["draft"]
+    c = cc.set_pillar(ready, "mindset")
+    assert c["pillar"] == "mindset" and c["options"][0]["draft"] != first
+    with pytest.raises(cc.CoverProblem):
+        cc.set_pillar(ready, "sports")
 
 
 def test_settings(cc, tmp_path):
@@ -280,7 +316,7 @@ def test_settings(cc, tmp_path):
     assert cc.set_settings(inbox_path=str(d))["inbox"] == str(d)
     with pytest.raises(cc.CoverProblem):
         cc.set_settings(style="Neon")
-    assert cc.set_settings(style="Cinema")["settings"]["style"] == "Cinema"
+    assert cc.set_settings(brand="Him-eesh Madaan")["settings"]["brand"] == "Him-eesh Madaan"
 
 
 def test_cutouts_keep_the_person_not_the_sofa(cc):
@@ -311,8 +347,10 @@ def test_routes(cc, monkeypatch, tmp_path):
     _clip(cc)
     assert api.post("/api/clip-covers/check").json()["added"] == 1
     d = api.get("/api/clip-covers").json()
-    assert d["max_words"] == 4 and set(d["styles"]) == {"Ink", "Signal", "Cinema"}
+    assert d["max_words"] == 4 and set(d["styles"]) == {"Blueprint"}
+    assert set(d["pillars"]) == {"relationships", "money", "mindset", "other"}
     cid = d["clips"][0]["id"]
     r = api.post(f"/api/clip-covers/{cid}/1/words", json={"hook": "a b c d e"})
     assert r.status_code == 400
+    assert api.post(f"/api/clip-covers/{cid}/pillar", json={"pillar": "sports"}).status_code == 400
     assert api.get("/api/clip-covers/file", params={"path": "../../etc/passwd"}).status_code == 404

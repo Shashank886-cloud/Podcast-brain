@@ -78,24 +78,25 @@ MOODS = {   # mood -> accent colour, and the photo expressions that fit it, best
 EXPRESSIONS = ("serious", "intense", "thoughtful", "sad", "neutral", "confident", "smiling", "laughing", "surprised", "shocked")
 LAYOUTS = ("duo", "solo", "scene")
 
-# Three starting directions for the house look (Shashank, 2026-12-15: his reference covers are a guide to what works,
-# not a look to copy). All are dark and poster-like: cut-out people at the bottom, the story's picture on top melting
-# into black, two lines of words with the payoff line in the accent, "Ft. <guest>" under them and the show's mark top
-# left. One look is used for every cover, so the grid reads as one show; the mood changes only the accent colour.
+# The house look, "Blueprint" (Shashank, 2026-12-15): premium and classy branding for Himeesh Madaan, taken from his
+# book The Manifestation Blueprint: deep black, the book's yellow, clean tall capitals (Oswald, open licence) and a clean
+# background. Himeesh's name sits at the top like the book's author line, and every cover has the book's yellow band,
+# here carrying "FT. <guest>". Topic pictures are turned black-and-white so the only colours are the brand's.
 STYLES = {
-    "Ink": {"base": (9, 9, 11), "text": (255, 255, 255), "font": "Inter-ExtraBold", "weight": "ExtraBold",
-            "accent_font": "Inter-ExtraBold", "accent_weight": "ExtraBold", "accent_scale": 1.0, "accent_gap": 1.0,
-            "accent_box": False, "desat": 0.35, "tint": 0.15, "dim": 0.3, "rim": True,
-            "about": "Clean and bold: white words, the payoff line in the mood's colour. Serious and documentary."},
-    "Signal": {"base": (8, 8, 10), "text": (255, 255, 255), "font": "PBCaptions-ExtraBold", "weight": "ExtraBold",
-               "accent_font": "PBCaptions-ExtraBold", "accent_weight": "ExtraBold", "accent_scale": 1.0, "accent_gap": 1.12,
-               "accent_box": True, "desat": 0.55, "tint": 0.35, "dim": 0.25, "rim": False,
-               "about": "Loud: heavy words, the payoff line in a bright box of the mood's colour. Stops the scroll."},
-    "Cinema": {"base": (11, 9, 9), "text": (255, 255, 255), "font": "Manrope", "weight": "ExtraBold",
-               "accent_font": "Lora", "accent_weight": "Bold", "accent_scale": 1.3, "accent_gap": 1.0,
-               "accent_box": False, "desat": 0.2, "tint": 0.1, "dim": 0.3, "rim": True,
-               "about": "Film-poster feel: modern words, the payoff line large in a serif. Emotional and premium."},
+    "Blueprint": {"base": (10, 10, 11), "text": (246, 244, 240), "band": (240, 192, 47), "band_text": (10, 10, 11),
+                  "name": (240, 192, 47), "glow": (70, 58, 30), "desat": 1.0, "tint": 0.0, "dim": 0.45, "rim": False,
+                  "about": "Black, the yellow of Himeesh's book, clean tall capitals and the yellow band on every cover."},
 }
+# The payoff line's colour says what the clip is about (Shashank, 2026-12-15: "red when it comes to love/relationships,
+# green for money ... blue for anything that talks about mindset"; deeper, classy shades, and the book's yellow for
+# everything else). The name and the band never change, so the grid stays one show.
+PILLARS = {
+    "relationships": {"colour": (206, 58, 74), "label": "Relationships", "about": "love, relationships, family, human connection"},
+    "money": {"colour": (30, 170, 112), "label": "Money", "about": "money mindset, entrepreneurship, business, finance"},
+    "mindset": {"colour": (64, 122, 222), "label": "Mindset", "about": "mindset, psychology, the brain, thought processes"},
+    "other": {"colour": (240, 192, 47), "label": "Everything else", "about": "anything else: news, health, career stories, spirituality"},
+}
+BRAND = "HIMEESH MADAAN"
 
 _lock = threading.RLock()
 _running: set[str] = set()
@@ -156,10 +157,9 @@ def load() -> dict:
             st = {}
     st.setdefault("settings", {})
     st["settings"].setdefault("inbox", "")
-    st["settings"].setdefault("style", "Ink")
-    if st["settings"]["style"] not in STYLES:
-        st["settings"]["style"] = "Ink"
-    st["settings"].setdefault("brand", host().upper())
+    st["settings"]["style"] = "Blueprint"
+    if st["settings"].get("brand") in (None, host().upper()):   # the earlier default was the first name alone
+        st["settings"]["brand"] = BRAND
     st.setdefault("clips", [])
     st.setdefault("photos", {})
     st.setdefault("cutouts", {"status": "off", "message": ""})
@@ -232,7 +232,7 @@ def set_settings(*, inbox_path: str | None = None, style: str | None = None, bra
             s["inbox"] = str(Path(v).expanduser()) if v else ""
         if style is not None:
             if style not in STYLES:
-                raise CoverProblem("That look isn't one of the three.")
+                raise CoverProblem("That look isn't available.")
             s["style"] = style
         if brand is not None:
             b = brand.strip()
@@ -388,6 +388,7 @@ def _make(cid: str):
         st = load()
         c = _clip(st, cid)
         c["plan"], c["backdrop"], c["guest"] = plan, bd, plan.get("guest") or c.get("guest") or ""
+        c["pillar"] = plan["pillar"]
         c["options"] = [_option_from(o, i + 1, bd, plan, c["guest"], st) for i, o in enumerate(plan["options"])]
         c["final"] = None
         save(st)
@@ -397,7 +398,8 @@ def _make(cid: str):
     note = (f" Add your own photo of {', '.join(missing)} to People Photos (a folder named after them): a freely "
             "licensed stand-in is used until then." if missing else "")
     _update(cid, status="ready", finished_at=now(),
-            message=f"Three covers are ready. The mood: {plan['mood']}. Swap anything, then pick one.{note}")
+            message=f"Three covers are ready. The mood: {plan['mood']}; the topic: {PILLARS[plan['pillar']]['label'].lower()}. "
+                    f"Swap anything, then pick one.{note}")
 
 
 # ------------------------------------------------------------------ transcribing
@@ -598,6 +600,7 @@ The host is always {host}. The guests we have photos of: {guests}. {guest_hint}
 
 Work out:
 1. mood: the clip's emotional angle, one of {moods}.
+   pillar: what the clip is about, one of: {pillars}. This sets the colour of the cover's words.
 2. why: one plain sentence on why, and line: the words from the transcript that carry it (as said).
 3. guest: which of the guests above speaks in this clip ("" if none of them).
 4. backdrop: the picture at the top of the cover, behind the people.
@@ -621,7 +624,7 @@ Work out:
 {changes}
 Answer with one JSON block and nothing after it:
 ```json
-{{"mood": "...", "why": "...", "line": "...", "guest": "...",
+{{"mood": "...", "pillar": "...", "why": "...", "line": "...", "guest": "...",
   "backdrop": {{"famous": [], "scene": "", "scene_search": ""}},
   "options": [{{"layout": "duo", "hook": "...", "accent": "...", "host_photo": "...", "guest_photo": "...", "why": "..."}}]}}
 ```"""
@@ -662,6 +665,8 @@ def check_plan(p: dict, st: dict) -> list[str]:
     probs = []
     if p.get("mood") not in MOODS:
         probs.append(f"mood must be one of {', '.join(MOODS)}.")
+    if p.get("pillar") not in PILLARS:
+        probs.append(f"pillar must be one of {', '.join(PILLARS)}.")
     names = {x["name"] for x in people()}
     if p.get("guest") and p["guest"] not in names:
         probs.append(f"guest \"{p['guest']}\" isn't one of the people with photos.")
@@ -698,7 +703,8 @@ def _plan(cid: str, work: Path) -> dict:
     hint = (f"The editor says the guest is {c['guest']}." if c.get("guest")
             else f"The clip's file name is \"{c['name']}\", which may name the guest.")
     text = PLAN_PROMPT.format(host=host(), guests=", ".join(guests) or "(none yet)", guest_hint=hint, moods=", ".join(MOODS),
-                              n=OPTIONS, max_words=MAX_WORDS, changes=changes)
+                              n=OPTIONS, max_words=MAX_WORDS, changes=changes,
+                              pillars="; ".join(f"{k} ({v['about']})" for k, v in PILLARS.items()))
     plan = _json(_ask(folder, text))
     for _ in range(MAX_FIX_TURNS):
         probs = check_plan(plan, st)
@@ -706,7 +712,9 @@ def _plan(cid: str, work: Path) -> dict:
             break
         plan = _json(_ask(folder, "Your plan has these problems. Fix them and answer with the whole plan again as one JSON block:\n"
                           + "\n".join(f"- {x}" for x in probs)))
-    hard = [x for x in check_plan(plan, st) if "hook" in x or "layout" in x or "exactly" in x or "mood" in x]
+    hard = [x for x in check_plan(plan, st) if "hook" in x or "layout" in x or "exactly" in x or x.startswith("mood")]
+    if plan.get("pillar") not in PILLARS:
+        plan["pillar"] = "other"
     if hard:
         raise CoverProblem("Claude's plan still broke the cover rules: " + " ".join(hard[:3]) + " Press Make covers again.")
     if plan.get("guest") not in {x["name"] for x in people()}:
@@ -1036,9 +1044,14 @@ def _mix(a, b, t: float):
     return tuple(int(a[i] * (1 - t) + b[i] * t) for i in range(3))
 
 
-def palette(style: str, mood: str) -> dict:
-    s = dict(STYLES.get(style) or STYLES["Ink"])
-    s["accent"] = s.get("fixed_accent") or MOODS.get(mood, MOODS["curious"])[0]
+def pillar_of(c: dict) -> str:
+    p = c.get("pillar") or (c.get("plan") or {}).get("pillar")
+    return p if p in PILLARS else "other"
+
+
+def palette(style: str, pillar: str) -> dict:
+    s = dict(STYLES.get(style) or STYLES["Blueprint"])
+    s["accent"] = PILLARS.get(pillar, PILLARS["other"])["colour"]
     return s
 
 
@@ -1083,8 +1096,8 @@ def _backdrop(c: dict, o: dict, pal: dict, w: int, h: int, s: float, st: dict) -
             pass
     else:   # no scene: a soft light in the mood's colour, high up, so the dark isn't flat
         glow = Image.new("L", (w, h), 0)
-        ImageDraw.Draw(glow).ellipse((-w * 0.3, -h * 0.15, w * 1.3, h * 0.55), fill=60)
-        canvas = Image.composite(Image.new("RGB", (w, h), _mix(pal["accent"], base, 0.55)), canvas,
+        ImageDraw.Draw(glow).ellipse((-w * 0.1, h * 0.18, w * 1.1, h * 0.7), fill=48)
+        canvas = Image.composite(Image.new("RGB", (w, h), pal.get("glow") or _mix(pal["accent"], base, 0.55)), canvas,
                                  glow.filter(ImageFilter.GaussianBlur(w * 0.2)))
     # famous people: cut out, large and faded behind everyone, in the top half
     spots = [(0.5,)] if len(famous) == 1 else [(0.27,), (0.73,)]
@@ -1225,8 +1238,17 @@ def _place_person(canvas: Image.Image, key: str, st: dict, pal: dict, *, cx: flo
     return True
 
 
-def _fit_line(draw, text: str, fam: str, weight: str, maxw: int, size: int, min_size: int):
-    while size > min_size and draw.textlength(text, font=font(fam, size, weight)) > maxw:
+def _spaced(draw, cx: float, base: float, text: str, f, fill, track: float) -> None:
+    """Capitals with letter spacing, centred on cx, sitting on the baseline."""
+    widths = [draw.textlength(ch, font=f) for ch in text]
+    x = cx - (sum(widths) + track * (len(text) - 1)) / 2
+    for ch, cw in zip(text, widths):
+        draw.text((x, base), ch, font=f, fill=fill, anchor="ls")
+        x += cw + track
+
+
+def _fit_size(draw, text: str, weight: str, maxw: int, size: int, min_size: int, track: float = 0) -> int:
+    while size > min_size and draw.textlength(text, font=font("Oswald", size, weight)) + track * max(0, len(text) - 1) > maxw:
         size -= 3
     return size
 
@@ -1235,8 +1257,7 @@ def render(c: dict, o: dict, scale: float = DRAFT, st: dict | None = None) -> Im
     st = st or load()
     s = scale
     w, h = round(W * s), round(H * s)
-    mood = (c.get("plan") or {}).get("mood", "curious")
-    pal = palette(st["settings"]["style"], mood)
+    pal = palette(st["settings"]["style"], pillar_of(c))
     canvas = _backdrop(c, o, pal, w, h, s, st)
     lay = o.get("layout") if o.get("layout") in LAYOUT_SPOTS else "duo"
     spots = LAYOUT_SPOTS[lay]
@@ -1257,42 +1278,38 @@ def render(c: dict, o: dict, scale: float = DRAFT, st: dict | None = None) -> Im
             cx, ft, fh = spots["guest"] if both else (540, spots["guest"][1], spots["guest"][2])
             _place_person(canvas, guest_key, st, pal, cx=cx, face_top=ft, face_h=fh, s=s,
                           flip=both and _faces_away(st, guest_key, toward="right"))
-    # the bottom goes dark under the words, over the people's bodies
-    canvas = Image.composite(Image.new("RGB", (w, h), pal["base"]), canvas, _vfade(w, h, 0.66, 0.83))
+    # the bottom goes black under the words, over the people's bodies
+    canvas = Image.composite(Image.new("RGB", (w, h), pal["base"]), canvas, _vfade(w, h, 0.6, 0.78))
     draw = ImageDraw.Draw(canvas)
+    # Himeesh's name, like the book's author line
+    brand = (st["settings"].get("brand") or BRAND).upper()
+    if brand:
+        tr = 9 * s
+        _spaced(draw, w / 2, round((SAFE_TOP + 90) * s), brand, font("Oswald", round(46 * s), "SemiBold"), pal["name"], tr)
+    # the yellow band, like the book's subtitle band, with the guest
+    band_top, band_h = round(1545 * s), round(92 * s)
+    draw.rectangle((0, band_top, w, band_top + band_h), fill=pal["band"])
+    guest = (c.get("guest") or "").upper()
+    ft = f"FT. {guest}" if guest else f"THE {brand} PODCAST" if brand else ""
+    if ft:
+        tr = 5 * s
+        size = _fit_size(draw, ft, "SemiBold", round(980 * s), round(50 * s), round(28 * s), tr)
+        _spaced(draw, w / 2, band_top + round(64 * s), ft, font("Oswald", size, "SemiBold"), pal["band_text"], tr)
+    # the words: a white first line in spaced capitals, the payoff big in the pillar's colour (THE MANIFESTATION / BLUEPRINT)
     line1, line2 = accent_split(o.get("hook") or "", o.get("accent") or "")
-    maxw = round(940 * s)
-    big = round((132 if lay != "scene" else 140) * s)
-    f1 = (pal["font"], pal["weight"])
-    f2 = (pal["accent_font"], pal["accent_weight"])
-    size2 = _fit_line(draw, line2, *f2, maxw, round(big * pal["accent_scale"]), round(60 * s)) if line2 else 0
-    size1 = _fit_line(draw, line1, *f1, maxw, big, round(60 * s)) if line1 else 0
-    if line1 and line2:
-        size1 = size2 = min(size1, round(size2 / pal["accent_scale"])) if pal["accent_scale"] == 1 else size1
-    guest_name = c.get("guest") or ""
-    ft_line = f"Ft. {guest_name}" if guest_name else ""
-    base2 = round((SAFE_BOTTOM - (95 if ft_line else 40)) * s)
-    base1 = base2 - round(size2 * pal["accent_gap"]) if line2 else base2
-    shadow = round(5 * s)
-    for text, (fam, wt), size, base, colour in ((line1, f1, size1, base1, pal["text"]), (line2, f2, size2, base2, pal["accent"])):
-        if not text:
-            continue
-        f = font(fam, size, wt)
-        x = (w - draw.textlength(text, font=f)) / 2
-        if pal["accent_box"] and colour == pal["accent"]:
-            tw = draw.textlength(text, font=f)
-            pad = round(size * 0.16)
-            draw.rounded_rectangle((x - pad, base - round(size * 0.84), x + tw + pad, base + round(size * 0.2)),
-                                   round(size * 0.14), fill=pal["accent"])
-            draw.text((x, base), text, font=f, fill=(14, 14, 14), anchor="ls")
-            continue
-        draw.text((x + shadow, base + shadow), text, font=f, fill=(0, 0, 0), anchor="ls")
-        draw.text((x, base), text, font=f, fill=colour, anchor="ls")
-    if ft_line:
-        ff = font("Inter", round(38 * s), "Medium")
-        draw.text(((w - draw.textlength(ft_line, font=ff)) / 2, round((SAFE_BOTTOM - 22) * s)), ft_line, font=ff,
-                  fill=_mix(pal["text"], pal["base"], 0.2), anchor="ls")
-    _mark(canvas, st, pal, s)
+    line1, line2 = line1.upper(), line2.upper()
+    maxw = round(920 * s)
+    base2 = band_top - round(34 * s)
+    if line2:
+        size2 = _fit_size(draw, line2, "Bold", maxw, round((260 if lay == "scene" else 240) * s), round(80 * s))
+        draw.text((w / 2, base2), line2, font=font("Oswald", size2, "Bold"), fill=pal["accent"], anchor="ms")
+        top2 = base2 - round(size2 * 0.74)
+    else:
+        top2 = base2
+    if line1:
+        tr = 4 * s
+        size1 = _fit_size(draw, line1, "Medium", maxw, round(104 * s), round(44 * s), tr)
+        _spaced(draw, w / 2, top2 - round(26 * s), line1, font("Oswald", size1, "Medium"), pal["text"], tr)
     return canvas
 
 
@@ -1303,49 +1320,14 @@ def _faces_away(st: dict, key: str, toward: str) -> bool:
     return other in ang and toward not in ang
 
 
-def brand_logo() -> Path | None:
-    for d in (root() / "Brand", config.library() / "Brand"):
-        if d.is_dir():
-            for p in sorted(d.iterdir()):
-                if p.suffix.lower() == ".png" and not p.name.startswith("."):
-                    return p
-    return None
-
-
-def _mark(canvas: Image.Image, st: dict, pal: dict, s: float):
-    """The show's mark, the same on every cover, top left inside the grid's band: the logo from the Brand folder if
-    there is one (a PNG with transparency), else the name in letters."""
-    w = canvas.width
-    logo = brand_logo()
-    x0, y0 = round(64 * s), round((SAFE_TOP + 48) * s)
-    if logo:
-        try:
-            im = Image.open(logo).convert("RGBA")
-            r = round(84 * s) / im.height
-            im = im.resize((max(1, round(im.width * r)), round(84 * s)), Image.LANCZOS)
-            canvas.paste(im, (x0, y0), im)
-            return
-        except OSError:
-            pass
-    brand = (st["settings"].get("brand") or "").upper()
-    if not brand:
-        return
-    draw = ImageDraw.Draw(canvas)
-    f = font("Inter-ExtraBold", round(40 * s))
-    spaced = " ".join(brand)
-    draw.rectangle((x0, y0 + round(4 * s), x0 + round(8 * s), y0 + round(44 * s)), fill=pal["accent"])
-    draw.text((x0 + round(22 * s), y0), spaced, font=f, fill=(255, 255, 255))
-
-
 def draw_option(cid: str, n: int) -> None:
     st = load()
     c = _clip(st, cid)
     o = _opt(c, n)
     d = root() / "work" / cid / "drafts"
     d.mkdir(parents=True, exist_ok=True)
-    logo = brand_logo()
-    stamp = hashlib.sha1(json.dumps([o, st["settings"], (c.get("plan") or {}).get("mood"), c.get("guest"),
-                                     bool(seg_model()), str(logo and logo.stat().st_mtime)], sort_keys=True).encode()).hexdigest()[:8]
+    stamp = hashlib.sha1(json.dumps([o, st["settings"], pillar_of(c), c.get("guest"), bool(seg_model()), DRAW_VERSION],
+                                    sort_keys=True).encode()).hexdigest()[:8]
     dest = d / f"cover-{n}-{stamp}.jpg"
     if not dest.exists():
         render(c, o, DRAFT, st).save(dest, quality=88)
@@ -1358,6 +1340,9 @@ def draw_option(cid: str, n: int) -> None:
         save(st)
 
 
+DRAW_VERSION = 2   # bump when the drawing changes, so old drafts are drawn again
+
+
 def redraw_all():
     for c in load()["clips"]:
         if c["status"] in ("ready", "picked") and c.get("options"):
@@ -1368,20 +1353,34 @@ def redraw_all():
                     pass
 
 
+def set_pillar(cid: str, pillar: str) -> dict:
+    """What the clip is about, which sets the payoff line's colour. Claude picks it; the editor can change it."""
+    if pillar not in PILLARS:
+        raise CoverProblem("That isn't one of the four topics.")
+    with _lock:
+        st = load()
+        c = _clip(st, cid)
+        if c["status"] == "working":
+            raise CoverProblem("Claude is working on this clip. Wait for it to finish.")
+        c["pillar"] = pillar
+        save(st)
+    for o in get(cid).get("options") or []:
+        draw_option(cid, o["n"])
+    return get(cid)
+
+
 def style_samples() -> dict:
-    """One sample per house look, drawn on the newest clip's first cover, for picking the look side by side."""
+    """The newest clip's first cover in each topic colour, so the page can show how the four look side by side."""
     st = load()
     c = next((c for c in st["clips"] if c.get("options")), None)
     if not c:
         return {}
     out = {}
-    d = root() / "work" / "style-samples"
+    d = root() / "work" / "pillar-samples"
     d.mkdir(parents=True, exist_ok=True)
-    for name in STYLES:
-        st2 = json.loads(json.dumps(st))
-        st2["settings"]["style"] = name
+    for name in PILLARS:
         dest = d / f"{name}.jpg"
-        render(c, c["options"][0], 0.34, st2).save(dest, quality=85)
+        render(dict(c, pillar=name), c["options"][0], 0.34, st).save(dest, quality=85)
         out[name] = _rel(dest)
     return out
 
@@ -1461,6 +1460,7 @@ def status() -> dict:
         x = {k: v for k, v in c.items() if k != "transcript"}
         x["transcript_text"] = transcript_text(c) if c.get("transcript") else ""
         x["file_found"] = Path(c["file"]).is_file()
+        x["pillar"] = pillar_of(c)
         for o in x.get("options") or []:
             o["host_photo_file"] = photos.get(o.get("host_photo") or "", {}).get("file")
             o["guest_photo_file"] = photos.get(o.get("guest_photo") or "", {}).get("file")
@@ -1470,5 +1470,6 @@ def status() -> dict:
     return {"folder": str(root()), "inbox": str(inbox()), "inbox_custom": bool(st["settings"].get("inbox")),
             "photos_folder": str(photos_dir()), "final_folder": str(final_dir()), "host": host(),
             "settings": st["settings"], "styles": {k: v["about"] for k, v in STYLES.items()},
+            "pillars": {k: {"label": v["label"], "about": v["about"], "colour": "#%02x%02x%02x" % v["colour"]} for k, v in PILLARS.items()},
             "moods": list(MOODS), "layouts": list(LAYOUTS), "max_words": MAX_WORDS,
             "people": people(), "clips": clips, "busy": bool(busy()), "cutouts": {**cut, "size": SEG_SIZE}}

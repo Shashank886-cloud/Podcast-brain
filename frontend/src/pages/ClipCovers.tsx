@@ -74,7 +74,7 @@ function Folders({ d }: { d: R }) {
               className="mt-1 w-full rounded-xl border border-line bg-canvas p-2 text-[13.5px]" />
           </div>
           <div>
-            <label htmlFor="brand" className="text-[13px] font-semibold">Name on every cover (used until a logo is added to the Brand folder)</label>
+            <label htmlFor="brand" className="text-[13px] font-semibold">Name at the top of every cover</label>
             <input id="brand" value={brand} onChange={(e) => setBrand(e.target.value)} maxLength={24}
               className="mt-1 w-full rounded-xl border border-line bg-canvas p-2 text-[13.5px]" />
           </div>
@@ -87,28 +87,27 @@ function Folders({ d }: { d: R }) {
 }
 
 function Look({ d }: { d: R }) {
-  const act = useAct()
-  const samples = useQuery({ queryKey: ['clip-covers-samples', d.settings.style, (d.clips as R[]).length], queryFn: () => get<R>('/api/clip-covers/samples') })
+  const samples = useQuery({ queryKey: ['clip-covers-samples', (d.clips as R[]).length], queryFn: () => get<R>('/api/clip-covers/samples') })
   const s = samples.data as R | undefined
+  const pillars = d.pillars as Record<string, R>
   return (
     <Card>
-      <h2 className="font-display text-[17px] font-bold">The look</h2>
-      <p className="mt-1 text-[14px] text-muted">One look is used on every cover, so the clips page reads as one show. The mood of each clip changes only the accent colour.</p>
-      <div className="mt-3 grid gap-3 sm:grid-cols-3" role="radiogroup" aria-label="House look">
-        {Object.entries(d.styles as Record<string, string>).map(([name, about]) => {
-          const on = d.settings.style === name
-          return (
-            <button key={name} role="radio" aria-checked={on} disabled={act.busy} onClick={() => act.run('/api/clip-covers/settings', { style: name })}
-              className={`rounded-2xl border p-3 text-left ${on ? 'border-accent-strong ring-2 ring-accent-soft' : 'border-line hover:border-accent'}`}>
-              {s?.[name] ? <img src={fileUrl(s[name])} alt={`${name} sample cover`} className="mb-2 w-full rounded-lg" /> : null}
-              <div className="flex items-center gap-1.5 text-[14.5px] font-semibold">{on && <Check size={15} aria-hidden />}{name}</div>
-              <div className="mt-0.5 text-[13px] text-muted">{about}</div>
-            </button>
-          )
-        })}
+      <h2 className="font-display text-[17px] font-bold">The look: Blueprint</h2>
+      <p className="mt-1 text-[14px] text-muted">
+        Taken from Himeesh's book The Manifestation Blueprint: black, the book's yellow and clean tall capitals, with "{d.settings.brand}" at the
+        top and the yellow band on every cover. Only the big last line changes colour, by what the clip is about. Claude picks the topic; you
+        can change it on each clip.
+      </p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-4">
+        {Object.entries(pillars).map(([key, p]) => (
+          <div key={key} className="rounded-2xl border border-line p-3">
+            {s?.[key] ? <img src={fileUrl(s[key])} alt={`${p.label} sample cover`} className="mb-2 w-full rounded-lg" /> : null}
+            <div className="flex items-center gap-2 text-[14.5px] font-semibold"><span aria-hidden className="h-3 w-3 rounded-full" style={{ background: p.colour }} />{p.label}</div>
+            <div className="mt-0.5 text-[13px] text-muted">{p.about}</div>
+          </div>
+        ))}
       </div>
       {!s || Object.keys(s).length === 0 ? <p className="mt-2 text-[13px] text-muted">Samples appear here once the first clip has covers.</p> : null}
-      <div className="mt-2"><Problem text={act.err} /></div>
     </Card>
   )
 }
@@ -208,6 +207,14 @@ function Clip({ c, d }: { c: R; d: R }) {
             <button disabled={act.busy || d.busy || !c.file_found} onClick={() => act.run(`/api/clip-covers/${c.id}/make`)} className={primary}>
               {c.options?.length ? <><RefreshCw size={15} aria-hidden />Make new covers</> : <><Wand2 size={15} aria-hidden />Make covers</>}
             </button>
+          )}
+          {c.options?.length > 0 && (
+            <label className="text-[12.5px] text-muted">Topic{' '}
+              <select value={c.pillar || 'other'} disabled={act.busy || working} onChange={(e) => act.run(`/api/clip-covers/${c.id}/pillar`, { pillar: e.target.value })}
+                className="rounded-lg border border-line bg-canvas px-2 py-1 text-[12.5px] font-semibold text-ink">
+                {Object.entries(d.pillars as Record<string, R>).map(([k, p]) => <option key={k} value={k}>{p.label}</option>)}
+              </select>
+            </label>
           )}
           {guests.length > 0 && (
             <label className="text-[12.5px] text-muted">Guest{' '}

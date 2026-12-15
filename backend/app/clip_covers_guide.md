@@ -18,7 +18,15 @@ A cover has one job: make someone scrolling stop and tap. On Discover and on the
 - **Never claim what the clip doesn't say.** The words may ask or tease, but a statement must be true to the clip. If the guest says "it could lead to war", "World War 3?" is fine; "War starts tomorrow" is not.
 - **Roman script only:** English, or everyday Hinglish the way the show writes its captions ("Paisa kahan gaya?"). Never Devanagari.
 - Use sentence case, no hashtags and no emojis. Don't repeat the reel's title word for word.
-- **The last word or two is the payoff.** It goes on the second line in the accent colour, so write the hook to land there: "Fury reveals / why he'll win" works; "Why he'll win / Fury reveals" doesn't.
+- **The last word or two is the payoff.** It goes on the second line, big and in the topic colour, so write the hook to land there: "Paisa kahan / GAYA?" works. Keep the payoff short (one or two words) so it can be big.
+
+## The topic colour (pillar)
+The cover's big payoff line is coloured by what the clip is about. Viewers learn the colours, so pick honestly:
+- **relationships** (wine-crimson): love, relationships, marriage, family, friendship, human connection
+- **money** (emerald): money mindset, wealth, entrepreneurship, business, finance, career money moves
+- **mindset** (sapphire): mindset, psychology, the brain, thought processes, habits of thinking, emotions as a mental process
+- **other** (the book's yellow): everything else, such as news and current affairs, health and fitness, spirituality, life stories
+When a clip mixes two, choose the one the hook is about.
 
 ## Faces and expressions
 - **The expression is part of the hook.** It must match the clip's mood:
@@ -53,5 +61,6 @@ Shashank's reference pages are Raj Shamani, Mel Robbins, Diary of a CEO and Prak
 - The same structure on every cover, so the grid is a recognisable brand.
 
 ## Our identity
-- The show's mark sits top left on every cover, the guest's name sits as "Ft. <guest>" under the words, and the house look stays the same on every cover. Only the mood's accent colour changes.
+- The look is "Blueprint", from Himeesh's book The Manifestation Blueprint: deep black, the book's yellow, clean tall capitals. "HIMEESH MADAAN" sits at the top like the book's author line, and the book's yellow band carries "FT. <guest>" on every cover. Only the payoff line's colour changes, by topic.
+- It is premium and classy: few words, clean space, no clutter. Topic pictures are black-and-white, so the only colours are the brand's.
 - Everything that matters (faces, words, mark) stays inside the middle 3:4 of the cover, the part the profile grid shows.

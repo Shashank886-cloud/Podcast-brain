@@ -818,6 +818,11 @@ def covers_guest(cid: str, body: dict = Body(...)):
     return _covers(clip_covers.set_guest, cid, str(body.get("guest") or ""))
 
 
+@app.post("/api/clip-covers/{cid}/pillar")
+def covers_pillar(cid: str, body: dict = Body(...)):
+    return _covers(clip_covers.set_pillar, cid, str(body.get("pillar") or ""))
+
+
 @app.post("/api/clip-covers/{cid}/changes")
 def covers_changes(cid: str, body: dict = Body(...)):
     return _covers(clip_covers.ask_for_changes, cid, str(body.get("text") or ""))

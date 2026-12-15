@@ -55,3 +55,15 @@ Shashank shared six reference reel covers ("do not copy these styles these are j
 - **Backdrop:** a generic scene at the top, made by AI when the new "Google AI pictures (Imagen)" connected tool is on (about $0.04 a picture, monthly limit, `personGeneration: dont_allow`), else a stock picture. Famous real people come only from the show's folders (`People Photos/<Full Name>` or the B-roll Library). A Commons photo stands in, marked on the page, until the show adds one.
 - **Words:** two lines, the payoff word(s) on the second line in the accent colour, "Ft. <guest>" under them, and the show's mark top left (a PNG in `Clip Covers/Brand/` or the library's `Brand/` folder replaces the name).
 - **Layouts:** duo, solo and scene (the picture leads). **Looks:** Ink, Signal and Cinema, all dark.
+
+
+## Update: the brand look "Blueprint" and topic colours (Shashank, same day)
+- Shashank asked for premium, classy branding for Himeesh Madaan, taken from his book The Manifestation Blueprint (black, the book's yellow, clean type, clean background). It replaces the three starter looks (Ink, Signal, Cinema) and the mood colours.
+- The look:
+  - "HIMEESH MADAAN" in spaced yellow capitals at the top, like the book's author line.
+  - Tall condensed capitals in Oswald (SIL Open Font License, bundled with its licence).
+  - A white first line, and the payoff line big in the topic colour.
+  - The book's yellow band with "FT. <GUEST>" at the bottom.
+  - A black background with a soft warm glow; topic pictures in black-and-white.
+- **Topic colours (pillars), Shashank's idea:** relationships crimson #CE3A4A, money emerald #1EAA70, mindset/psychology sapphire #407ADE, everything else the book's yellow #F0C02F. He agreed to the deeper shades and to the fourth colour. Claude picks the pillar in the plan; the editor can change it on the page (Topic). Only the payoff line changes, while the name and the band never do.
+- Mood still guides expressions and words but no longer sets a colour.

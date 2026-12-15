@@ -721,6 +721,19 @@ def _production(ep, step, eid):
         {"start_ms": r["start_ms"], "end_ms": r["end_ms"], "end_is_a_guess": r["end_guessed"], "text": timing.range_text(r)}
         for r in spans[c["cut_id"]]["ranges"]], "segments_without_time": spans[c["cut_id"]]["untimed_segment_ids"]}
         for c in rec["cuts"]]
+    if prd["target_object_type"] in ("REEL", "COMPILATION") and target:
+        # Each word's time in the episode, read from the audio (Whisper on this computer), so the script can cut at the
+        # exact words. Before, only reels that a check had stopped got them: Ritu's REL_0005 passed its check, so its
+        # script asked for trim points by hand and then tried to download a speech model itself (2026-12-15).
+        from .. import reel_prep
+        try:
+            reel_prep.word_times(ep, eid, target)
+        except Exception:  # noqa: BLE001 - without them the script still has the segment times
+            pass
+        wt = {c: json.loads(f.read_text(encoding="utf-8")) for c in prd.get("cut_ids") or target.get("cut_ids") or []
+              if (f := reel_prep._cache(ep) / f"{c}.json").exists()}
+        if wt:
+            rec["word_times"] = wt
     probes = {}
     d = store.episode_dir(ep)
     for a in rec["source_assets"]:
@@ -767,6 +780,10 @@ def _production(ep, step, eid):
                                   + " Also write chapters.json in the output folder: a JSON list with one entry per cut in "
                                   "order, {\"cut_id\", \"title\" (a few words), \"start_in_video_s\", \"source_start_ms\", "
                                   "\"source_end_ms\"}, where start_in_video_s is where that cut begins in the finished video."
+                                  + (" The records file has word_times: for each cut, every word with its start_ms and end_ms in "
+                                     "the episode, read from the audio on this computer. Use them for exact cut and trim points; "
+                                     "never ask for trim points by hand, and never download or install a speech model."
+                                     if rec.get("word_times") else "")
                                   + _last_failure(paths)
                                   + _finish_instructions(prd.get("target_object_type"), paths["work"])}
     return Package("Production Engine", "PRODUCTION", prd.get("task_type") or "PRODUCTION", v, {"AST": 3}, {name: rec}, [EVIDENCE_TURN],

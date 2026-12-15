@@ -62,7 +62,7 @@ class FakeClaude:
         self.asked.append(text)
         if "tagging photos" in text:
             keys = [Path(x.split(" ")[1]).stem for x in text.splitlines() if x.startswith("- photos/")]
-            exprs = ["serious", "smiling"]
+            exprs = ["serious", "thoughtful"]
             return "```json\n" + json.dumps({"photos": [{"key": k, "expression": exprs[i % 2], "angle": "front", "facing": "picture-left",
                                                          "gaze": "camera", "usable": True, "note": "ok"} for i, k in enumerate(keys)]}) + "\n```"
         if "You check pictures" in text:
@@ -74,8 +74,8 @@ class FakeClaude:
 
 def _plan(cc, hooks=("World War 3?", "Putin's real plan", "Nobody saw this")):
     st = cc.load()
-    dean = [k for k, v in st["photos"].items() if v["person"] == "Dean Graziosi"]
-    him = [k for k, v in st["photos"].items() if v["person"] == "Himeesh"]
+    dean = cc.ordered_photos("Dean Graziosi", "serious", st, "guest")   # a serious clip gets serious faces
+    him = cc.ordered_photos("Himeesh", "serious", st, "host")
     return {"mood": "serious", "pillar": "other", "why": "Nuclear threat talk.", "line": "वो न्यूक्लियर यूज़ कर सकते हैं", "guest": "Dean Graziosi",
             "backdrop": {"famous": ["Vladimir Putin"], "scene": "a nuclear mushroom cloud over a dark city", "scene_search": "nuclear explosion"},
             "options": [{"layout": lay, "hook": h, "accent": h.split()[-1], "host_photo": him[0] if lay != "solo" else "",
@@ -466,3 +466,31 @@ def test_photos_are_tagged_again_when_their_facing_is_missing(cc, ready):
     assert cc.load()["photos"][k]["facing"] == "picture-left"
     assert "OF THE PICTURE" in fake.asked[-1] and "plainly a different person" in fake.asked[-1]
 
+
+
+def test_photos_feel_like_a_conversation(cc):
+    """Shashank: "must feel like they are talking; reaction according to the emotion". The guest is mid-sentence,
+    Himeesh listens, both are turned side-on with level eyes, and a smile never goes on an emotional clip."""
+    st = {"photos": {
+        "smile": {"person": "H", "expression": "smiling", "talking": False, "facing": "picture-left", "gaze": "off camera left", "face": [0, 0, 1, 1], "file": "a"},
+        "talks": {"person": "H", "expression": "sad", "talking": True, "facing": "picture-left", "gaze": "off camera left", "face": [0, 0, 1, 1], "file": "b"},
+        "front": {"person": "H", "expression": "sad", "talking": False, "facing": "straight", "gaze": "camera", "face": [0, 0, 1, 1], "file": "c"},
+        "down": {"person": "H", "expression": "sad", "talking": False, "facing": "picture-left", "gaze": "down", "face": [0, 0, 1, 1], "file": "d"},
+        "best": {"person": "H", "expression": "sad", "talking": False, "facing": "picture-left", "gaze": "off camera left", "face": [0, 0, 1, 1], "file": "e"},
+    }}
+    order = cc.ordered_photos("H", "emotional", st, "host")
+    assert order[0] == "best" and order[-1] == "smile"
+    assert cc.ordered_photos("H", "emotional", st, "guest")[0] == "talks"
+
+
+def test_a_smile_on_an_emotional_clip_is_sent_back(cc):
+    st = {"photos": {"hs": {"person": cc.host(), "expression": "smiling"}, "hq": {"person": cc.host(), "expression": "sad"}}}
+    plan = {"mood": "emotional", "pillar": "mindset", "guest": "",
+            "options": [{"layout": "duo", "hook": "I lost my 20s", "accent": "20s", "host_photo": "hs"}]}
+    assert any("wrong emotion" in x for x in cc.check_plan(plan, st))
+    plan["options"][0]["host_photo"] = "hq"
+    assert not any("wrong emotion" in x for x in cc.check_plan(plan, st))
+
+
+def test_a_decade_keeps_its_small_s(cc):
+    assert cc._caps_text("my 20s") == "MY 20s" and cc._caps_text("lost it") == "LOST IT"

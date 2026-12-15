@@ -70,7 +70,7 @@ MOODS = {   # mood -> accent colour, and the photo expressions that fit it, best
     "serious": ((229, 56, 59), ("serious", "intense", "thoughtful", "neutral", "sad")),
     "shocking": ((255, 214, 10), ("shocked", "surprised", "intense", "serious")),
     "controversial": ((255, 84, 0), ("intense", "serious", "confident", "surprised")),
-    "emotional": ((78, 168, 222), ("sad", "thoughtful", "serious", "smiling")),
+    "emotional": ((78, 168, 222), ("sad", "thoughtful", "serious", "intense")),
     "inspiring": ((255, 159, 28), ("confident", "smiling", "thoughtful", "neutral")),
     "funny": ((128, 237, 153), ("laughing", "smiling", "surprised")),
     "curious": ((0, 209, 255), ("thoughtful", "surprised", "confident", "neutral")),
@@ -546,7 +546,7 @@ FACING = ("picture-left", "picture-right", "straight")
 def tag_photos(work: Path) -> int:
     """Claude looks at each photo it hasn't seen and records the expression, angle and gaze."""
     photos = scan_photos()
-    todo = {k: v for k, v in photos.items() if not v.get("expression") or v.get("facing") not in FACING}
+    todo = {k: v for k, v in photos.items() if not v.get("expression") or v.get("facing") not in FACING or "talking" not in v}
     for k, v in photos.items():
         if "face" not in v or v.get("face_v") != FACE_VERSION:
             try:
@@ -584,6 +584,7 @@ def tag_photos(work: Path) -> int:
                 st["photos"][k].update(expression=expr if expr in EXPRESSIONS else "neutral",
                                        angle=str(t.get("angle") or "")[:40], gaze=str(t.get("gaze") or "")[:40],
                                        facing=str(t.get("facing") or "").lower() if str(t.get("facing") or "").lower() in FACING else "straight",
+                                       talking=t.get("talking") is True,
                                        usable=t.get("usable") is not False, note=str(t.get("note") or "")[:160])
                 done += 1
             save(st)
@@ -602,24 +603,45 @@ For each photo give:
 - facing: which side OF THE PICTURE the person's nose and eyes point to, as you look at the picture (not the person's
   own left or right): picture-left, picture-right or straight. The cover puts two people side by side looking at
   each other, so this must be right.
+- talking: true if the person is mid-sentence (mouth open, clearly speaking), false if listening or reacting with the
+  mouth closed
 - usable: false if the face is blurred, cut off, hidden or tiny, or the photo has someone else in front, or it is
   plainly a different person from the other photos given that name (a photo filed in the wrong folder); true otherwise
 - note: a few words on what makes it strong or weak for a cover (for example "hand on chin, intense, well lit")
 
 Answer with one JSON block and nothing after it:
 ```json
-{{"photos": [{{"key": "<file name without .jpg>", "expression": "...", "angle": "...", "gaze": "...", "facing": "...", "usable": true, "note": "..."}}]}}
+{{"photos": [{{"key": "<file name without .jpg>", "expression": "...", "angle": "...", "gaze": "...", "facing": "...", "talking": true, "usable": true, "note": "..."}}]}}
 ```"""
 
 
-def ordered_photos(person: str, mood: str, st: dict | None = None) -> list[str]:
-    """The person's usable photos, the ones whose expression fits the mood first."""
+def ordered_photos(person: str, mood: str, st: dict | None = None, role: str = "") -> list[str]:
+    """The person's usable photos, best for the cover first (Shashank: "faces should look at each other, must feel like
+    they are talking; reaction according to the emotion of the clip"):
+    - the expression fits the clip's emotion (a serious or emotional clip never gets a smile or a laugh);
+    - the guest is mid-sentence and Himeesh is listening and reacting (role "guest" or "host");
+    - turned to the side rather than straight out at the camera, eyes level, so the two can face each other."""
     st = st or load()
     fits = MOODS.get(mood, MOODS["curious"])[1]
     mine = [(k, v) for k, v in st["photos"].items() if v.get("person") == person and v.get("usable", True)]
     rank = {e: i for i, e in enumerate(fits)}
-    mine.sort(key=lambda kv: (rank.get(kv[1].get("expression"), 99), kv[1].get("face") is None, kv[1]["file"]))
+
+    def key(kv):
+        v = kv[1]
+        wrong = v.get("expression") in WRONG_FOR.get(mood, ())
+        role_miss = (role == "guest" and v.get("talking") is False) or (role == "host" and v.get("talking") is True)
+        front = v.get("facing") not in ("picture-left", "picture-right") or v.get("gaze") == "camera"
+        eyes_away = v.get("gaze") in ("down", "up")   # eyes on the floor or the ceiling, not on the other person
+        return (wrong, rank.get(v.get("expression"), 99) + 2 * role_miss + 2 * front + eyes_away,
+                v.get("face") is None, v["file"])
+    mine.sort(key=key)
     return [k for k, _ in mine]
+
+
+# expressions that read as the wrong emotion for a mood, whatever else fits
+WRONG_FOR = {"serious": ("smiling", "laughing"), "emotional": ("smiling", "laughing"),
+             "shocking": ("smiling", "laughing"), "controversial": ("smiling", "laughing"),
+             "funny": ("sad", "serious")}
 
 
 # ------------------------------------------------------------------ talking to Claude
@@ -665,8 +687,11 @@ Work out:
      (translate the idea into natural English). It must make the viewer curious or feel they need to watch. A question is one way, not the only way.
      It may ask, but must never claim something the clip doesn't say. No hashtags, no emojis. Sentence case.
    - accent: the last 1 or 2 words of the hook that go on the second line in the accent colour (the payoff words)
-   - host_photo and guest_photo: keys from photos.json whose expression fits the mood (serious clip: serious faces).
-     "" when the layout doesn't show that person or there's no photo of them.
+   - host_photo and guest_photo: keys from photos.json. The two must feel like they're in a conversation:
+     the guest_photo is mid-sentence (talking: true) and the host_photo is {host} listening and reacting (talking:
+     false); both are turned to the side (facing picture-left or picture-right, not looking at the camera); and both
+     faces show the clip's emotion: a serious or emotional clip gets serious, pained or thoughtful faces and never a
+     smile or a laugh, a funny clip gets laughing ones. "" when the layout doesn't show that person.
    - why: a few words on the psychology this option uses
    Make the three options genuinely different (a different hook angle, and a different layout or photo).
 {changes}
@@ -706,6 +731,12 @@ def hook_problem(hook: str) -> str | None:
     return None
 
 
+def _caps_text(s: str) -> str:
+    """Capitals, but a decade stays "20s", not "20S"."""
+    import re  # noqa: PLC0415
+    return re.sub(r"(\d)S\b", r"\1s", (s or "").upper())
+
+
 def accent_split(hook: str, accent: str) -> tuple[str, str]:
     """(first line, accent line). The accent is the hook's last word(s); if it isn't, the last word is."""
     ws = (hook or "").split()
@@ -742,6 +773,9 @@ def check_plan(p: dict, st: dict) -> list[str]:
             k = o.get(role)
             if k and (k not in st["photos"] or st["photos"][k]["person"] != person):
                 probs.append(f"Option {i}: {role} \"{k}\" isn't a photo of {person or 'the guest'} in photos.json.")
+            elif k and st["photos"][k].get("expression") in WRONG_FOR.get(p.get("mood"), ()):
+                probs.append(f"Option {i}: {role} \"{k}\" is {st['photos'][k]['expression']}, which is the wrong emotion "
+                             f"for a {p.get('mood')} clip.")
     return probs
 
 
@@ -752,7 +786,7 @@ def _plan(cid: str, work: Path) -> dict:
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "transcript.txt").write_text(f"# Clip: {c['name']}\n" + transcript_text(c) + "\n", encoding="utf-8")
     (folder / "cover_guide.md").write_text(GUIDE.read_text(encoding="utf-8"), encoding="utf-8")
-    tags = {k: {kk: v.get(kk) for kk in ("person", "expression", "angle", "gaze", "facing", "note")}
+    tags = {k: {kk: v.get(kk) for kk in ("person", "expression", "angle", "gaze", "facing", "talking", "note")}
             for k, v in st["photos"].items() if v.get("usable", True) and v.get("expression")}
     (folder / "photos.json").write_text(json.dumps(tags, ensure_ascii=False, indent=1), encoding="utf-8")
     guests = [x["name"] for x in people() if not x["host"]]
@@ -1044,7 +1078,7 @@ def set_layout(cid: str, n: int, layout: str) -> dict:
         o = _opt(c, n)
         o["layout"] = layout
         if layout == "duo" and not o.get("host_photo"):
-            o["host_photo"] = (ordered_photos(host(), c["plan"]["mood"], st) or [""])[0]
+            o["host_photo"] = (ordered_photos(host(), c["plan"]["mood"], st, "host") or [""])[0]
         save(st)
     draw_option(cid, n)
     return get(cid)
@@ -1062,7 +1096,7 @@ def set_guest(cid: str, guest: str) -> dict:
             raise CoverProblem("Claude is working on this clip. Wait for it to finish.")
         c["guest"] = guest
         if c.get("plan"):
-            keys = ordered_photos(guest, c["plan"]["mood"], st) if guest else []
+            keys = ordered_photos(guest, c["plan"]["mood"], st, "guest") if guest else []
             for i, o in enumerate(c["options"]):
                 o["guest_photo"] = keys[i % len(keys)] if keys else ""
         save(st)
@@ -1252,7 +1286,7 @@ def cutout_file(src: Path) -> Image.Image | None:
     mask = _segment(im.convert("RGB"), model)
     if mask is None:
         return None
-    mask = _tighten(_keep_person(mask, face_box(im)))
+    mask = _key_wall(im.convert("RGB"), _tighten(_keep_person(mask, face_box(im))))
     out = _despill(im.convert("RGB"), mask)
     out.putalpha(mask)
     cache.parent.mkdir(parents=True, exist_ok=True)
@@ -1260,7 +1294,7 @@ def cutout_file(src: Path) -> Image.Image | None:
     return out
 
 
-CUTOUT_VERSION = 3   # bump when the cut-out changes, so cached cut-outs are made again
+CUTOUT_VERSION = 4   # bump when the cut-out changes, so cached cut-outs are made again
 
 
 def _tighten(mask: Image.Image) -> Image.Image:
@@ -1270,6 +1304,30 @@ def _tighten(mask: Image.Image) -> Image.Image:
     m = mask.point(lambda v: 0 if v < 60 else 255 if v > 190 else int((v - 60) * 255 / 130))
     m = m.filter(ImageFilter.MinFilter(2 * r + 1))
     return m.filter(ImageFilter.GaussianBlur(r * 0.8))
+
+
+def _key_wall(im: Image.Image, mask: Image.Image) -> Image.Image:
+    """Curly hair has gaps, and the cut-out model keeps the studio wall seen through them (Shashank: "hairs ke bg par
+    kuch kuch dikh raha hai"). Like a green screen: anything inside the cut-out that has the wall's colour (the show's
+    deep green-teal, and the green pots on the shelves) is taken out. Hair, skin, white and navy clothes are far from
+    it. The wall's colour is read from the photo itself, outside the person."""
+    import numpy as np  # noqa: PLC0415
+    hsv = np.asarray(im.convert("HSV"), dtype=np.float32)
+    m = np.asarray(mask, dtype=np.float32) / 255.0
+    hue, sat, val = hsv[..., 0] * 360 / 255, hsv[..., 1] / 255, hsv[..., 2] / 255
+    outside = (m < 0.05) & (sat > 0.15)
+    if outside.sum() < 500:
+        return mask
+    wall = float(np.median(hue[outside]))
+    if not 70 <= wall <= 210:      # only a green, teal or blue wall is keyed; a warm wall is left alone
+        return mask
+    d = np.abs(((hue - wall) + 180) % 360 - 180)
+    keyed = np.clip((40 - d) / 20, 0, 1) * np.clip((sat - 0.12) / 0.15, 0, 1) * (val > 0.06)
+    # the face and the middle of the body are never keyed (a green earring or shirt print stays)
+    core = np.asarray(mask.filter(ImageFilter.MinFilter(max(3, (min(mask.size) // 40) * 2 + 1))), dtype=np.float32) / 255.0
+    keyed *= 1 - core
+    k = Image.fromarray((np.clip(m * (1 - keyed), 0, 1) * 255).astype("uint8"), "L")
+    return k.filter(ImageFilter.GaussianBlur(0.8))
 
 
 def _despill(im: Image.Image, mask: Image.Image) -> Image.Image:
@@ -1484,6 +1542,11 @@ def _draw_words(canvas: Image.Image, line1: str, line2: str, pal: dict, *, cx: f
             break
         canvas.paste(Image.new("RGB", (w, h), pal["base"]), (0, 0), block.point(lambda v: int(v * strength)))
         contrast, darkened = worst_contrast(canvas), strength
+    shadow = Image.new("L", (w, h), 0)
+    for m in masks:
+        shadow.paste(255, (0, round(5 * s)), m)
+    shadow = shadow.filter(ImageFilter.GaussianBlur(round(10 * s))).point(lambda v: int(v * 0.75))
+    canvas.paste(Image.new("RGB", (w, h), (0, 0, 0)), (0, 0), shadow)
     d = ImageDraw.Draw(canvas)
     if line1:
         _spaced(d, cx, base1, line1, f1, pal["text"], t1)
@@ -1568,7 +1631,7 @@ def _render_instagram(c: dict, o: dict, s: float, st: dict):
         _spaced(draw, w / 2, round((SAFE_TOP + 90) * s), brand, font("Oswald", round(46 * s), "SemiBold"), pal["name"], 9 * s)
     band_top, band_h = round(1545 * s), round(92 * s)
     line1, line2 = accent_split(o.get("hook") or "", o.get("accent") or "")
-    rep = _draw_words(canvas, line1.upper(), line2.upper(), pal, cx=w / 2, base2=band_top - round(34 * s),
+    rep = _draw_words(canvas, _caps_text(line1), _caps_text(line2), pal, cx=w / 2, base2=band_top - round(34 * s),
                       maxw=round(920 * s), big2=round((260 if lay == "scene" else 240) * s), big1=round(104 * s), s=s,
                       fmt="instagram")
     # the yellow band, like the book's subtitle band, with the guest (drawn last, so nothing darkens it)
@@ -1594,7 +1657,7 @@ def _render_youtube(c: dict, o: dict, s: float, st: dict):
     # always both on YouTube, guest left and Himeesh right: a "guest alone" option borrows Himeesh's best photo for its mood
     o = dict(o)
     if not o.get("host_photo"):
-        o["host_photo"] = (ordered_photos(host(), (c.get("plan") or {}).get("mood", "curious"), st) or [""])[0]
+        o["host_photo"] = (ordered_photos(host(), (c.get("plan") or {}).get("mood", "curious"), st, "host") or [""])[0]
     solo = not o.get("guest_photo") and not o.get("host_photo")
     face = _people(canvas, o, st, pal, YT_SPOTS, s, False, 640)
     canvas = Image.composite(Image.new("RGB", (w, h), pal["base"]), canvas, _vfade(w, h, 0.5, 0.86))
@@ -1603,7 +1666,7 @@ def _render_youtube(c: dict, o: dict, s: float, st: dict):
     if brand:
         _spaced(draw, w / 2, round(52 * s), brand, font("Oswald", round(28 * s), "SemiBold"), pal["name"], 6 * s)
     line1, line2 = accent_split(o.get("hook") or "", o.get("accent") or "")
-    rep = _draw_words(canvas, line1.upper(), line2.upper(), pal, cx=w / 2, base2=round(616 * s), maxw=round(1040 * s),
+    rep = _draw_words(canvas, _caps_text(line1), _caps_text(line2), pal, cx=w / 2, base2=round(616 * s), maxw=round(1040 * s),
                       big2=round(156 * s), big1=round(84 * s), s=s, fmt="youtube")
     guest = (c.get("guest") or "").upper()
     if guest:   # the lower third: the guest's name, small, bottom left
@@ -1651,7 +1714,7 @@ def draw_option(cid: str, n: int) -> None:
         save(st)
 
 
-DRAW_VERSION = 7   # bump when the drawing changes, so old drafts are drawn again
+DRAW_VERSION = 9   # bump when the drawing changes, so old drafts are drawn again
 
 
 def redraw_all():

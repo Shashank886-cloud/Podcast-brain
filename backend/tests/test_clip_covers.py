@@ -585,3 +585,22 @@ def test_three_picture_ideas_each_tied_to_a_quote(cc):
     finally:
         t.switched_on, t.make_image, t.one = orig
     assert seen == ["idea 0", "idea 1", "idea 2"]
+
+
+def test_every_option_has_its_own_photos_and_picture(cc):
+    """Shashank (2026-12-15): "every cover option should use different images of Himeesh and the Guest", and each
+    option gets a different picture idea. Repeats Claude asks for are swapped for the best unused photo."""
+    him = cc.host()
+    st = {"photos": {**{f"h{i}": {"person": him, "file": f"h{i}.jpg", "expression": "thoughtful"} for i in range(3)},
+                     **{f"g{i}": {"person": "Guest", "file": f"g{i}.jpg", "expression": "serious"} for i in range(3)}}}
+    bd = {"scene": [{"file": f"s{i}.jpg", "source": "ai"} for i in range(3)], "famous": []}
+    plan = {"mood": "serious"}
+    asks = [{"layout": "duo", "host_photo": "h0", "guest_photo": "g0"},
+            {"layout": "solo", "host_photo": "", "guest_photo": "g0"},
+            {"layout": "duo", "host_photo": "h0", "guest_photo": "g1"}]
+    used = {"host": set(), "guest": set()}
+    opts = [cc._option_from(o, i + 1, bd, plan, "Guest", st, used) for i, o in enumerate(asks)]
+    assert len({o["host_photo"] for o in opts}) == 3 and len({o["guest_photo"] for o in opts}) == 3
+    assert opts[0]["host_photo"] == "h0" and opts[0]["guest_photo"] == "g0"     # Claude's first choices are kept
+    assert [o["scene"] for o in opts] == [0, 1, 2]
+    assert "DIFFERENT host_photo" in cc.PLAN_PROMPT

@@ -396,7 +396,8 @@ def _make(cid: str):
         c = _clip(st, cid)
         c["plan"], c["backdrop"], c["guest"] = plan, bd, plan.get("guest") or c.get("guest") or ""
         c["pillar"] = plan["pillar"]
-        c["options"] = [_option_from(o, i + 1, bd, plan, c["guest"], st) for i, o in enumerate(plan["options"])]
+        used = {"host": set(), "guest": set()}
+        c["options"] = [_option_from(o, i + 1, bd, plan, c["guest"], st, used) for i, o in enumerate(plan["options"])]
         c["final"] = None
         save(st)
     for o in get(cid)["options"]:
@@ -709,6 +710,8 @@ Work out:
      false); both are turned to the side (facing picture-left or picture-right, not looking at the camera); and both
      faces show the clip's emotion: a serious or emotional clip gets serious, pained or thoughtful faces and never a
      smile or a laugh, a funny clip gets laughing ones. "" when the layout doesn't show that person.
+     Every option uses a DIFFERENT host_photo and a DIFFERENT guest_photo from the other options (Shashank: "every
+     cover option should use different images of Himeesh and the guest"), so the three covers look different.
    - why: a few words on the psychology this option uses
    Make the three options genuinely different (a different hook angle, and a different layout or photo).
 {changes}
@@ -936,7 +939,7 @@ def _famous(name: str, i: int, d: Path, fetch=None) -> dict:
             "folder": str(photos_dir() / name)}
 
 
-def _scene_pictures(plan: dict, d: Path, start: int = 0, fetch=None, ai: bool = True) -> list[dict]:
+def _scene_pictures(plan: dict, d: Path, start: int = 0, fetch=None, ai: bool = True, stock: bool = True) -> list[dict]:
     """The curiosity picture: made by AI when an AI picture tool is switched on, else stock pictures (library,
     Commons). Each new picture takes the next of Claude's ideas."""
     from . import reel_broll, tools
@@ -955,7 +958,7 @@ def _scene_pictures(plan: dict, d: Path, start: int = 0, fetch=None, ai: bool = 
                            b["scene"])
                 break
     q = b["scene_search"] or (b["scene"][:60] if b["scene"] else "")
-    if q and not out:
+    if q and not out and stock:
         own, stock = [], []
         for x in [x for x in reel_broll.from_library(q) if x["type"] == "image"][:3]:   # the show's own library
             dest = d / f"scene-{start}-l{len(own)}.jpg"
@@ -976,22 +979,42 @@ def find_backdrop(plan: dict, work: Path, fetch=None) -> dict:
     d = work / "backdrop"
     d.mkdir(parents=True, exist_ok=True)
     b = plan["backdrop"]
-    return {"scene": _scene_pictures(plan, d, fetch=fetch) if (b["scene"] or b["scene_search"]) else [],
+    scene = []
+    if b["scene"] or b["scene_search"]:
+        # one AI picture for each of Claude's ideas, so each cover option gets its own (Shashank, 2026-12-15)
+        for i in range(len(b.get("scene_ideas") or []) or (1 if b["scene"] else 0)):
+            scene += _scene_pictures(plan, d, start=i, fetch=fetch, stock=False)
+        scene = scene or _scene_pictures(plan, d, fetch=fetch, ai=False)
+    return {"scene": scene,
             "famous": [_famous(n, i, d, fetch) for i, n in enumerate(b["famous"])]}
 
 
-def _option_from(o: dict, n: int, bd: dict, plan: dict, guest: str, st: dict) -> dict:
+def _fresh(person: str, mood: str, st: dict, role: str, want: str, used: set) -> str:
+    """The photo Claude chose, unless an earlier option already uses it: then the best one not used yet. Every cover
+    option shows different photos of Himeesh and the guest (Shashank, 2026-12-15), as long as there are enough."""
+    ranked = ordered_photos(person, mood, st, role) if person else []
+    if want and want not in used:
+        return want
+    return next((k for k in ranked if k not in used), want or (ranked[0] if ranked else ""))
+
+
+def _option_from(o: dict, n: int, bd: dict, plan: dict, guest: str, st: dict, used: dict | None = None) -> dict:
     mood = plan["mood"]
+    used = used if used is not None else {"host": set(), "guest": set()}
     hp = o.get("host_photo") if o.get("host_photo") in st["photos"] else ""
     gp = o.get("guest_photo") if o.get("guest_photo") in st["photos"] else ""
     lay = o.get("layout") if o.get("layout") in LAYOUTS else "duo"
-    if not hp and lay == "duo":
-        hp = (ordered_photos(host(), mood, st) or [""])[0]
-    if not gp and guest:
-        gp = (ordered_photos(guest, mood, st) or [""])[0]
+    # always a Himeesh photo of its own: the YouTube thumbnail shows both even when the reel cover shows the guest alone
+    hp = _fresh(host(), mood, st, "host", hp, used["host"])
+    if guest:
+        gp = _fresh(guest, mood, st, "guest", gp, used["guest"])
+    used["host"].add(hp)
+    used["guest"].add(gp)
+    k = len(bd["scene"])
     return {"n": n, "layout": lay, "hook": (o.get("hook") or "").strip(), "accent": (o.get("accent") or "").strip(),
             "why": o.get("why") or "", "host_photo": hp, "guest_photo": gp,
-            "scene": 0 if bd["scene"] else None, "famous": [0 if f["pictures"] else None for f in bd["famous"]], "draft": None}
+            "scene": (n - 1) % k if k else None,      # each option its own picture idea
+            "famous": [0 if f["pictures"] else None for f in bd["famous"]], "draft": None}
 
 
 # ------------------------------------------------------------------ editing an option
@@ -1025,6 +1048,9 @@ def swap_photo(cid: str, n: int, who: str) -> dict:
             raise CoverProblem(f"There are no photos of {person} yet. Add some to People Photos/{person}.")
         field = "host_photo" if who == "host" else "guest_photo"
         cur = o.get(field)
+        others = {x.get(field) for x in c["options"] if x["n"] != n}
+        free = [k for k in keys if k not in others or k == cur]
+        keys = free if len(free) > 1 else keys
         o[field] = keys[(keys.index(cur) + 1) % len(keys)] if cur in keys else keys[0]
         save(st)
     draw_option(cid, n)

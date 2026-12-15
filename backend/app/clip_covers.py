@@ -1280,21 +1280,93 @@ def cutout_file(src: Path) -> Image.Image | None:
     cache = root() / "work" / "cutouts" / f"{_fingerprint(src)}-v{CUTOUT_VERSION}.png"
     if cache.exists():
         return Image.open(cache)
-    model = seg_model()
-    if not model:
-        return None
-    mask = _segment(im.convert("RGB"), model)
-    if mask is None:
-        return None
-    mask = _key_wall(im.convert("RGB"), _tighten(_keep_person(mask, face_box(im))))
-    out = _despill(im.convert("RGB"), mask)
+    rgb = im.convert("RGB")
+    face = face_box(im)
+    mask = _matte(rgb)            # the portrait model first: it leaves chairs out and keeps single curls of hair
+    if mask is not None:
+        mask = _clean_matte(_keep_person(mask, face), face)
+    else:
+        model = seg_model()
+        if not model:
+            return None
+        mask = _segment(rgb, model)
+        if mask is None:
+            return None
+        mask = _tighten(_keep_person(mask, face))
+    mask = _key_wall(rgb, mask, face)
+    out = _despill(_decontaminate(rgb, mask), mask)
     out.putalpha(mask)
     cache.parent.mkdir(parents=True, exist_ok=True)
     out.save(cache)
     return out
 
 
-CUTOUT_VERSION = 4   # bump when the cut-out changes, so cached cut-outs are made again
+CUTOUT_VERSION = 6
+MATTE_MODEL = Path(__file__).parent / "models" / "modnet.onnx"   # MODNet portrait matting, Apache 2.0 (Xenova/modnet)
+
+
+def _matte(im: Image.Image) -> Image.Image | None:
+    """How much of each pixel is the person, from MODNet, a model made for cutting people out of portraits with their
+    hair. The general cut-out model kept the chair a guest sits in (Shashank, 2026-12-15: "some of the background has
+    leaked into the cropped photo"); this one doesn't. About a second a photo on the Mac. None if it can't run."""
+    if not MATTE_MODEL.exists():
+        return None
+    try:
+        import numpy as np  # noqa: PLC0415
+        import onnxruntime as ort  # noqa: PLC0415
+    except ImportError:
+        return None
+    key = str(MATTE_MODEL)
+    if key not in _session:
+        _session[key] = ort.InferenceSession(key, providers=["CPUExecutionProvider"])
+    w, h = im.size
+    k = 512 / min(w, h)
+    nw, nh = max(32, round(w * k / 32) * 32), max(32, round(h * k / 32) * 32)
+    x = np.asarray(im.resize((nw, nh), Image.BILINEAR), dtype=np.float32) / 255
+    x = ((x - 0.5) / 0.5).transpose(2, 0, 1)[None].astype(np.float32)
+    a = _session[key].run(None, {_session[key].get_inputs()[0].name: x})[0][0, 0]
+    return Image.fromarray((np.clip(a, 0, 1) * 255).astype("uint8"), "L").resize((w, h), Image.BILINEAR)
+
+
+def _clean_matte(mask: Image.Image, face) -> Image.Image:
+    """The matte's faintest edge is mostly the wall seen through it, a grey haze around hair on black: drop it. And keep
+    only what is joined to the person, so a ghost of a chair or a stray patch isn't kept."""
+    import cv2  # noqa: PLC0415
+    import numpy as np  # noqa: PLC0415
+    a = np.asarray(mask, dtype=np.float32) / 255
+    a = np.clip((a - 0.12) / 0.83, 0, 1)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats((a > 0.35).astype(np.uint8), 8)
+    if n > 1:
+        h, w = a.shape
+        if face:
+            fx, fy = int((face[0] + face[2] / 2) * w), int((face[1] + face[3] / 2) * h)
+            main = lab[min(h - 1, fy), min(w - 1, fx)]
+        else:
+            main = 0
+        if not main:
+            main = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+        keep = (lab == main).astype(np.uint8)
+        keep = cv2.dilate(keep, np.ones((15, 15), np.uint8))       # the soft hair around it belongs with it
+        a *= cv2.GaussianBlur(keep.astype(np.float32), (0, 0), 3)
+    return Image.fromarray((a * 255).astype("uint8"), "L")
+
+
+def _decontaminate(im: Image.Image, mask: Image.Image) -> Image.Image:
+    """In the see-through edge (hair) each pixel is part person, part wall. Give those pixels the person's colour from
+    just inside the edge, so the wall's colour doesn't come along as a halo."""
+    import cv2  # noqa: PLC0415
+    import numpy as np  # noqa: PLC0415
+    rgb = np.asarray(im, dtype=np.float32)
+    a = np.asarray(mask, dtype=np.float32) / 255
+    solid = (a > 0.9).astype(np.float32)
+    out = rgb.copy()
+    for sigma in (4, 12):
+        wsum = cv2.GaussianBlur(solid, (0, 0), sigma)
+        est = cv2.GaussianBlur(rgb * solid[..., None], (0, 0), sigma) / np.maximum(wsum, 1e-4)[..., None]
+        edge = ((a < 0.9) & (wsum > 0.02))[..., None]
+        mix = np.clip((0.9 - a) / 0.9, 0, 1)[..., None]
+        out = np.where(edge, out * (1 - mix) + est * mix, out)
+    return Image.fromarray(np.clip(out, 0, 255).astype("uint8"), "RGB")   # bump when the cut-out changes, so cached cut-outs are made again
 
 
 def _tighten(mask: Image.Image) -> Image.Image:
@@ -1306,7 +1378,7 @@ def _tighten(mask: Image.Image) -> Image.Image:
     return m.filter(ImageFilter.GaussianBlur(r * 0.8))
 
 
-def _key_wall(im: Image.Image, mask: Image.Image) -> Image.Image:
+def _key_wall(im: Image.Image, mask: Image.Image, face=None) -> Image.Image:
     """Curly hair has gaps, and the cut-out model keeps the studio wall seen through them (Shashank: "hairs ke bg par
     kuch kuch dikh raha hai"). Like a green screen: anything inside the cut-out that has the wall's colour (the show's
     deep green-teal, and the green pots on the shelves) is taken out. Hair, skin, white and navy clothes are far from
@@ -1322,10 +1394,21 @@ def _key_wall(im: Image.Image, mask: Image.Image) -> Image.Image:
     if not 70 <= wall <= 210:      # only a green, teal or blue wall is keyed; a warm wall is left alone
         return mask
     d = np.abs(((hue - wall) + 180) % 360 - 180)
-    keyed = np.clip((40 - d) / 20, 0, 1) * np.clip((sat - 0.12) / 0.15, 0, 1) * (val > 0.06)
-    # the face and the middle of the body are never keyed (a green earring or shirt print stays)
-    core = np.asarray(mask.filter(ImageFilter.MinFilter(max(3, (min(mask.size) // 40) * 2 + 1))), dtype=np.float32) / 255.0
-    keyed *= 1 - core
+    # greyish greens count too: the studio chair is the wall's hue with little colour (Taapsee test, 2026-12-15)
+    keyed = np.clip((40 - d) / 20, 0, 1) * np.clip((sat - 0.06) / 0.10, 0, 1) * (val > 0.06)
+    # The studio chair is solidly inside the cut-out, so the whole cut-out is keyed, except the face (a green earring
+    # stays). If that would take away more than a quarter of the person it's their clothes, not a chair: then only
+    # the edge is keyed and the middle of the body stays.
+    import cv2  # noqa: PLC0415
+    h, w = m.shape
+    if face:
+        fx, fy, fw, fh = face[0] * w, face[1] * h, face[2] * w, face[3] * h
+        keyed[max(0, int(fy - 0.5 * fh)):int(fy + 1.3 * fh), max(0, int(fx - 0.4 * fw)):int(fx + 1.4 * fw)] = 0
+    if (m * keyed).sum() > 0.25 * max(1.0, m.sum()):
+        r = max(3, (min(mask.size) // 40) * 2 + 1)
+        core = cv2.erode(np.asarray(mask, dtype=np.uint8), np.ones((r, r), np.uint8)).astype(np.float32) / 255.0
+        keyed *= 1 - core
+    keyed = cv2.GaussianBlur(keyed.astype(np.float32), (0, 0), 2)
     k = Image.fromarray((np.clip(m * (1 - keyed), 0, 1) * 255).astype("uint8"), "L")
     return k.filter(ImageFilter.GaussianBlur(0.8))
 

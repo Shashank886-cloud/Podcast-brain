@@ -494,3 +494,35 @@ def test_a_smile_on_an_emotional_clip_is_sent_back(cc):
 
 def test_a_decade_keeps_its_small_s(cc):
     assert cc._caps_text("my 20s") == "MY 20s" and cc._caps_text("lost it") == "LOST IT"
+
+
+def test_a_chair_the_wall_colour_is_keyed_but_not_clothes(cc):
+    """The studio chair (the wall's green with little colour) is taken out of the cut-out even well inside it; the face
+    is never touched; and a guest dressed in the wall's colour keeps their clothes (only the edge is keyed then)."""
+    import numpy as np
+    wall, chair, skin = (20, 70, 62), (80, 98, 90), (200, 150, 120)
+    im = Image.new("RGB", (400, 300), wall)
+    d = ImageDraw.Draw(im)
+    d.rectangle((100, 60, 300, 300), fill=skin)        # the person
+    d.rectangle((60, 150, 140, 300), fill=chair)       # a chair beside them, inside the cut-out
+    mask = Image.new("L", (400, 300), 0)
+    ImageDraw.Draw(mask).rectangle((100, 60, 300, 300), fill=255)     # the model kept the person...
+    ImageDraw.Draw(mask).rectangle((60, 150, 140, 300), fill=255)     # ...and the chair
+    face = (0.35, 0.22, 0.2, 0.2)
+    out = np.asarray(cc._key_wall(im, mask, face))
+    assert out[250, 75] < 60 and out[250, 220] > 200 and out[100, 200] > 200
+    green_suit = Image.new("RGB", (400, 300), wall)
+    ImageDraw.Draw(green_suit).rectangle((100, 60, 300, 300), fill=chair)
+    out = np.asarray(cc._key_wall(green_suit, mask, face))
+    assert out[250, 200] > 200                         # most of the person: clothes, kept
+
+
+def test_the_portrait_matte_drops_stray_patches(cc):
+    import numpy as np
+    m = Image.new("L", (400, 300), 0)
+    d = ImageDraw.Draw(m)
+    d.ellipse((150, 50, 250, 300), fill=255)           # the person
+    d.rectangle((10, 250, 40, 290), fill=255)          # a stray patch away from them
+    d.rectangle((300, 10, 399, 40), fill=20)           # faint haze
+    a = np.asarray(cc._clean_matte(m, (0.4, 0.2, 0.2, 0.2)))
+    assert a[150, 200] > 240 and a[270, 25] < 10 and a[25, 350] == 0

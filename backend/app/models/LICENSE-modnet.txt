@@ -1,0 +1,4 @@
+modnet.onnx: MODNet portrait matting (Ke et al., "MODNet: Real-Time Trimap-Free Portrait Matting via Objective
+Decomposition", AAAI 2022), ONNX export from https://huggingface.co/Xenova/modnet (onnx/model.onnx).
+Licence: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
+sha256 07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9

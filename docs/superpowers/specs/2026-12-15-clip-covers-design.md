@@ -1,0 +1,50 @@
+# Clip covers: Instagram reel covers for the clips page
+
+Shashank, 2026-12-15. The discussion notes are in "Podcast brain/Clip Cover Bot/discussion-notes.md".
+
+## Intent
+Each clip on the clips page gets a cover (the Instagram reel thumbnail) that matches its mood. The covers should build a recognisable identity, so people on Discover think "this is Himeesh's reel", and the grid should show one theme.
+
+## Rules (Shashank's)
+- Instagram covers only. Topic images go into the cover; the clip video is never edited.
+- Hook text: **4 words max**, and it must make the viewer curious or create a need to watch. It doesn't have to be a question.
+- The expressions match the mood. A serious topic gets serious faces of Himeesh and the guest.
+- Topic images (a named person, a real event, a recognisable thing) go in only when the clip is about one. Example: Putin and a mushroom cloud behind the two faces, with "World War 3?".
+- References to learn from, not to copy: Raj Shamani, Mel Robbins, Diary of a CEO, Prakhar Gupta.
+
+## Approaches considered
+1. **Inside the Podcast Brain console (picked).** A new page and a new module. It reuses transcription, the licensed image search, Claude runs, fonts and Pillow drawing, and needs no second app on the low-power Mac.
+2. A separate console. It duplicates code, two apps compete for the Mac, and nothing is shared. Rejected.
+3. Canva templates. A paid API and an online dependency. Rejected for now.
+
+## Design
+- **Module:** `backend/app/clip_covers.py`, built like `crossep.py`: its own state file, one job at a time, nothing written to any episode dossier.
+- **Folders,** under `Podcast Brain/Clip Covers/`:
+  - `Clips Inbox/`: drop clips here. Settings can point to another folder instead, such as a Google Drive folder synced to the Mac.
+  - `People Photos/<Name>/`: photos of Himeesh and each guest, one folder per person.
+  - `Final Covers/`: the finished 1080×1920 PNG covers, each with a credits file for its background images.
+  - `work/<clip>/`: drafts, transcript, Claude's files.
+- **Steps per clip:**
+  1. **Check for new clips** finds new files in the inbox.
+  2. **Transcribe** runs the existing Whisper worker (the "fast" model) in its own process.
+  3. **Tag photos:** Claude looks at each new photo once (small copies) and records the person, expression, angle and gaze. The tags are saved in `photos.json` by file fingerprint.
+  4. **Plan:** Claude reads the transcript, the photo tags and the cover guide (`clip_covers_guide.md`). It returns the mood, the line that proves it, the guest, whether there's a recognisable topic and what to search for, and 3 options (layout, hook of 4 words or fewer, Himeesh photo, guest photo). The console checks it (word count, Roman script, photos that exist and belong to the right person) and sends problems back once.
+  5. **Background:** for a topic, the show's B-roll Library first, then Wikimedia Commons images with free licences (`reel_broll.from_library` / `from_commons`). The credit is kept.
+  6. **Draft:** 3 cover drafts are drawn at half size (540×960) in the house style.
+- **On the page:** Swap Himeesh photo, Swap guest photo, Swap background, Edit words (4 words max enforced), Pick this cover (draws the full 1080×1920 into Final Covers), and Ask for changes (re-plans with the editor's words).
+- **Cover layout:**
+  - 1080×1920. Faces and words stay inside the centre 3:4 band (y 240–1680), which the profile grid shows.
+  - Layouts: `duo` (Himeesh and the guest side by side), `solo` (the guest large) and `quote` (one face, the words large).
+  - Mood sets the accent colour; the house style sets the fonts, background treatment and the brand tag, so every cover reads as one show.
+- **House styles:** 3 starter directions to pick between on the page (one used for every cover): "Ink" (near-black, white type, one bright accent), "Signal" (deep colour field, heavy type, yellow highlight) and "Paper" (warm off-white, dark type, editorial). This is a starting point until the brand look is designed with Shashank.
+- **Cut-outs:**
+  - A photo with transparency (PNG cut-out) is used as is.
+  - Otherwise, when the person-segmentation model is installed, the person is cut out on the Mac (onnxruntime, already installed). It is a one-time download started by the editor with a button.
+  - Otherwise the photo is placed as a framed panel cropped around the face (OpenCV face finder).
+- **Text:** hooks are in Roman script (English or everyday Hinglish), like the reel captions, written only from what is said in the clip. They may ask; they never claim something the clip doesn't say.
+- **Real people:** a person shown in the background is a real, licensed photo, never AI-made.
+
+## Left open
+- The final brand look (fonts and colours) is to be chosen by Shashank after seeing the starter styles on real clips.
+- The study of the four reference pages (browsing them) feeds `clip_covers_guide.md` later.
+- CTR or reach feedback from Instagram is for later.

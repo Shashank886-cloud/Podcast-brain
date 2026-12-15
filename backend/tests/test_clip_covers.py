@@ -65,6 +65,10 @@ class FakeClaude:
             exprs = ["serious", "smiling"]
             return "```json\n" + json.dumps({"photos": [{"key": k, "expression": exprs[i % 2], "angle": "front",
                                                          "gaze": "camera", "usable": True, "note": "ok"} for i, k in enumerate(keys)]}) + "\n```"
+        if "You check pictures" in text:
+            files = next(x for x in text.splitlines() if x.startswith("Files: "))[7:].split(", ")
+            self.checked = getattr(self, "checked", []) + files
+            return json.dumps({"approved": [f for f in files if f not in getattr(self, "reject", ())]})
         return "```json\n" + json.dumps(self.plans.pop(0)) + "\n```"
 
 
@@ -80,11 +84,14 @@ def _plan(cc, hooks=("World War 3?", "Putin's real plan", "Nobody saw this")):
 
 # ------------------------------------------------------------------ the words
 
-def test_four_words_at_most_in_roman_script(cc):
+def test_four_words_at_most_in_english_only(cc):
     assert cc.hook_problem("World War 3?") is None
-    assert cc.hook_problem("Paisa kahan gaya?") is None
+    assert cc.hook_problem("Where did it go?") is None
+    assert cc.hook_problem("The main log lies") is None      # English words that look like Hindi ones are fine
+    assert "English only" in cc.hook_problem("Paisa kahan gaya?")
+    assert "English only" in cc.hook_problem("Ek hi life hai")
     assert "at most 4" in cc.hook_problem("This is far too many words")
-    assert "Roman script" in cc.hook_problem("पैसा कहाँ गया")
+    assert "English" in cc.hook_problem("पैसा कहाँ गया")
     assert cc.hook_problem("  ") == "The words are empty."
     # punctuation alone isn't a word
     assert cc.hook_problem("Stop — saving money") is None
@@ -174,7 +181,9 @@ def test_a_famous_person_with_no_photo_of_ours_gets_a_marked_stand_in(cc, monkey
         {"source": "commons", "url": "https://example.org/x.jpg", "type": "image", "credit": {"title": "x", "author": "y", "license": "CC BY 4.0"}}])
     monkeypatch.setattr(reel_broll, "_download", lambda url, dest: dest.write_bytes(src.read_bytes()))
     plan = {"backdrop": {"famous": ["Elon Musk"], "scene": "", "scene_search": ""}}
+    cc._ask = fake = FakeClaude(cc, [])
     bd = cc.find_backdrop(plan, cc.root() / "work" / "t")
+    assert "a clear photo of Elon Musk" in fake.asked[-1]
     f = bd["famous"][0]
     assert f["pictures"] and all(p["stand_in"] and p["source"] == "commons" for p in f["pictures"])
     assert f["folder"].endswith("People Photos/Elon Musk")
@@ -195,7 +204,9 @@ def test_generic_scenes_use_the_ai_picture_tool_when_it_is_on(cc, monkeypatch, t
     real = tools.make_image
     monkeypatch.setattr(tools, "make_image", lambda tid, prompt, dest, aspect="9:16": real(tid, prompt, dest, aspect, http=http))
     plan = {"backdrop": {"famous": [], "scene": "a storm over a dark city", "scene_search": "storm city"}}
+    cc._ask = fake = FakeClaude(cc, [])
     bd = cc.find_backdrop(plan, cc.root() / "work" / "t")
+    assert fake.checked == ["scene-ai-0.png"]      # even AI pictures are looked at
     assert bd["scene"] and bd["scene"][0]["source"] == "ai"
     url, body = calls[0]
     assert "imagen" in url and "no recognisable real person" in body["instances"][0]["prompt"]
@@ -228,8 +239,10 @@ def test_swaps_words_and_layout(cc, ready):
     assert cc.swap_photo(ready, 1, "guest")["options"][0]["guest_photo"] == o["guest_photo"]   # two photos: back round
     with pytest.raises(cc.CoverProblem, match="at most 4"):
         cc.set_words(ready, 1, "one two three four five")
-    c = cc.set_words(ready, 1, "Kya hoga ab?", "ab?")
-    assert c["options"][0]["hook"] == "Kya hoga ab?"
+    with pytest.raises(cc.CoverProblem, match="English only"):
+        cc.set_words(ready, 1, "Kya hoga ab?", "ab?")
+    c = cc.set_words(ready, 1, "What happens now?", "now?")
+    assert c["options"][0]["hook"] == "What happens now?"
     assert c["options"][0]["draft"] != o["draft"]
     c = cc.set_layout(ready, 2, "duo")
     assert c["options"][1]["layout"] == "duo" and c["options"][1]["host_photo"]
@@ -354,3 +367,32 @@ def test_routes(cc, monkeypatch, tmp_path):
     assert r.status_code == 400
     assert api.post(f"/api/clip-covers/{cid}/pillar", json={"pillar": "sports"}).status_code == 400
     assert api.get("/api/clip-covers/file", params={"path": "../../etc/passwd"}).status_code == 404
+
+
+def test_stock_pictures_are_checked_and_rejects_never_reach_a_cover(cc, tmp_path):
+    """A search can return anything, so Claude looks at every stock picture first; a rejected one is deleted."""
+    d = cc.root() / "work" / "vet"
+    d.mkdir(parents=True)
+    items = []
+    for n in ("a.jpg", "b.jpg", "c.jpg"):
+        _photo(d / n)
+        items.append({"file": cc._rel(d / n), "source": "commons"})
+    fake = FakeClaude(cc, [])
+    fake.reject = {"b.jpg"}
+    cc._ask = fake
+    kept = cc._vet(d, items, "an empty cinema hall")
+    assert [Path(x["file"]).name for x in kept] == ["a.jpg", "c.jpg"]
+    assert not (d / "b.jpg").exists() and (d / "a.jpg").exists()
+    assert "an empty cinema hall" in fake.asked[-1] and "no political rallies" in fake.asked[-1]
+
+
+def test_if_the_picture_check_cannot_run_nothing_is_used(cc):
+    d = cc.root() / "work" / "vet2"
+    d.mkdir(parents=True)
+    _photo(d / "a.jpg")
+
+    def broken(folder, text):
+        raise cc.CoverProblem("Claude isn't reachable.")
+    cc._ask = broken
+    assert cc._vet(d, [{"file": cc._rel(d / "a.jpg"), "source": "commons"}], "a sunrise") == []
+    assert not (d / "a.jpg").exists()

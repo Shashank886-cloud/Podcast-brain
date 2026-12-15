@@ -613,8 +613,8 @@ Work out:
    - scene_search: 2 to 4 plain English words to find a stock photo of the same scene if AI can't make it.
 5. options: exactly {n} different covers. Each has:
    - layout: duo ({host} and the guest together), solo (the guest alone, large) or scene (the backdrop leads; people smaller)
-   - hook: AT MOST {max_words} WORDS, in Roman script (English, or everyday Hinglish like the show's captions; never
-     Devanagari). It must make the viewer curious or feel they need to watch. A question is one way, not the only way.
+   - hook: AT MOST {max_words} WORDS, in ENGLISH ONLY: no Hinglish and no Devanagari, even when the clip is in Hindi
+     (translate the idea into natural English). It must make the viewer curious or feel they need to watch. A question is one way, not the only way.
      It may ask, but must never claim something the clip doesn't say. No hashtags, no emojis. Sentence case.
    - accent: the last 1 or 2 words of the hook that go on the second line in the accent colour (the payoff words)
    - host_photo and guest_photo: keys from photos.json whose expression fits the mood (serious clip: serious faces).
@@ -634,12 +634,23 @@ def words(hook: str) -> list[str]:
     return [w for w in re.split(r"\s+", (hook or "").strip()) if re.search(r"\w", w)]
 
 
+# Shashank, 2026-12-15: "avoid hinglish texts, use only english". Common Hindi words written in Roman letters, so a
+# Hinglish hook is caught and sent back (words that are also English, like "to", "main" or "log", are left out).
+HINDI_WORDS = set("""hai hain hoon tha thi nahi nahin nai kya kyun kyon kyu kaise kaisa kaisi kahan kab kaun gaya gayi
+gaye ek aur mein mera meri mere tera teri tere tum tumhara aap apna apni apne yeh ye woh wo ka ki ke ko se bhi kuch bahut
+paisa paise zindagi pyaar pyar kaash mauka poora pura karo karna karte kiya hota hoti bas sirf abhi kabhi sach jhooth
+duniya lekin toh wala wali wale bhai yaar hum maine humne tune raha rahi rahe sakta sakti chahiye""".split())
+
+
 def hook_problem(hook: str) -> str | None:
     h = (hook or "").strip()
     if not h:
         return "The words are empty."
     if DEVA.search(h):
-        return "The words must be in Roman script (English or Hinglish), not Devanagari."
+        return "The words must be in English, not Devanagari."
+    hindi = [w for w in words(h) if w.lower().strip("?!.,'\"") in HINDI_WORDS]
+    if hindi:
+        return f"The words must be in English only, not Hinglish ({', '.join(hindi)})."
     if len(words(h)) > MAX_WORDS:
         return f"{len(words(h))} words: the cover takes at most {MAX_WORDS}."
     if len(h) > 34:
@@ -764,6 +775,39 @@ def _save_picture(src_url: str | None, src_file: Path | None, dest: Path) -> boo
         return False
 
 
+VET_PROMPT = """You check pictures before they go on the cover of a podcast clip on Instagram. Look at each picture
+file listed below (open it with Read). Picture wanted: {wanted}
+
+Approve a picture ONLY if both are true:
+1. It plainly shows what is wanted (a near miss, or something that merely shares a word with it, is a no).
+2. Nothing in it could embarrass the show: no political rallies, flags, uniforms, weapons, war, violence, blood, hate
+   or extremist symbols, nudity, logos or brand names, and no readable text.{people}
+
+Files: {files}
+
+Answer with JSON only: {{"approved": ["<file name>", ...]}} (an empty list if none pass)."""
+
+
+def _vet(d: Path, items: list[dict], wanted: str, person: bool = False) -> list[dict]:
+    """Claude looks at stock or AI pictures and keeps only the ones that show what was asked for and are safe to put on a
+    cover. A search can return anything (a search for an empty cinema hall once returned a 1930s rally), so nothing from
+    outside the show's own folders goes on a cover unseen. If the check can't run, nothing is kept."""
+    if not items:
+        return []
+    names = {Path(x["file"]).name: x for x in items}
+    people = (" It must be a real photo of that person, and no one else should be prominent." if person
+              else " There should be no recognisable people.")
+    try:
+        reply = _json(_ask(d, VET_PROMPT.format(wanted=wanted, people=people, files=", ".join(names))))
+        ok = [n for n in reply.get("approved") or [] if n in names]
+    except CoverProblem:
+        ok = []
+    for n, x in names.items():
+        if n not in ok:
+            (root() / x["file"]).unlink(missing_ok=True)
+    return [names[n] for n in names if n in ok]
+
+
 def _famous(name: str, i: int, d: Path, fetch=None) -> dict:
     """Pictures of one famous person: the show's own folders first. Until the show adds one, a freely licensed photo
     from Wikimedia Commons stands in, marked as a stand-in on the page."""
@@ -776,12 +820,14 @@ def _famous(name: str, i: int, d: Path, fetch=None) -> dict:
             got.append({"file": _rel(dest), "credit": {"title": f.stem, "author": "the show's own folder", "license": ""},
                         "source": "folder", "stand_in": False})
     if not got:
-        for j, cand in enumerate(reel_broll.from_commons(name + " portrait", "image", fetch)[:6]):
-            if len(got) >= 3:
+        cands = []
+        for j, cand in enumerate(reel_broll.from_commons(name + " portrait", "image", fetch)[:8]):
+            if len(cands) >= 5:
                 break
             dest = d / f"famous{i}-c{j}.jpg"
             if _save_picture(cand["url"], None, dest):
-                got.append({"file": _rel(dest), "credit": cand.get("credit") or {}, "source": "commons", "stand_in": True})
+                cands.append({"file": _rel(dest), "credit": cand.get("credit") or {}, "source": "commons", "stand_in": True})
+        got = _vet(d, cands, f"a clear photo of {name}", person=True)[:3]
     return {"name": name, "pictures": got,
             "folder": str(photos_dir() / name)}
 
@@ -796,18 +842,25 @@ def _scene_pictures(plan: dict, d: Path, start: int = 0, fetch=None, ai: bool = 
             dest = d / f"scene-ai-{start}.png"
             got = tools.make_image(tid, b["scene"], dest, "9:16")
             if got:
-                out.append({"file": _rel(dest), "credit": {"title": b["scene"][:80], "author": tools.one(tid)["name"],
-                                                           "license": f"AI-made, about ${got['cost']:.2f}"}, "source": "ai"})
+                out = _vet(d, [{"file": _rel(dest), "credit": {"title": b["scene"][:80], "author": tools.one(tid)["name"],
+                                                               "license": f"AI-made, about ${got['cost']:.2f}"}, "source": "ai"}],
+                           b["scene"])
                 break
     q = b["scene_search"] or (b["scene"][:60] if b["scene"] else "")
     if q and not out:
-        cands = [x for x in reel_broll.from_library(q) if x["type"] == "image"] + reel_broll.from_commons(q, "image", fetch)
-        for j, cand in enumerate(cands):
-            if len(out) >= 3:
-                break
-            dest = d / f"scene-{j}.jpg"
-            if _save_picture(cand.get("url"), Path(cand["file"]) if cand["source"] == "library" else None, dest):
-                out.append({"file": _rel(dest), "credit": cand.get("credit") or {}, "source": cand["source"]})
+        own, stock = [], []
+        for x in [x for x in reel_broll.from_library(q) if x["type"] == "image"][:3]:   # the show's own library
+            dest = d / f"scene-{start}-l{len(own)}.jpg"
+            if _save_picture(None, Path(x["file"]), dest):
+                own.append({"file": _rel(dest), "credit": x.get("credit") or {}, "source": "library"})
+        if len(own) < 3:
+            for j, cand in enumerate(reel_broll.from_commons(q, "image", fetch)[:8]):
+                if len(stock) >= 5:
+                    break
+                dest = d / f"scene-{start}-c{j}.jpg"
+                if _save_picture(cand.get("url"), None, dest):
+                    stock.append({"file": _rel(dest), "credit": cand.get("credit") or {}, "source": cand["source"]})
+        out = (own + _vet(d, stock, b["scene"] or q))[:3]
     return out
 
 
@@ -1134,7 +1187,7 @@ def cutout_file(src: Path) -> Image.Image | None:
     im = ImageOps.exif_transpose(Image.open(src))
     if im.mode in ("RGBA", "LA") and im.getchannel("A").getextrema()[0] < 20:
         return im.convert("RGBA")
-    cache = root() / "work" / "cutouts" / f"{_fingerprint(src)}.png"
+    cache = root() / "work" / "cutouts" / f"{_fingerprint(src)}-v{CUTOUT_VERSION}.png"
     if cache.exists():
         return Image.open(cache)
     model = seg_model()
@@ -1143,12 +1196,40 @@ def cutout_file(src: Path) -> Image.Image | None:
     mask = _segment(im.convert("RGB"), model)
     if mask is None:
         return None
-    mask = _keep_person(mask, face_box(im))
-    out = im.convert("RGBA")
+    mask = _tighten(_keep_person(mask, face_box(im)))
+    out = _despill(im.convert("RGB"), mask)
     out.putalpha(mask)
     cache.parent.mkdir(parents=True, exist_ok=True)
     out.save(cache)
     return out
+
+
+CUTOUT_VERSION = 2   # bump when the cut-out changes, so cached cut-outs are made again
+
+
+def _tighten(mask: Image.Image) -> Image.Image:
+    """The model works on a small copy, so its edge is soft and carries a band of the wall behind the person. Pull the
+    edge in a little and keep it soft, so hair still looks like hair."""
+    r = max(1, round(min(mask.size) * 0.004))
+    m = mask.point(lambda v: 0 if v < 60 else 255 if v > 190 else int((v - 60) * 255 / 130))
+    m = m.filter(ImageFilter.MinFilter(2 * r + 1))
+    return m.filter(ImageFilter.GaussianBlur(r * 0.8))
+
+
+def _despill(im: Image.Image, mask: Image.Image) -> Image.Image:
+    """Take out the coloured light the studio wall throws onto the person's edges (the show's wall is deep green): along
+    the edge, no channel may stand out above the other two, so a green fringe goes to a neutral dark."""
+    import numpy as np  # noqa: PLC0415
+    a = np.asarray(im, dtype=np.float32)
+    m = np.asarray(mask, dtype=np.float32) / 255.0
+    edge = np.asarray(mask.filter(ImageFilter.MaxFilter(9)), dtype=np.float32) / 255.0 - m
+    edge = np.clip(edge * 3 + (1 - m) * (m > 0.02), 0, 1)[..., None]    # the soft part and just inside it
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    clean = a.copy()
+    clean[..., 1] = np.minimum(g, np.maximum(r, b))                     # no green above red and blue
+    clean[..., 2] = np.minimum(b, np.maximum(r, g) * 1.05)              # nor a blue cast
+    out = a * (1 - edge) + clean * edge
+    return Image.fromarray(np.clip(out, 0, 255).astype("uint8"), "RGB").convert("RGBA")
 
 
 def _keep_person(mask: Image.Image, face) -> Image.Image:
@@ -1196,6 +1277,12 @@ LAYOUT_SPOTS = {
     "duo": {"guest": (330, 760, 300), "host": (765, 790, 290)},
     "solo": {"guest": (540, 640, 400)},
     "scene": {"guest": (380, 1000, 230), "host": (720, 1020, 220)},
+}
+# With no picture behind them the people are the whole cover: bigger and higher, so the top isn't an empty black band
+# (Taapsee Pannu test, 2026-12-15), still clear of the name at the top.
+LAYOUT_SPOTS_PLAIN = {
+    "duo": {"guest": (320, 660, 350), "host": (770, 690, 335)},
+    "solo": {"guest": (540, 600, 450)},
 }
 
 
@@ -1260,7 +1347,8 @@ def render(c: dict, o: dict, scale: float = DRAFT, st: dict | None = None) -> Im
     pal = palette(st["settings"]["style"], pillar_of(c))
     canvas = _backdrop(c, o, pal, w, h, s, st)
     lay = o.get("layout") if o.get("layout") in LAYOUT_SPOTS else "duo"
-    spots = LAYOUT_SPOTS[lay]
+    plain = o.get("scene") is None and all(f is None for f in o.get("famous") or [])
+    spots = LAYOUT_SPOTS_PLAIN[lay] if plain and lay in LAYOUT_SPOTS_PLAIN else LAYOUT_SPOTS[lay]
     guest_key = o.get("guest_photo") or ""
     host_key = o.get("host_photo") or ""
     if lay == "solo":
@@ -1340,7 +1428,7 @@ def draw_option(cid: str, n: int) -> None:
         save(st)
 
 
-DRAW_VERSION = 2   # bump when the drawing changes, so old drafts are drawn again
+DRAW_VERSION = 3   # bump when the drawing changes, so old drafts are drawn again
 
 
 def redraw_all():

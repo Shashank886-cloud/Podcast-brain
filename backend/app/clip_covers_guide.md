@@ -16,9 +16,9 @@ A cover has one job: make someone scrolling stop and tap. On Discover and on the
   - **A specific number or detail:** "3 AM habit", "Age 19, broke"
   - **The guest's own sharpest phrase**, when it already hooks (a short quote, as said)
 - **Never claim what the clip doesn't say.** The words may ask or tease, but a statement must be true to the clip. If the guest says "it could lead to war", "World War 3?" is fine; "War starts tomorrow" is not.
-- **Roman script only:** English, or everyday Hinglish the way the show writes its captions ("Paisa kahan gaya?"). Never Devanagari.
+- **English only** (Shashank: "avoid hinglish texts, use only english"). No Hinglish and no Devanagari, even when the clip is in Hindi: translate the idea into natural, punchy English. "Poora 20s kat gaya" becomes "I lost my 20s".
 - Use sentence case, no hashtags and no emojis. Don't repeat the reel's title word for word.
-- **The last word or two is the payoff.** It goes on the second line, big and in the topic colour, so write the hook to land there: "Paisa kahan / GAYA?" works. Keep the payoff short (one or two words) so it can be big.
+- **The last word or two is the payoff.** It goes on the second line, big and in the topic colour, so write the hook to land there: "Where did it / GO?" works. Keep the payoff short (one or two words) so it can be big.
 
 ## The topic colour (pillar)
 The cover's big payoff line is coloured by what the clip is about. Viewers learn the colours, so pick honestly:

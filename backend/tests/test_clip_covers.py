@@ -258,12 +258,10 @@ def test_pick_saves_the_instagram_cover_and_the_youtube_thumbnail(cc, ready):
     c = cc.pick(ready, 2)
     assert c["status"] == "picked" and c["picked"] == 2
     f, yt = cc.root() / c["final"], cc.root() / c["final_youtube"]
-    assert f.parent.name == "Final Covers" and Image.open(f).size == (1080, 1920) and f.name.endswith("Instagram cover.png")
-    assert Image.open(yt).size == (1280, 720) and yt.name.endswith("YouTube thumbnail.jpg")
-    assert yt.stat().st_size < 2_000_000                      # YouTube's limit for a thumbnail
-    k4 = f.parent / "4K"
-    assert Image.open(next(k4.glob("*Instagram cover 4K.png"))).size == (2160, 3840)
-    assert Image.open(next(k4.glob("*YouTube thumbnail 4K.png"))).size == (3840, 2160)
+    # every saved cover is 4K (Shashank, 2026-12-16), and the thumbnail stays under YouTube's 2 MB limit
+    assert f.parent.name == "Final Covers" and Image.open(f).size == (2160, 3840) and f.name.endswith("Instagram cover 4K.jpg")
+    assert Image.open(yt).size == (3840, 2160) and yt.name.endswith("YouTube thumbnail 4K.jpg")
+    assert yt.stat().st_size < 2_000_000
     # Putin came from our own folder: no credits file is needed
     assert not list(f.parent.glob("*credits.txt"))
 

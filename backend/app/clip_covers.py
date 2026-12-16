@@ -19,7 +19,7 @@ How it works (one job at a time, like compilations):
    real people the clip is about only from the show's own folders ("for real people you'll pull from the folders"),
    with a freely licensed Commons photo standing in, marked, until the show adds one. Never an AI-made real person.
 4. Three half-size drafts are drawn in the house style. The editor swaps photos, backgrounds or words, then picks one:
-   the full 1080x1920 cover is saved in `Clip Covers/Final Covers/`.
+   the cover is saved in 4K in `Clip Covers/Final Covers/` (Instagram 2160x3840, YouTube 3840x2160).
 
 Nothing here writes to an episode. Everything lives in `Podcast Brain/Clip Covers/`.
 """
@@ -1277,17 +1277,15 @@ def pick(cid: str, n: int) -> dict:
         st, c = _editable(cid)
         o = _opt(c, n)
     name = re.sub(r"[^\w\- ]+", "", c["name"]).strip() or c["id"]
-    dest = final_dir() / f"{name} - Instagram cover.png"
-    render(c, o, scale=1.0, st=st).save(dest, optimize=True)
-    yt = final_dir() / f"{name} - YouTube thumbnail.jpg"     # a JPEG: YouTube takes thumbnails up to 2 MB
-    render(c, o, scale=1.0, st=st, fmt="youtube").save(yt, quality=92)
-    # 4K masters as well (Shashank: "can you turn this in 4k?"), drawn at 4K rather than enlarged, so the words and
-    # the band are sharp; the people are only as sharp as their photos. The upload-ready sizes above stay the ones to
-    # post: Instagram shows covers at 1080 wide and YouTube refuses thumbnails over 2 MB.
-    k4 = final_dir() / "4K"
-    k4.mkdir(exist_ok=True)
-    render(c, o, scale=K4_SCALE["instagram"], st=st).save(k4 / f"{name} - Instagram cover 4K.png", optimize=True)
-    render(c, o, scale=K4_SCALE["youtube"], st=st, fmt="youtube").save(k4 / f"{name} - YouTube thumbnail 4K.png", optimize=True)
+    # Every saved cover is 4K (Shashank, 2026-12-16: "make it rule that all images should be in 4K"), drawn at 4K
+    # rather than enlarged, so the words, band and logo are sharp; the people and pictures are only as sharp as their
+    # sources. A 4K thumbnail is well under YouTube's 2 MB limit (about 0.8 MB at quality 95).
+    dest = final_dir() / f"{name} - Instagram cover 4K.jpg"
+    save_4k(render(c, o, scale=K4_SCALE["instagram"], st=st), dest)
+    yt = final_dir() / f"{name} - YouTube thumbnail 4K.jpg"
+    save_4k(render(c, o, scale=K4_SCALE["youtube"], st=st, fmt="youtube"), yt)
+    for old in (final_dir() / f"{name} - Instagram cover.png", final_dir() / f"{name} - YouTube thumbnail.jpg"):
+        old.unlink(missing_ok=True)                           # the smaller copies an earlier version saved
     credits = [f"{(p['credit'].get('title') + ' by ') if p['credit'].get('title') else 'By '}{p['credit'].get('author') or 'unknown'}"
                f" ({p['credit'].get('license') or 'own library'}) {p['credit'].get('url') or ''}".strip()
                for p in _pictures_used(c, o) if p.get("source") != "folder"]
@@ -1741,6 +1739,16 @@ def _fit_size(draw, text: str, weight: str, maxw: int, size: int, min_size: int,
 
 YW, YH = 1280, 720          # a YouTube thumbnail
 K4_SCALE = {"instagram": 2.0, "youtube": 3.0}   # 4K: 2160 x 3840 and 3840 x 2160
+YOUTUBE_LIMIT = 2_000_000                         # bytes: YouTube refuses a bigger thumbnail
+
+
+def save_4k(im: Image.Image, dest: Path) -> None:
+    """A 4K cover as a JPEG at the best quality that stays under YouTube's 2 MB limit."""
+    im = im.convert("RGB")
+    for q in (95, 92, 88, 84, 80, 75):
+        im.save(dest, quality=q, optimize=True, progressive=True)
+        if dest.stat().st_size < YOUTUBE_LIMIT:
+            return
 FORMATS = ("instagram", "youtube")
 # What a cover must still read at on a phone (Shashank: "should pass mobile test"): the smallest place each format is
 # seen, as a width in pixels, and the smallest letter and face height (in those pixels) that still read there.

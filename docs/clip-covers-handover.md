@@ -28,7 +28,7 @@ The show: a podcast whose host is always **Himeesh Madaan**; the guest changes p
    Claude checks each picture (`VET_PROMPT`) and anything that fails is deleted. Each idea gets a second try.
 5. **Draw** (`render`, `_render_youtube`, `_render_instagram`) and **check** (`render_checked`: the text checklist and
    the phone test). A hook too small to read on a phone is rewritten shorter by Claude once (`_fit_phones`,
-   `SHORTEN_PROMPT`); the new words are kept only if they pass. Drafts are half size; **Pick this cover** (`pick`) saves full size plus 4K masters.
+   `SHORTEN_PROMPT`); the new words are kept only if they pass. Drafts on the page are half size, for speed; **Pick this cover** (`pick`, `save_4k`) saves both formats in 4K.
 
 State lives in `Podcast Brain/Clip Covers/covers.json` in the workspace. Nothing is written into episode folders.
 
@@ -53,7 +53,7 @@ State lives in `Podcast Brain/Clip Covers/covers.json` in the workspace. Nothing
 | Picture ideas come from a **quoted line** of the clip, show the stakes, and avoid clichés (hourglass, clock, light bulb, chess piece, road sign) | An unrelated hourglass was "not relevant". He liked ideas showing an anonymous person alone in the exact moment described |
 | **Clean cut-outs**: no chair, wall or studio colour in hair or clothes | MODNet portrait matting (`_matte`), `_clean_matte`, `_key_wall` (only for one clear green/teal/blue backdrop, see `_wall_hue`), `_decontaminate`, `_despill`. Bump `CUTOUT_VERSION` when the cut-out changes |
 | Instagram: important things inside the middle 3:4 that the profile grid shows | `SAFE_TOP`, `SAFE_BOTTOM` |
-| 4K masters (2160 × 3840, 3840 × 2160) are saved too, but the upload-ready files are the ones to post | YouTube refuses thumbnails over 2 MB |
+| Every saved cover is 4K: Instagram 2160 × 3840, YouTube 3840 × 2160, as JPEG under 2 MB | Shashank, 2026-12-16: "all images should be in 4K". A 4K thumbnail is about 0.8 MB, well under YouTube's 2 MB limit |
 
 ## Picture makers (Settings → Connected tools)
 

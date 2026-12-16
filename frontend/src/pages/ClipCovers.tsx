@@ -305,7 +305,7 @@ function Clip({ c, d }: { c: R; d: R }) {
       {c.options?.length > 0 && (
         <div className="mt-4 grid gap-3 md:grid-cols-3">{(c.options as R[]).map((o) => <Option key={`${o.n}-${o.draft}`} c={c} o={o} d={d} />)}</div>
       )}
-      {c.final && <p className="mt-3 text-[13.5px]"><a className="font-semibold text-accent-strong hover:underline" href={fileUrl(c.final)} target="_blank" rel="noreferrer">Open the finished cover</a> (1080 × 1920, saved in Final Covers)</p>}
+      {c.final && <p className="mt-3 text-[13.5px]"><a className="font-semibold text-accent-strong hover:underline" href={fileUrl(c.final)} target="_blank" rel="noreferrer">Open the finished cover</a>{c.final_youtube && <> and <a className="font-semibold text-accent-strong hover:underline" href={fileUrl(c.final_youtube)} target="_blank" rel="noreferrer">the YouTube thumbnail</a></>} (both in 4K, saved in Final Covers)</p>}
       {!working && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {c.options?.length > 0 && <button disabled={act.busy || d.busy} onClick={() => setAsking(!asking)} className={btn}>Ask for changes</button>}

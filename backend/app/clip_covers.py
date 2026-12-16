@@ -402,6 +402,7 @@ def _make(cid: str):
         save(st)
     for o in get(cid)["options"]:
         draw_option(cid, o["n"])
+    _fit_phones(cid, work)
     missing = [f["name"] for f in bd["famous"] if not any(p["source"] == "folder" for p in f["pictures"])]
     note = (f" Add your own photo of {', '.join(missing)} to People Photos (a folder named after them): a freely "
             "licensed stand-in is used until then." if missing else "")
@@ -1129,6 +1130,69 @@ def new_scene(cid: str) -> dict:
     for o in get(cid)["options"]:
         draw_option(cid, o["n"])
     return get(cid)
+
+
+SHORTEN_PROMPT = """These cover hooks for a podcast clip are too long: on a phone (YouTube search results, the
+Instagram profile grid) their words come out too small to read. transcript.txt in this folder is what is said in the clip.
+The clip: {why}
+
+Write a shorter hook for each one below, keeping its idea and using only what is actually said. English only, at most
+{max_words} words, and as short as you can: one big payoff word plus at most two short words around it reads best. Name
+the ONE payoff word (it is drawn huge).
+
+{items}
+
+Answer with one JSON block: {{"options": [{{"n": 1, "hook": "...", "accent": "..."}}]}}"""
+
+
+def _fails_phone(o: dict) -> list[str]:
+    return [f"{fmt}: {r['mobile']['note']}" for fmt, r in (o.get("checks") or {}).items()
+            if not (r.get("mobile") or {}).get("ok", True)]
+
+
+def _fit_phones(cid: str, work: Path) -> None:
+    """A hook whose words are too small on a phone is rewritten shorter by Claude, once (Sharry Mann, clip 9:
+    "Why foreigners never leave?" failed the phone test, and Shashank said "fix it", 2026-12-16). A new hook is kept
+    only if it breaks no hook rule and reads on a phone; otherwise the old one stays and its check shows the failure."""
+    c = get(cid)
+    bad = [o for o in c["options"] if _fails_phone(o)]
+    if not bad:
+        return
+    _update(cid, message="Making a hook shorter so it reads on a phone…")
+    items = "\n".join(f'- Option {o["n"]}: "{o["hook"]}" (payoff word "{o.get("accent")}"). {"; ".join(_fails_phone(o))}'
+                      for o in bad)
+    folder = work / "plan"
+    folder.mkdir(parents=True, exist_ok=True)
+    if not (folder / "transcript.txt").exists():
+        (folder / "transcript.txt").write_text(transcript_text(c), encoding="utf-8")
+    try:
+        reply = _json(_ask(folder, SHORTEN_PROMPT.format(why=(c.get("plan") or {}).get("why") or "", items=items,
+                                                         max_words=MAX_WORDS)))
+    except CoverProblem:
+        return
+    for x in reply.get("options") or []:
+        try:
+            n = int(x.get("n"))
+        except (TypeError, ValueError):
+            continue
+        hook, accent = str(x.get("hook") or "").strip(), str(x.get("accent") or "").strip()
+        old = next((o for o in bad if o["n"] == n), None)
+        if not old or hook_problem(hook) or not accent or accent.lower() not in hook.lower():
+            continue
+        before = (old["hook"], old.get("accent"))
+        with _lock:
+            st = load()
+            o = _opt(_clip(st, cid), n)
+            o["hook"], o["accent"] = hook, accent
+            save(st)
+        draw_option(cid, n)
+        if _fails_phone(_opt(get(cid), n)):          # still too small: the old words stay
+            with _lock:
+                st = load()
+                o = _opt(_clip(st, cid), n)
+                o["hook"], o["accent"] = before
+                save(st)
+            draw_option(cid, n)
 
 
 def set_words(cid: str, n: int, hook: str, accent: str | None = None) -> dict:

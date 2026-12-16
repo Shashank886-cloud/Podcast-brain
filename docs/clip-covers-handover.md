@@ -27,7 +27,8 @@ The show: a podcast whose host is always **Himeesh Madaan**; the guest changes p
 4. **Pictures** (`find_backdrop` → `_scene_pictures` → `_vet`): one AI picture per idea (Cloudflare, then the backups);
    Claude checks each picture (`VET_PROMPT`) and anything that fails is deleted. Each idea gets a second try.
 5. **Draw** (`render`, `_render_youtube`, `_render_instagram`) and **check** (`render_checked`: the text checklist and
-   the phone test). Drafts are half size; **Pick this cover** (`pick`) saves full size plus 4K masters.
+   the phone test). A hook too small to read on a phone is rewritten shorter by Claude once (`_fit_phones`,
+   `SHORTEN_PROMPT`); the new words are kept only if they pass. Drafts are half size; **Pick this cover** (`pick`) saves full size plus 4K masters.
 
 State lives in `Podcast Brain/Clip Covers/covers.json` in the workspace. Nothing is written into episode folders.
 

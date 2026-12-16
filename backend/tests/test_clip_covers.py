@@ -685,3 +685,40 @@ def test_youtube_uses_the_tall_narrow_font_whatever_the_picker_says(cc, ready):
     b = cc.render(c, o, 0.5, {**st, "settings": {**st["settings"], "typeface": "manrope"}}, "youtube")
     assert list(a.getdata()) == list(b.getdata())
     assert "ONE word" in cc.PLAN_PROMPT
+
+
+def test_a_hook_too_small_on_a_phone_is_made_shorter(cc, monkeypatch):
+    """Sharry Mann clip 9: "Why foreigners never leave?" was unreadable in YouTube search on a phone. Claude rewrites
+    such a hook shorter, once; the new one is kept only if it reads on a phone, else the old one stays."""
+    bad = {"youtube": {"mobile": {"ok": False, "note": "small line 5 px"}}}
+    good = {"youtube": {"mobile": {"ok": True, "note": ""}}}
+    clip = {"id": "c1", "plan": {"why": "Foreigners stay in India."}, "options": [
+        {"n": 1, "hook": "Why foreigners never leave?", "accent": "leave", "checks": bad},
+        {"n": 2, "hook": "Lived close, never went", "accent": "never", "checks": good}]}
+    store = {"clips": [clip]}
+    monkeypatch.setattr(cc, "load", lambda: store)
+    monkeypatch.setattr(cc, "save", lambda st: None)
+    monkeypatch.setattr(cc, "get", lambda cid: clip)
+    monkeypatch.setattr(cc, "_clip", lambda st, cid: clip)
+    monkeypatch.setattr(cc, "_update", lambda cid, **kw: None)
+    monkeypatch.setattr(cc, "transcript_text", lambda c: "text")
+    drawn = []
+
+    def draw(cid, n):
+        o = cc._opt(clip, n)
+        o["checks"] = good if len(o["hook"].split()) <= 2 else bad
+        drawn.append((n, o["hook"]))
+    monkeypatch.setattr(cc, "draw_option", draw)
+    asked = []
+    monkeypatch.setattr(cc, "_ask", lambda folder, text: asked.append(text) or
+                        '```json\n{"options": [{"n": 1, "hook": "They never leave", "accent": "leave"}]}\n```')
+    import tempfile
+    work = Path(tempfile.mkdtemp())
+    cc._fit_phones("c1", work)
+    assert "Option 1" in asked[0] and "Option 2" not in asked[0]
+    assert clip["options"][0]["hook"] == "Why foreigners never leave?"      # 3 words still too small: old kept
+    monkeypatch.setattr(cc, "_ask", lambda folder, text: '{"options": [{"n": 1, "hook": "Never leave?", "accent": "leave"}]}')
+    clip["options"][0]["checks"] = bad
+    cc._fit_phones("c1", work)
+    assert clip["options"][0]["hook"] == "Never leave?" and not cc._fails_phone(clip["options"][0])
+    assert clip["options"][1]["hook"] == "Lived close, never went"           # a hook that reads is left alone

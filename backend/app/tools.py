@@ -710,6 +710,9 @@ def _cf_account(key: str, fetch=None) -> str:
         return key.split(":", 1)[0].strip()
     if key in _cf_accounts:
         return _cf_accounts[key]
+    saved_acct = str((_secret("cloudflare")[0]).get("account") or "").strip()
+    if saved_acct:                       # the Account ID he gave on its own (a Workers AI token can't look it up)
+        return saved_acct
     if fetch:                                                 # tests
         found = fetch("https://api.cloudflare.com/client/v4/accounts", {}).get("result") or []
         if len(found) != 1:
@@ -726,8 +729,8 @@ def _cf_account(key: str, fetch=None) -> str:
                           "and copy all of it.") if e.code in (400, 401, 403) else ToolProblem(
                           f"Cloudflare answered with an error ({e.code}).")
     if not found:
-        raise ToolProblem("The token works but can't see any Cloudflare account. Make it with the \"Workers AI\" "
-                          "template.")
+        raise ToolProblem("The token works, but it can't look up its account. Paste your Account ID, a colon, then the "
+                          "token (the Account ID is the 32 letters and numbers after dash.cloudflare.com/ in the address bar).")
     if len(found) > 1:
         raise ToolProblem("This token can see more than one Cloudflare account. Paste the Account ID, a colon, then "
                           "the token.")
@@ -759,7 +762,7 @@ def _free_image(tid: str, prompt: str, dest: Path, aspect: str, key: str, http=N
         if tid == "cloudflare":
             acct, token = _cf_account(key), _token(tid, key)
             url = f"https://api.cloudflare.com/client/v4/accounts/{urllib.parse.quote(acct)}/ai/run/{PRESETS['cloudflare']['model']}"
-            body = {"prompt": text[:2000], "steps": 8, "seed": random.randint(1, 10**8)}
+            body = {"prompt": text[:2000], "steps": 8}      # this model takes no seed (it refuses one)
             if http:
                 out = http("POST", url, {"Authorization": "Bearer •"}, body)
             else:

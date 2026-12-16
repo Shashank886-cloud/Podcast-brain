@@ -1004,7 +1004,10 @@ def find_backdrop(plan: dict, work: Path, fetch=None) -> dict:
     if b["scene"] or b["scene_search"]:
         # one AI picture for each of Claude's ideas, so each cover option gets its own (Shashank, 2026-12-15)
         for i in range(len(b.get("scene_ideas") or []) or (1 if b["scene"] else 0)):
-            scene += _scene_pictures(plan, d, start=i, fetch=fetch, stock=False)
+            # a free model's first try is often turned down by the check (made-up text on a newspaper, Sharry test
+            # 2026-12-16): one more try per idea, so each option keeps a picture of its own idea
+            scene += (_scene_pictures(plan, d, start=i, fetch=fetch, stock=False)
+                      or _scene_pictures(plan, d, start=i, fetch=fetch, stock=False))
         scene = scene or _scene_pictures(plan, d, fetch=fetch, ai=False)
     return {"scene": scene,
             "famous": [_famous(n, i, d, fetch) for i, n in enumerate(b["famous"])]}

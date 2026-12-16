@@ -518,6 +518,22 @@ def test_a_chair_the_wall_colour_is_keyed_but_not_clothes(cc):
     assert out[250, 200] > 200                         # most of the person: clothes, kept
 
 
+def test_a_mixed_warm_and_teal_backdrop_is_not_keyed(cc):
+    """Sharry Mann's studio: warm bookshelves and teal in about equal parts. Their 'average' is an olive near a beige
+    shirt, and keying it cut holes in his shirt. Only one clear green/teal backdrop is keyed."""
+    import numpy as np
+    shelves, teal, shirt = (150, 105, 60), (25, 75, 80), (170, 153, 135)
+    im = Image.new("RGB", (400, 300), teal)
+    ImageDraw.Draw(im).rectangle((0, 0, 200, 300), fill=shelves)
+    ImageDraw.Draw(im).rectangle((140, 60, 260, 300), fill=shirt)
+    mask = Image.new("L", (400, 300), 0)
+    ImageDraw.Draw(mask).rectangle((140, 60, 260, 300), fill=255)
+    out = np.asarray(cc._key_wall(im, mask, (0.4, 0.22, 0.2, 0.2)))
+    assert out[250, 200] > 200
+    assert cc._wall_hue(np.array([30.0] * 50 + [185.0] * 50)) is None      # half warm, half teal: no single wall
+    assert 150 <= cc._wall_hue(np.array([160.0] * 70 + [30.0] * 30)) <= 170   # Taapsee's teal wall: keyed
+
+
 def test_the_portrait_matte_drops_stray_patches(cc):
     import numpy as np
     m = Image.new("L", (400, 300), 0)

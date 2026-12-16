@@ -1415,7 +1415,7 @@ def cutout_file(src: Path) -> Image.Image | None:
     return out
 
 
-CUTOUT_VERSION = 6
+CUTOUT_VERSION = 7
 MATTE_MODEL = Path(__file__).parent / "models" / "modnet.onnx"   # MODNet portrait matting, Apache 2.0 (Xenova/modnet)
 
 
@@ -1504,8 +1504,8 @@ def _key_wall(im: Image.Image, mask: Image.Image, face=None) -> Image.Image:
     outside = (m < 0.05) & (sat > 0.15)
     if outside.sum() < 500:
         return mask
-    wall = float(np.median(hue[outside]))
-    if not 70 <= wall <= 210:      # only a green, teal or blue wall is keyed; a warm wall is left alone
+    wall = _wall_hue(hue[outside])
+    if wall is None:               # only one clear green, teal or blue wall is keyed; a warm or mixed backdrop is left alone
         return mask
     d = np.abs(((hue - wall) + 180) % 360 - 180)
     # greyish greens count too: the studio chair is the wall's hue with little colour (Taapsee test, 2026-12-15)
@@ -1525,6 +1525,21 @@ def _key_wall(im: Image.Image, mask: Image.Image, face=None) -> Image.Image:
     keyed = cv2.GaussianBlur(keyed.astype(np.float32), (0, 0), 2)
     k = Image.fromarray((np.clip(m * (1 - keyed), 0, 1) * 255).astype("uint8"), "L")
     return k.filter(ImageFilter.GaussianBlur(0.8))
+
+
+def _wall_hue(hues) -> float | None:
+    """The backdrop's one dominant colour, if it is a green, teal or blue that fills at least a third of the coloured
+    background; else None. Sharry Mann's studio is warm bookshelves and teal in about equal parts: the old median of
+    the two was an olive, and keying around it cut holes in his beige shirt (2026-12-16)."""
+    import numpy as np  # noqa: PLC0415
+    counts, _ = np.histogram(hues, bins=36, range=(0, 360))
+    smooth = counts + np.roll(counts, 1) + np.roll(counts, -1)
+    peak = int(np.argmax(smooth))
+    wall = peak * 10 + 5.0
+    if not 70 <= wall <= 210:
+        return None
+    near = np.abs(((hues - wall) + 180) % 360 - 180) <= 30
+    return wall if near.mean() >= 0.35 else None
 
 
 def _despill(im: Image.Image, mask: Image.Image) -> Image.Image:

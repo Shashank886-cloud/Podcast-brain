@@ -260,3 +260,37 @@ def test_ai_clip_fills_a_moment_nothing_else_could_and_is_made_once(tools, monke
     assert m["status"] == "made" and "AI-made" in m["credit"]["license"] and n["made"] == 1
     reel_broll.settle(m, tmp_path)   # a remake or swap reuses the clip
     assert m["status"] == "made" and n["made"] == 1
+
+
+def test_free_ai_pictures_from_cloudflare_and_the_backup(tools, tmp_path):
+    """Shashank (2026-12-15): "find a free model". Cloudflare's free FLUX pictures take "account id:token"; only the
+    token goes in the header and only the account id in the address. Pollinations needs no key but starts off."""
+    import base64
+    assert tools.switched_on("ai_image") == []                      # nothing is on, the backup included
+    with pytest.raises(tools.ToolProblem):
+        tools.update("cloudflare", {"on": True})                     # a key first
+    tools.update("cloudflare", {"key": "acct123:tok-secret-9999"})
+    tools.update("cloudflare", {"on": True})
+    seen = {}
+
+    def http(method, url, headers, body):
+        seen.update(method=method, url=url, headers=headers, body=body)
+        return {"result": {"image": base64.b64encode(b"x" * 6000).decode()}}
+    got = tools.make_image("cloudflare", "an hourglass", tmp_path / "a.jpg", "1:1", http=http)
+    assert got and got["cost"] == 0 and (tmp_path / "a.jpg").stat().st_size == 6000
+    assert "/accounts/acct123/ai/run/@cf/black-forest-labs/flux-1-schnell" in seen["url"]
+    assert "tok-secret" not in json.dumps(seen) and "no recognisable real person" in seen["body"]["prompt"]
+    tools.update("pollinations", {"on": True})                       # no key needed
+    assert tools.switched_on("ai_image") == ["cloudflare", "pollinations"]
+    got = tools.make_image("pollinations", "an hourglass", tmp_path / "b.jpg", "1:1", http=lambda *a: b"y" * 6000)
+    assert got and (tmp_path / "b.jpg").exists()
+
+
+def test_a_cloudflare_token_on_its_own_finds_its_account(tools):
+    """The Account ID step confused him (2026-12-16): a token pasted alone works, its one account looked up."""
+    tools.update("cloudflare", {"key": "just-a-token"})
+    one = {"result": [{"id": "acc123"}], "success": True}
+    out = tools.test("cloudflare", fetch=lambda u, h: one)
+    assert out["check"]["ok"], out["check"]
+    out = tools.test("cloudflare", fetch=lambda u, h: {"result": [], "success": True})
+    assert not out["check"]["ok"] and "Account ID" in out["check"]["text"]

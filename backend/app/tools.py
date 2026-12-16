@@ -134,8 +134,8 @@ PRESETS: dict[str, dict] = {
     "cloudflare": {
         "name": "Cloudflare AI pictures (free)",
         "about": "Makes the story picture in the middle of a clip cover, free, with the FLUX model. Make a free Cloudflare "
-                 "account, then an API token from the \"Workers AI\" template. Paste your Account ID, a colon, then the token, "
-                 "like 1a2b3c…:AbCdEf… (the Account ID is on the right of the Workers AI page). Never used for real people.",
+                 "account, then an API token from the \"Workers AI\" template, and paste the whole token here. Never used for real "
+                 "people.",
         "get_key": "https://dash.cloudflare.com/profile/api-tokens",
         "uses": ["ai_image"],
         "cost": "Free: Cloudflare gives a daily allowance (10,000 \"neurons\", well over a hundred pictures). On the free plan "
@@ -443,12 +443,14 @@ def test(tid: str, fetch=None) -> dict:
     else:
         try:
             if tid == "cloudflare" and ":" not in key:
-                raise ToolProblem("Paste your Account ID, a colon, then the token (like 1a2b3c…:AbCdEf…).")
+                _cf_account(key, fetch)       # the token alone is enough: its account is looked up (says why if it can't be)
             if (PRESETS.get(tid) or {}).get("no_key"):
                 _http(recipe["test"]["url"], {"User-Agent": AGENT}) if not fetch else fetch(recipe["test"]["url"], {})
             else:
                 get_json(recipe["test"]["url"], recipe, _token(tid, key), fetch)
             result = {"ok": True, "text": "Working.", "when": _now()}
+        except ToolProblem as e:
+            result = {"ok": False, "text": str(e), "when": _now()}
         except urllib.error.HTTPError as e:
             why = {401: "The tool says the key is wrong or has been switched off.",
                    403: "The key works but this account isn't allowed to use the API (often a plan without API access).",
@@ -701,6 +703,41 @@ def make_video(tid: str, prompt: str, need_s: float, dest: Path, http=None, wait
         return None
 
 
+def _cf_account(key: str, fetch=None) -> str:
+    """The Cloudflare account a key belongs to: the part before the colon, or, for a token pasted on its own, looked up
+    from Cloudflare (Shashank found the Account ID step confusing, 2026-12-16). Cached for the run."""
+    if ":" in key:
+        return key.split(":", 1)[0].strip()
+    if key in _cf_accounts:
+        return _cf_accounts[key]
+    if fetch:                                                 # tests
+        found = fetch("https://api.cloudflare.com/client/v4/accounts", {}).get("result") or []
+        if len(found) != 1:
+            raise ToolProblem("The token works but can't see exactly one Cloudflare account. Paste the Account ID, a "
+                              "colon, then the token.")
+        return found[0]["id"]
+    req = urllib.request.Request("https://api.cloudflare.com/client/v4/accounts",
+                                 headers={"Authorization": f"Bearer {key.strip()}", "User-Agent": AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            found = json.load(r).get("result") or []
+    except urllib.error.HTTPError as e:
+        raise ToolProblem("Cloudflare says this token isn't valid. Make a new one with the \"Workers AI\" template "
+                          "and copy all of it.") if e.code in (400, 401, 403) else ToolProblem(
+                          f"Cloudflare answered with an error ({e.code}).")
+    if not found:
+        raise ToolProblem("The token works but can't see any Cloudflare account. Make it with the \"Workers AI\" "
+                          "template.")
+    if len(found) > 1:
+        raise ToolProblem("This token can see more than one Cloudflare account. Paste the Account ID, a colon, then "
+                          "the token.")
+    _cf_accounts[key] = found[0]["id"]
+    return _cf_accounts[key]
+
+
+_cf_accounts: dict = {}
+
+
 def _token(tid: str, key: str) -> str:
     """Cloudflare's key is "account id:token"; only the token goes in the header."""
     return key.split(":", 1)[1] if tid == "cloudflare" and ":" in key else key
@@ -720,7 +757,7 @@ def _free_image(tid: str, prompt: str, dest: Path, aspect: str, key: str, http=N
     wide, tall = {"16:9": (1344, 768), "9:16": (768, 1344)}.get(aspect, (1024, 1024))
     try:
         if tid == "cloudflare":
-            acct, token = key.split(":", 1)
+            acct, token = _cf_account(key), _token(tid, key)
             url = f"https://api.cloudflare.com/client/v4/accounts/{urllib.parse.quote(acct)}/ai/run/{PRESETS['cloudflare']['model']}"
             body = {"prompt": text[:2000], "steps": 8, "seed": random.randint(1, 10**8)}
             if http:
@@ -763,7 +800,7 @@ def make_image(tid: str, prompt: str, dest: Path, aspect: str = "9:16", http=Non
     pre = PRESETS.get(tid) or {}
     t = one(tid)
     if tid in ("cloudflare", "pollinations"):
-        if not (t["on"] and "ai_image" in t["uses"] and prompt.strip()) or (tid == "cloudflare" and ":" not in key):
+        if not (t["on"] and "ai_image" in t["uses"] and prompt.strip()) :
             return None
         return _free_image(tid, prompt, dest, aspect, key, http)
     if tid != "imagen" or not (t["on"] and key and "ai_image" in t["uses"] and prompt.strip()):

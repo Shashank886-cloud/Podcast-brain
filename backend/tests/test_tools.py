@@ -286,7 +286,11 @@ def test_free_ai_pictures_from_cloudflare_and_the_backup(tools, tmp_path):
     assert got and (tmp_path / "b.jpg").exists()
 
 
-def test_cloudflare_key_without_the_account_id_is_explained(tools):
+def test_a_cloudflare_token_on_its_own_finds_its_account(tools):
+    """The Account ID step confused him (2026-12-16): a token pasted alone works, its one account looked up."""
     tools.update("cloudflare", {"key": "just-a-token"})
-    out = tools.test("cloudflare", fetch=lambda u, h: {})
+    one = {"result": [{"id": "acc123"}], "success": True}
+    out = tools.test("cloudflare", fetch=lambda u, h: one)
+    assert out["check"]["ok"], out["check"]
+    out = tools.test("cloudflare", fetch=lambda u, h: {"result": [], "success": True})
     assert not out["check"]["ok"] and "Account ID" in out["check"]["text"]

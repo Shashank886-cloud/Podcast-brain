@@ -559,8 +559,8 @@ def test_the_curiosity_picture_sits_in_the_middle_of_the_youtube_thumbnail(cc, r
     c["backdrop"] = {"scene": [{"file": cc._rel(pic), "source": "ai", "credit": {}}], "famous": []}
     o = dict(c["options"][0], scene=0, famous=[])
     yt = cc.render(c, o, 1.0, st, "youtube")
-    r, g, b = yt.getpixel((640, 200))
-    assert r > 120 and g < 80                                       # the red picture, in colour, in the middle
+    reds = [y for y in range(300, 620, 4) if (lambda px: px[0] > 120 and px[1] < 80)(yt.getpixel((640, y)))]
+    assert reds                                                     # the red picture, in colour, in the middle
     assert cc._scene_grade({"source": "commons"}, cc.palette("Blueprint", "other"))["desat"] == 1.0
     assert "CURIOSITY PICTURE" in cc.PLAN_PROMPT
 
@@ -632,3 +632,27 @@ def test_only_clear_ai_pictures_reach_a_cover(cc, tmp_path):
     finally:
         t.switched_on, t.make_image, t.one = orig
     assert got == [] and not list((cc.root() / "work" / "y").glob("scene-ai-*"))
+
+
+
+def test_the_main_channel_layout_on_youtube(cc, ready):
+    """Shashank (2026-12-16): the "I became a STAR by accident" layout, keeping the topic colours: the payoff huge in
+    the middle (anywhere in the hook), a thin yellow frame, the HM logo bottom centre, "Ft. guest" bottom left."""
+    assert cc.three_lines("I became a star by accident", "star") == ("I became a", "star", "by accident")
+    assert cc.three_lines("I lost my 20s", "my 20s") == ("I lost", "my 20s", "")
+    assert cc.three_lines("Who was she proving?", "proving") == ("Who was she", "proving?", "")
+    assert cc.three_lines("Scared to fail?", "nothing here")[1]                # not in the hook: the last word(s)
+    logo = cc.hm_mark(60)
+    assert logo.mode == "RGBA" and logo.height == 60 and 90 < logo.width < 120 and logo.getbbox()
+    c = dict(cc.get(ready))
+    st = cc.load()
+    o = dict(c["options"][0], hook="I became a star by accident", accent="star")
+    yt, rep = cc.render_checked(c, o, 1.0, st, "youtube")
+    assert yt.size == (1280, 720)
+    r, g, b = yt.getpixel((12, 360))
+    assert r > 200 and g > 150 and b < 90                                      # the yellow frame
+    assert all(v["ok"] for k, v in rep.items() if k != "mobile"), rep
+    # the payoff colour always reads on the dark, crimson included
+    for pillar in cc.PILLARS:
+        col = cc._letter_colour(cc.PILLARS[pillar]["colour"], (8, 8, 10))
+        assert cc._ratio(cc._lum(col), cc._lum((8, 8, 10))) >= 4.8

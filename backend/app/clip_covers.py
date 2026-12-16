@@ -704,7 +704,10 @@ Work out:
    - hook: AT MOST {max_words} WORDS, in ENGLISH ONLY: no Hinglish and no Devanagari, even when the clip is in Hindi
      (translate the idea into natural English). It must make the viewer curious or feel they need to watch. A question is one way, not the only way.
      It may ask, but must never claim something the clip doesn't say. No hashtags, no emojis. Sentence case.
-   - accent: the last 1 or 2 words of the hook that go on the second line in the accent colour (the payoff words)
+   - accent: the 1 or 2 payoff words of the hook, copied exactly. On the YouTube thumbnail they go HUGE in the topic
+     colour in the middle, with the words before them small above and the words after them below ("I became a STAR
+     by accident"), so they can be anywhere in the hook; pick the word that carries the story. On the reel cover the
+     last 1 or 2 words go on the second line.
    - host_photo and guest_photo: keys from photos.json. The two must feel like they're in a conversation:
      the guest_photo is mid-sentence (talking: true) and the host_photo is {host} listening and reacting (talking:
      false); both are turned to the side (facing picture-left or picture-right, not looking at the camera); and both
@@ -1333,30 +1336,6 @@ def _crisp(im: Image.Image, s: float) -> Image.Image:
     return im.filter(ImageFilter.UnsharpMask(radius=max(1.0, 1.4 * s), percent=70, threshold=3))
 
 
-def _centre_picture(canvas: Image.Image, scene: dict, pal: dict, s: float) -> None:
-    """The YouTube thumbnail's curiosity picture: in the middle, between the guest and Himeesh, full height, its sides
-    and bottom melting into the black so the people and the words sit over it."""
-    w, h = canvas.size
-    cw = round(700 * s)
-    try:
-        im = _grade(_fit(Image.open(root() / scene["file"]), cw, h, (0.5, 0.4)), _scene_grade(scene, pal))
-    except OSError:
-        return
-    im = _crisp(im, s)
-    sides = Image.linear_gradient("L").rotate(90).resize((cw, 1))
-    row = Image.new("L", (cw, 1), 0)
-    for x in range(cw):
-        d = min(x, cw - 1 - x) / (cw * 0.2)
-        row.putpixel((x, 0), 255 if d >= 1 else int(255 * d * d * (3 - 2 * d)))
-    del sides
-    col = Image.new("L", (1, h), 0)
-    for y in range(h):
-        d = (h * 0.98 - y) / (h * 0.4)
-        col.putpixel((0, y), 255 if d >= 1 else max(0, int(255 * d * d * (3 - 2 * d))))
-    mask = ImageChops.multiply(row.resize((cw, h)), col.resize((cw, h)))
-    canvas.paste(im, (round((w - cw) / 2), 0), mask)
-
-
 def _backdrop(c: dict, o: dict, pal: dict, w: int, h: int, s: float, st: dict) -> Image.Image:
     base = pal["base"]
     canvas = Image.new("RGB", (w, h), base)
@@ -1878,44 +1857,199 @@ def _render_instagram(c: dict, o: dict, s: float, st: dict):
     return canvas, _mobile(rep, "instagram", w, face)
 
 
-# The YouTube thumbnail (Shashank, 2026-12-15): the same brand, landscape. Guest left, Himeesh right, same face size;
-# the words in the centre; the guest's name small in a lower third on the left (YouTube puts the length bottom right).
-YT_SPOTS = {"guest": (330, 100, 235), "host": (950, 100, 235)}
-# with a curiosity picture in the middle: the two at the edges, bigger, cut off by the frame (main channel, 2026-12-15)
-YT_SPOTS_PICTURE = {"guest": (190, 120, 255), "host": (1090, 120, 255)}
+
+
+def hm_mark(h: float, col=(255, 255, 255)) -> Image.Image:
+    """Himeesh's HM logo, drawn sharp at any size: an H and an M sharing the middle stem, the M's V reaching near the
+    bottom. Redrawn from the logo Shashank sent (2026-12-16), which was only a small screenshot."""
+    st_, hw, mw, vb, ss = 0.155 * h, 0.74 * h, 0.98 * h, 0.86 * h, 4
+    wd = hw + mw - st_
+    im = Image.new("RGBA", (max(1, round(wd * ss)), max(1, round(h * ss))), (*col, 0))
+    d = ImageDraw.Draw(im)
+
+    def poly(pts):
+        d.polygon([(x * ss, y * ss) for x, y in pts], fill=(*col, 255))
+    poly([(0, 0), (st_, 0), (st_, h), (0, h)])
+    poly([(0, h * 0.45), (hw, h * 0.45), (hw, h * 0.45 + st_ * 0.95), (0, h * 0.45 + st_ * 0.95)])
+    x, xr = hw - st_, hw - st_ + mw
+    poly([(x, 0), (hw, 0), (hw, h), (x, h)])
+    poly([(xr - st_, 0), (xr, 0), (xr, h), (xr - st_, h)])
+    mid, dd = (x + xr) / 2, st_ * 1.15
+    poly([(x, 0), (x + dd, 0), (mid, vb - st_ * 1.55), (xr - dd, 0), (xr, 0), (mid + st_ * 0.45, vb), (mid - st_ * 0.45, vb)])
+    return im.resize((max(1, round(wd)), max(1, round(h))), Image.LANCZOS)
+
+
+def three_lines(hook: str, accent: str) -> tuple[str, str, str]:
+    """The YouTube words: what comes before the payoff, the payoff (huge), what comes after. The payoff can be anywhere
+    in the hook ("I became a STAR by accident"); if Claude's accent isn't in the hook, it's the last word or two."""
+    ws = (hook or "").split()
+    acc = (accent or "").split()
+    low = [w.lower().strip("?!.,") for w in ws]
+    want = [w.lower().strip("?!.,") for w in acc]
+    if want and len(want) < len(ws) + 1:
+        for i in range(len(ws) - len(want) + 1):
+            if low[i:i + len(want)] == want:
+                return " ".join(ws[:i]), " ".join(ws[i:i + len(want)]), " ".join(ws[i + len(want):])
+    first, second = accent_split(hook, accent)
+    return first, second, ""
+
+
+def _letter_colour(accent, base) -> tuple:
+    """The payoff word's colour: the topic colour, lightened just enough to read on the dark (at least 4.8 to 1)."""
+    colour = tuple(accent)
+    for k in range(0, 60, 5):
+        colour = _mix(accent, (255, 255, 255), k / 100)
+        if _ratio(_lum(colour), _lum(base)) >= 4.8:
+            break
+    return colour
+
+
+def _draw_stack(canvas: Image.Image, top: str, big: str, bottom: str, pal: dict, *, cx: float, y0: float, y1: float,
+                maxw: int, s: float, tf: dict, panel=None) -> dict:
+    """The YouTube words in three lines, by the checklist (leading, alignment, contrast, hierarchy, tracking): a white
+    line, the payoff huge in the topic colour, a white line. panel(canvas, big_box) draws the picture behind the payoff
+    before the words go on. Returns the checklist."""
+    import numpy as np  # noqa: PLC0415
+    fam, wt = tf["file"], tf["weight"]
+    w, h = canvas.size
+    d = ImageDraw.Draw(canvas)
+    t_small, t_big = tf["track1"], tf["track2"]
+    size_b = _fit_size(d, big, wt, maxw, round(300 * s), round(70 * s), 0, fam) if big else 0
+    size_t = _fit_size(d, top, wt, round(maxw * 0.8), min(round(80 * s), round(size_b / 1.9)), round(28 * s),
+                       min(round(80 * s), round(size_b / 1.9)) * t_small, fam) if top else 0
+    size_u = _fit_size(d, bottom, wt, maxw, min(round(150 * s), round(size_b / 1.6)), round(30 * s),
+                       min(round(150 * s), round(size_b / 1.6)) * t_small, fam) if bottom else 0
+    lines = [(top, size_t, t_small, pal["text"]), (big, size_b, t_big, _letter_colour(pal["accent"], pal["base"])),
+             (bottom, size_u, t_small, pal["text"])]
+    lines = [(tx, sz, tr, col) for tx, sz, tr, col in lines if tx]
+    fonts = [font(fam, sz, wt) for _, sz, _, _ in lines]
+    caps = [_cap(f) for f in fonts]
+    small_caps = [c for (tx, *_), c in zip(lines, caps) if tx != big] or [0]
+    gap = round(0.26 * min(small_caps)) if min(small_caps) else 0
+    total = sum(caps) + gap * (len(lines) - 1)
+    y = y0 + max(0, (y1 - y0 - total) / 2)
+    bases = []
+    for c_ in caps:
+        y += c_
+        bases.append(y)
+        y += gap
+    masks, big_box = [], None
+    for (tx, sz, tr, col), f, base in zip(lines, fonts, bases):
+        m = Image.new("L", (w, h), 0)
+        _spaced(ImageDraw.Draw(m), cx, base, tx, f, 255, sz * tr)
+        masks.append(m)
+        if tx == big:
+            big_box = m.getbbox()
+    if panel and big_box:
+        panel(canvas, big_box)
+
+    def contrast_of(img, i):
+        a = np.asarray(img, dtype=np.float32) / 255
+        lin = np.where(a <= 0.03928, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
+        lum = lin[..., 0] * 0.2126 + lin[..., 1] * 0.7152 + lin[..., 2] * 0.0722
+        near = np.asarray(masks[i].filter(ImageFilter.MaxFilter(5)), dtype=np.uint8) > 0
+        if not near.any():
+            return 99.0
+        return _ratio(_lum(lines[i][3]), float(np.percentile(lum[near], 95)))
+    worst, darkened = min(contrast_of(canvas, i) for i in range(len(lines))), 0
+    block = Image.new("L", (w, h), 0)
+    for m in masks:
+        bb = m.getbbox()
+        if bb:
+            pad = round(24 * s)
+            ImageDraw.Draw(block).rounded_rectangle((bb[0] - pad, bb[1] - pad, bb[2] + pad, bb[3] + pad), pad, fill=255)
+    block = block.filter(ImageFilter.GaussianBlur(round(22 * s)))
+    for strength in (0.45, 0.7, 0.9):
+        if worst >= MIN_CONTRAST:
+            break
+        canvas.paste(Image.new("RGB", (w, h), pal["base"]), (0, 0), block.point(lambda v: int(v * strength)))
+        worst, darkened = min(contrast_of(canvas, i) for i in range(len(lines))), strength
+    shadow = Image.new("L", (w, h), 0)
+    for m in masks:
+        shadow.paste(220, (0, round(6 * s)), m)
+    canvas.paste(Image.new("RGB", (w, h), (0, 0, 0)), (0, 0), shadow.filter(ImageFilter.GaussianBlur(round(10 * s))))
+    d = ImageDraw.Draw(canvas)
+    for (tx, sz, tr, col), f, base in zip(lines, fonts, bases):
+        _spaced(d, cx, base, tx, f, col, sz * tr)
+    centres = [((bb[0] + bb[2]) / 2) for bb in (m.getbbox() for m in masks) if bb]
+    off = max(centres) - min(centres) if len(centres) > 1 else 0
+    others = [sz for tx, sz, _, _ in lines if tx != big]
+    return {
+        "hierarchy": {"ok": not others or size_b >= 1.5 * max(others) - 1,
+                      "note": f"payoff {size_b} px, other lines {', '.join(str(x) for x in others) or 'none'} px"},
+        "tracking": {"ok": True, "note": f"{tf['label']}: small lines {tf['track1']:.0%} of their size, payoff {tf['track2']:.0%}"},
+        "leading": {"ok": len(lines) < 2 or 0.15 * min(small_caps) <= gap <= 0.45 * max(1, min(small_caps)),
+                    "note": f"{gap} px between the lines"},
+        "alignment": {"ok": off <= max(2, w * 0.01), "note": "all lines centred" if off <= max(2, w * 0.01)
+                      else f"lines {off:.0f} px apart"},
+        "contrast": {"ok": worst >= MIN_CONTRAST, "note": f"weakest line {worst:.1f} to 1" + (" (darkened behind it)" if darkened else "")},
+        "_caps": (min(small_caps) if others else 0, caps[[tx for tx, *_ in lines].index(big)] if big else 0),
+    }
+
+
+def _slanted_picture(canvas: Image.Image, pic: dict, pal: dict, s: float, box: tuple) -> None:
+    """The curiosity picture in a slanted panel edged in the topic colour, behind the payoff word (like the main
+    channel's "I became a STAR by accident" thumbnail, Shashank 2026-12-16)."""
+    bh = box[3] - box[1]
+    # tall, reaching well below the payoff so what the picture shows is seen under the words
+    ph = round(min(470 * s, max(bh * 2.6, 380 * s)))
+    pw = round(min(ph * 0.7, 330 * s))
+    top = max(round(30 * s), min(round(box[1] - bh * 0.45), round(610 * s) - ph))
+    cx, cy = (box[0] + box[2]) / 2, top + ph / 2
+    try:
+        im = _crisp(_grade(_fit(Image.open(root() / pic["file"]), pw, ph, (0.5, 0.5)), _scene_grade(pic, pal)), s)
+    except OSError:
+        return
+    sl, e = round(pw * 0.15), round(7 * s)
+    edge = Image.new("L", (pw + 2 * e, ph + 2 * e), 0)
+    ImageDraw.Draw(edge).polygon([(sl + e, 0), (pw + 2 * e, 0), (pw + e - sl, ph + 2 * e), (0, ph + 2 * e)], fill=255)
+    mask = Image.new("L", (pw, ph), 0)
+    ImageDraw.Draw(mask).polygon([(sl, 0), (pw, 0), (pw - sl, ph), (0, ph)], fill=255)
+    x0, y0 = round(cx - pw / 2), round(cy - ph / 2)
+    canvas.paste(Image.new("RGB", edge.size, pal["accent"]), (x0 - e, y0 - e), edge)
+    canvas.paste(im, (x0, y0), mask)
+
+
+# The YouTube thumbnail (Shashank, 2026-12-16, from the main channel's "I became a STAR by accident"): the guest and
+# Himeesh big at the edges, looking at each other; three lines of words in the middle with the payoff huge in the topic
+# colour; the curiosity picture in a slanted panel behind the payoff; a thin yellow frame; "Ft. guest" bottom left on a
+# thin yellow line; the HM logo bottom centre. Same face size; YouTube puts the length bottom right, so that stays clear.
+YT_SPOTS = {"guest": (175, 150, 300), "host": (1110, 150, 300)}
 
 
 def _render_youtube(c: dict, o: dict, s: float, st: dict):
     w, h = round(YW * s), round(YH * s)
     pal = palette(st["settings"]["style"], pillar_of(c))
-    scene = next((p for p in _pictures_used(c, o) if "name" not in p), None)
-    if scene:
-        canvas = Image.new("RGB", (w, h), pal["base"])
-        _centre_picture(canvas, scene, pal, s)
-    else:
-        canvas = _backdrop(c, o, pal, w, h, s, st)
+    canvas = Image.new("RGB", (w, h), pal["base"])
+    used = _pictures_used(c, o)
+    pic = next((p for p in used if "name" not in p), None) or next(iter(used), None)
     # always both on YouTube, guest left and Himeesh right: a "guest alone" option borrows Himeesh's best photo for its mood
     o = dict(o)
     if not o.get("host_photo"):
         o["host_photo"] = (ordered_photos(host(), (c.get("plan") or {}).get("mood", "curious"), st, "host") or [""])[0]
-    solo = not o.get("guest_photo") and not o.get("host_photo")
-    face = _people(canvas, o, st, pal, YT_SPOTS_PICTURE if scene else YT_SPOTS, s, False, 640)
-    canvas = Image.composite(Image.new("RGB", (w, h), pal["base"]), canvas, _vfade(w, h, 0.5, 0.86))
+    face = _people(canvas, o, st, pal, YT_SPOTS, s, False, 640)
+    top, big, bottom = three_lines(o.get("hook") or "", o.get("accent") or "")
+    rep = _draw_stack(canvas, _caps_text(top), _caps_text(big), _caps_text(bottom), pal, cx=w / 2, y0=round(40 * s),
+                      y1=round(600 * s), maxw=round(660 * s), s=s, tf=typeface(st),
+                      panel=(lambda cv, box: _slanted_picture(cv, pic, pal, s, box)) if pic else None)
     draw = ImageDraw.Draw(canvas)
-    brand = (st["settings"].get("brand") or BRAND).upper()
-    if brand:
-        _spaced(draw, w / 2, round(52 * s), brand, font("Oswald", round(28 * s), "SemiBold"), pal["name"], 6 * s)
-    line1, line2 = accent_split(o.get("hook") or "", o.get("accent") or "")
-    rep = _draw_words(canvas, _caps_text(line1), _caps_text(line2), pal, cx=w / 2, bottom=round(642 * s), maxw=round(1000 * s),
-                      big2=round(132 * s), big1=round(76 * s), s=s, fmt="youtube", tf=typeface(st))
-    guest = (c.get("guest") or "").upper()
-    if guest:   # the lower third: the guest's name, small, bottom left
-        f = font("Oswald", round(24 * s), "SemiBold")
-        label = f"FT. {guest}"
-        tw = draw.textlength(label, font=f) + 3 * s * (len(label) - 1)
-        x0, y0, pad = round(36 * s), round(650 * s), round(14 * s)
-        draw.rectangle((x0, y0, x0 + tw + 2 * pad, y0 + round(40 * s)), fill=pal["band"])
-        _spaced(draw, x0 + pad + tw / 2, y0 + round(29 * s), label, f, pal["band_text"], 3 * s)
+    guest = (c.get("guest") or "").strip()
+    if guest:   # the lower third: "Ft. <guest>", white, on a thin yellow line, bottom left
+        f = font("Oswald", round(30 * s), "SemiBold")
+        label = f"Ft. {guest}"
+        lw = draw.textlength(label, font=f)
+        x0, y0 = round(70 * s), round(628 * s)
+        sh = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(sh).rounded_rectangle((x0 - round(30 * s), y0 - round(18 * s), x0 + lw + round(90 * s), round(700 * s)),
+                                             round(30 * s), fill=190)
+        canvas.paste((0, 0, 0), (0, 0), sh.filter(ImageFilter.GaussianBlur(round(22 * s))))
+        draw = ImageDraw.Draw(canvas)
+        draw.text((x0, y0), label, font=f, fill=pal["text"])
+        draw.line((x0, round(672 * s), x0 + lw + round(60 * s), round(672 * s)), fill=pal["band"], width=max(1, round(3 * s)))
+    logo = hm_mark(round(30 * s), tuple(pal["text"][:3]))
+    canvas.paste(logo, (round(w / 2 - logo.width / 2), round(644 * s)), logo)
+    m = round(10 * s)
+    draw.rectangle((m, m, w - m - 1, h - m - 1), outline=pal["band"], width=max(2, round(5 * s)))
     return canvas, _mobile(rep, "youtube", w, face)
 
 
@@ -1954,7 +2088,7 @@ def draw_option(cid: str, n: int) -> None:
         save(st)
 
 
-DRAW_VERSION = 12   # bump when the drawing changes, so old drafts are drawn again
+DRAW_VERSION = 13   # bump when the drawing changes, so old drafts are drawn again
 
 
 def redraw_all():

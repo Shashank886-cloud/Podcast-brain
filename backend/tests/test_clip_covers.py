@@ -656,3 +656,16 @@ def test_the_main_channel_layout_on_youtube(cc, ready):
     for pillar in cc.PILLARS:
         col = cc._letter_colour(cc.PILLARS[pillar]["colour"], (8, 8, 10))
         assert cc._ratio(cc._lum(col), cc._lum((8, 8, 10))) >= 4.8
+
+
+def test_youtube_uses_the_tall_narrow_font_whatever_the_picker_says(cc, ready):
+    """Shashank (2026-12-16) liked the mockup in the tall, narrow font better for the YouTube layout; the picker sets
+    the reel covers only, so its samples show reel covers."""
+    assert cc.YT_TYPEFACE == "oswald"
+    c = dict(cc.get(ready))
+    st = cc.load()
+    o = dict(c["options"][0], hook="I lost my 20s", accent="20s")
+    a = cc.render(c, o, 0.5, {**st, "settings": {**st["settings"], "typeface": "inter"}}, "youtube")
+    b = cc.render(c, o, 0.5, {**st, "settings": {**st["settings"], "typeface": "manrope"}}, "youtube")
+    assert list(a.getdata()) == list(b.getdata())
+    assert "ONE word" in cc.PLAN_PROMPT

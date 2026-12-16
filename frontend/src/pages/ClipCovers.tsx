@@ -128,7 +128,8 @@ function Fonts({ d }: { d: R }) {
     <Card>
       <h2 className="font-display text-[17px] font-bold">Font for the cover words</h2>
       <p className="mt-1 text-[14px] text-muted">
-        The main words sit on a highlight box in the topic colour so they pop. Pick the font; every cover is drawn again in it.
+        For the reel covers: the main words sit on a highlight box in the topic colour so they pop. Pick the font; every
+        reel cover is drawn again in it. YouTube thumbnails always use the tall, narrow font, with the main word huge.
       </p>
       <div role="radiogroup" aria-label="Font for the cover words" className="mt-3 grid gap-3 md:grid-cols-3">
         {Object.entries(faces).map(([key, f]) => {

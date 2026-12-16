@@ -704,7 +704,8 @@ Work out:
    - hook: AT MOST {max_words} WORDS, in ENGLISH ONLY: no Hinglish and no Devanagari, even when the clip is in Hindi
      (translate the idea into natural English). It must make the viewer curious or feel they need to watch. A question is one way, not the only way.
      It may ask, but must never claim something the clip doesn't say. No hashtags, no emojis. Sentence case.
-   - accent: the 1 or 2 payoff words of the hook, copied exactly. On the YouTube thumbnail they go HUGE in the topic
+   - accent: the payoff word of the hook, copied exactly: ONE word (two only if they can't be split, like "20s" is
+     one and "₹50 crore" is two). Short words go biggest. On the YouTube thumbnail they go HUGE in the topic
      colour in the middle, with the words before them small above and the words after them below ("I became a STAR
      by accident"), so they can be anywhere in the hook; pick the word that carries the story. On the reel cover the
      last 1 or 2 words go on the second line.
@@ -1952,14 +1953,13 @@ def _draw_stack(canvas: Image.Image, top: str, big: str, bottom: str, pal: dict,
             return 99.0
         return _ratio(_lum(lines[i][3]), float(np.percentile(lum[near], 95)))
     worst, darkened = min(contrast_of(canvas, i) for i in range(len(lines))), 0
-    block = Image.new("L", (w, h), 0)
+    # darken only a halo around the letters, so the picture still shows between them (mockup A, 2026-12-16)
+    union = Image.new("L", (w, h), 0)
     for m in masks:
-        bb = m.getbbox()
-        if bb:
-            pad = round(24 * s)
-            ImageDraw.Draw(block).rounded_rectangle((bb[0] - pad, bb[1] - pad, bb[2] + pad, bb[3] + pad), pad, fill=255)
-    block = block.filter(ImageFilter.GaussianBlur(round(22 * s)))
-    for strength in (0.45, 0.7, 0.9):
+        union.paste(255, (0, 0), m)
+    k = max(3, round(14 * s)) | 1
+    block = union.filter(ImageFilter.MaxFilter(k)).filter(ImageFilter.GaussianBlur(round(9 * s)))
+    for strength in (0.6, 0.85, 1.0):
         if worst >= MIN_CONTRAST:
             break
         canvas.paste(Image.new("RGB", (w, h), pal["base"]), (0, 0), block.point(lambda v: int(v * strength)))
@@ -1991,13 +1991,14 @@ def _slanted_picture(canvas: Image.Image, pic: dict, pal: dict, s: float, box: t
     """The curiosity picture in a slanted panel edged in the topic colour, behind the payoff word (like the main
     channel's "I became a STAR by accident" thumbnail, Shashank 2026-12-16)."""
     bh = box[3] - box[1]
-    # tall, reaching well below the payoff so what the picture shows is seen under the words
-    ph = round(min(470 * s, max(bh * 2.6, 380 * s)))
-    pw = round(min(ph * 0.7, 330 * s))
-    top = max(round(30 * s), min(round(box[1] - bh * 0.45), round(610 * s) - ph))
+    # behind the payoff, from well above it to just below it: the picture shows between the narrow letters (mockup A)
+    ph = round(min(440 * s, max(bh * 1.6, 340 * s)))
+    pw = round(ph * 0.75)
+    bottom = min(round(box[3] + 30 * s), round(600 * s))
+    top = max(round(20 * s), bottom - ph)
     cx, cy = (box[0] + box[2]) / 2, top + ph / 2
     try:
-        im = _crisp(_grade(_fit(Image.open(root() / pic["file"]), pw, ph, (0.5, 0.5)), _scene_grade(pic, pal)), s)
+        im = _crisp(_grade(_fit(Image.open(root() / pic["file"]), pw, ph, (0.5, 0.45)), _scene_grade(pic, pal)), s)
     except OSError:
         return
     sl, e = round(pw * 0.15), round(7 * s)
@@ -2015,6 +2016,9 @@ def _slanted_picture(canvas: Image.Image, pic: dict, pal: dict, s: float, box: t
 # colour; the curiosity picture in a slanted panel behind the payoff; a thin yellow frame; "Ft. guest" bottom left on a
 # thin yellow line; the HM logo bottom centre. Same face size; YouTube puts the length bottom right, so that stays clear.
 YT_SPOTS = {"guest": (175, 150, 300), "host": (1110, 150, 300)}
+# Shashank (2026-12-16) picked the mockup in the tall, narrow font for this layout ("I liked this format better"), so
+# YouTube thumbnails always use it; the font picker on the page sets the reel covers' words.
+YT_TYPEFACE = "oswald"
 
 
 def _render_youtube(c: dict, o: dict, s: float, st: dict):
@@ -2030,7 +2034,7 @@ def _render_youtube(c: dict, o: dict, s: float, st: dict):
     face = _people(canvas, o, st, pal, YT_SPOTS, s, False, 640)
     top, big, bottom = three_lines(o.get("hook") or "", o.get("accent") or "")
     rep = _draw_stack(canvas, _caps_text(top), _caps_text(big), _caps_text(bottom), pal, cx=w / 2, y0=round(40 * s),
-                      y1=round(600 * s), maxw=round(660 * s), s=s, tf=typeface(st),
+                      y1=round(600 * s), maxw=round(660 * s), s=s, tf=TYPEFACES[YT_TYPEFACE],
                       panel=(lambda cv, box: _slanted_picture(cv, pic, pal, s, box)) if pic else None)
     draw = ImageDraw.Draw(canvas)
     guest = (c.get("guest") or "").strip()
@@ -2088,7 +2092,7 @@ def draw_option(cid: str, n: int) -> None:
         save(st)
 
 
-DRAW_VERSION = 13   # bump when the drawing changes, so old drafts are drawn again
+DRAW_VERSION = 14   # bump when the drawing changes, so old drafts are drawn again
 
 
 def redraw_all():
@@ -2134,7 +2138,8 @@ def style_samples() -> dict:
 
 
 def font_samples() -> dict:
-    """The newest clip's first cover as a YouTube thumbnail in each font, so the page can show them side by side."""
+    """The newest clip's first reel cover in each font (its words, cropped), so the page can show them side by side.
+    YouTube thumbnails always use the tall, narrow font, so the choice is shown on the reel cover."""
     st = load()
     c = next((c for c in st["clips"] if c.get("options")), None)
     if not c:
@@ -2145,7 +2150,8 @@ def font_samples() -> dict:
     for key in TYPEFACES:
         dest = d / f"{key}.jpg"
         st2 = {**st, "settings": {**st["settings"], "typeface": key}}
-        render(c, c["options"][0], 0.5, st2, "youtube").save(dest, quality=85)
+        im = render(c, c["options"][0], 0.5, st2, "instagram")
+        im.crop((0, round(im.height * 0.5), im.width, round(im.height * 0.86))).save(dest, quality=85)
         out[key] = _rel(dest)
     return out
 

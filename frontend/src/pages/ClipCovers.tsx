@@ -10,7 +10,7 @@ import { Card, Collapse, Empty, ErrorBox, H2, Loading, PageHeader } from '../ui'
 
 const useCovers = () => useQuery({
   queryKey: ['clip-covers'], queryFn: () => get<R>('/api/clip-covers'),
-  refetchInterval: (q) => (q.state.data?.busy || q.state.data?.cutouts?.status === 'downloading' ? 3000 : false),
+  refetchInterval: (q) => (q.state.data?.busy || q.state.data?.cutouts?.status === 'downloading' || q.state.data?.drive?.status === 'working' ? 3000 : false),
 })
 
 const fileUrl = (rel: string) => `/api/clip-covers/file?path=${encodeURIComponent(rel)}`
@@ -39,6 +39,23 @@ function Problem({ text }: { text?: string | null }) {
 }
 
 const btn = 'inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12.5px] font-semibold hover:border-accent disabled:opacity-50'
+
+const MAKES_ORDER = ['reel', 'youtube', 'both']
+const shows = (c: R, fmt: 'reel' | 'youtube') => (c.makes || 'both') === 'both' || c.makes === fmt
+
+/** Reel cover / YouTube thumbnail / Both: what a clip's covers are for. Only that format is drawn and saved. */
+function MakesToggle({ value, labels, disabled, onPick, label }: { value: string; labels: Record<string, string>; disabled?: boolean; onPick: (v: string) => void; label: string }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="inline-flex rounded-xl border border-line bg-canvas p-0.5">
+      {MAKES_ORDER.map((k) => (
+        <button key={k} type="button" role="radio" aria-checked={value === k} disabled={disabled} onClick={() => value !== k && onPick(k)}
+          className={`rounded-lg px-3 py-1.5 text-[12.5px] font-semibold disabled:opacity-50 ${value === k ? 'bg-accent text-white shadow-sm' : 'text-muted hover:text-ink'}`}>
+          {labels?.[k] || k}
+        </button>
+      ))}
+    </div>
+  )
+}
 const primary = 'inline-flex items-center gap-1.5 rounded-lg bg-accent-strong px-3.5 py-2 text-[13.5px] font-semibold text-on-accent hover:opacity-90 disabled:opacity-50'
 
 function Path({ p }: { p: string }) {
@@ -213,12 +230,16 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
   const base = `/api/clip-covers/${c.id}/${o.n}`
   return (
     <div className={`rounded-2xl border p-3 ${picked ? 'border-go ring-2 ring-go/30' : 'border-line'}`} data-testid={`cover-${c.number}-${o.n}`}>
-      <div className="text-[12px] font-semibold uppercase tracking-wide text-muted">Instagram cover</div>
+      {shows(c, 'reel') && <>
+      <div className="text-[12px] font-semibold uppercase tracking-wide text-muted">Reel cover</div>
       {o.draft ? <img src={fileUrl(o.draft)} alt={`Instagram cover ${o.n}: ${o.hook}`} className="mt-1 w-full rounded-lg bg-black" /> : <div className="mt-1 aspect-[9/16] rounded-lg bg-surface-2" />}
-      <div className="mt-2 text-[12px] font-semibold uppercase tracking-wide text-muted">YouTube thumbnail</div>
+      </>}
+      {shows(c, 'youtube') && <>
+      <div className={`${shows(c, 'reel') ? 'mt-2 ' : ''}text-[12px] font-semibold uppercase tracking-wide text-muted`}>YouTube thumbnail</div>
       {o.youtube_draft ? <img src={fileUrl(o.youtube_draft)} alt={`YouTube thumbnail ${o.n}: ${o.hook}`} className="mt-1 w-full rounded-lg bg-black" /> : <div className="mt-1 aspect-video rounded-lg bg-surface-2" />}
+      </>}
       <div className="mt-2 text-[14px] font-semibold">“{o.hook}”</div>
-      {o.checks && <TextChecks checks={o.checks as R} />}
+      {o.checks && <TextChecks checks={Object.fromEntries(Object.entries(o.checks as R).filter(([f]) => shows(c, f === 'instagram' ? 'reel' : 'youtube')))} />}
       {o.why && <div className="text-[12.5px] text-muted">{o.why}</div>}
       <div className="mt-2 flex flex-wrap gap-1.5">
         {o.layout !== 'solo' && <button className={btn} disabled={act.busy} onClick={() => act.run(`${base}/photo`, { who: 'host' })}><Shuffle size={13} aria-hidden />{d.host}'s photo</button>}
@@ -252,6 +273,31 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
   )
 }
 
+/** Paste a Google Drive link to one clip or a shared folder: the clips are downloaded into the clips folder and added. */
+function DriveLink({ d }: { d: R }) {
+  const act = useAct()
+  const [link, setLink] = useState('')
+  const s = (d.drive || {}) as R
+  const working = s.status === 'working'
+  const mb = (b: number) => `${Math.round(b / 1e6).toLocaleString()} MB`
+  return (
+    <div className="mb-4 rounded-2xl border border-line bg-surface p-4" data-testid="drive-link">
+      <label htmlFor="drive-link" className="text-[14.5px] font-semibold">Add clips from Google Drive</label>
+      <p className="mt-0.5 text-[13px] text-muted">Paste a link to one clip or to a folder of clips, shared with Anyone with the link. They download into the clips folder and appear below. Clips already brought in are skipped.</p>
+      <form className="mt-2 flex flex-wrap gap-2" onSubmit={async (e) => { e.preventDefault(); if (await act.run('/api/clip-covers/drive', { link })) setLink('') }}>
+        <input id="drive-link" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://drive.google.com/drive/folders/…"
+          disabled={working} className="min-w-[260px] flex-1 rounded-lg border border-line bg-canvas px-3 py-1.5 text-[13.5px]" />
+        <button type="submit" disabled={act.busy || working || !link.trim()} className={primary}><Download size={15} aria-hidden />Add clips</button>
+      </form>
+      <div className="mt-2">
+        <Problem text={act.err || (s.status === 'failed' ? s.message : null)} />
+        {working && <Working text={`${s.message}${s.size ? ` ${mb(s.bytes || 0)} of ${mb(s.size)}.` : ''}`} />}
+        {s.status === 'done' && <div className="text-[13.5px] text-go">{s.message}</div>}
+      </div>
+    </div>
+  )
+}
+
 function Clip({ c, d }: { c: R; d: R }) {
   const act = useAct()
   const [asking, setAsking] = useState(false)
@@ -270,6 +316,8 @@ function Clip({ c, d }: { c: R; d: R }) {
           {p?.line && <p className="mt-0.5 text-[13.5px] text-muted">The line behind it: “{p.line}”</p>}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-2">
+          <MakesToggle label={`What clip ${c.number}'s covers are for`} value={c.makes || 'both'} labels={d.makes} disabled={act.busy || working}
+            onPick={(v) => act.run(`/api/clip-covers/${c.id}/makes`, { makes: v })} />
           {!working && (
             <button disabled={act.busy || d.busy || !c.file_found} onClick={() => act.run(`/api/clip-covers/${c.id}/make`)} className={primary}>
               {c.options?.length ? <><RefreshCw size={15} aria-hidden />Make new covers</> : <><Wand2 size={15} aria-hidden />Make covers</>}
@@ -305,7 +353,10 @@ function Clip({ c, d }: { c: R; d: R }) {
       {c.options?.length > 0 && (
         <div className="mt-4 grid gap-3 md:grid-cols-3">{(c.options as R[]).map((o) => <Option key={`${o.n}-${o.draft}`} c={c} o={o} d={d} />)}</div>
       )}
-      {c.final && <p className="mt-3 text-[13.5px]"><a className="font-semibold text-accent-strong hover:underline" href={fileUrl(c.final)} target="_blank" rel="noreferrer">Open the finished cover</a>{c.final_youtube && <> and <a className="font-semibold text-accent-strong hover:underline" href={fileUrl(c.final_youtube)} target="_blank" rel="noreferrer">the YouTube thumbnail</a></>} (both in 4K, saved in Final Covers)</p>}
+      {(c.final || c.final_youtube) && <p className="mt-3 text-[13.5px]">Saved in 4K in Final Covers:{' '}
+        {c.final && <a className="font-semibold text-accent-strong hover:underline" href={fileUrl(c.final)} target="_blank" rel="noreferrer">the reel cover</a>}
+        {c.final && c.final_youtube && ' and '}
+        {c.final_youtube && <a className="font-semibold text-accent-strong hover:underline" href={fileUrl(c.final_youtube)} target="_blank" rel="noreferrer">the YouTube thumbnail</a>}</p>}
       {!working && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {c.options?.length > 0 && <button disabled={act.busy || d.busy} onClick={() => setAsking(!asking)} className={btn}>Ask for changes</button>}
@@ -342,11 +393,11 @@ export default function ClipCovers() {
   const fresh = clips.filter((c) => c.status === 'new').length
   return (
     <div>
-      <PageHeader title="Clip covers" sub={<>Covers for the clips page on Instagram. Podcast Brain listens to each clip, works out its mood, and makes three covers: {d.host} and the guest with expressions that match, a picture of what the clip is about when that helps, and at most {d.max_words} words that make people want to watch.</>} />
+      <PageHeader title="Clip covers" sub={<>Reel covers for Instagram and thumbnails for YouTube. Podcast Brain listens to each clip, works out its mood, and makes three covers: {d.host} and the guest with expressions that match, a picture of what the clip is about when that helps, and at most {d.max_words} words that make people want to watch.</>} />
 
       <ol className="mb-6 grid gap-3 md:grid-cols-3" aria-label="How it works">
         {[
-          ['Drop clips in', 'Put finished clips in the clips folder and press Check for new clips.'],
+          ['Add clips', 'Choose what they are for (reel cover, YouTube thumbnail or both), then paste a Google Drive link, or put clips in the clips folder and press Check for new clips.'],
           ['Make covers', 'Press Make covers. It writes down what is said, picks the mood and makes three covers. A few minutes per clip.'],
           ['Pick one', 'Swap photos, the picture or the words until it feels right, then press Pick this cover. It is saved ready to upload.'],
         ].map(([t, s], i) => (
@@ -365,12 +416,16 @@ export default function ClipCovers() {
       </div>
 
       <H2 right={
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[12.5px] text-muted">New clips are for</span>
+          <MakesToggle label="What new clips' covers are for" value={d.settings?.makes || 'both'} labels={d.makes} disabled={act.busy}
+            onPick={(v) => act.run('/api/clip-covers/settings', { makes: v })} />
           <button disabled={act.busy} onClick={() => act.run('/api/clip-covers/check')} className={btn}><FolderSearch size={14} aria-hidden />Check for new clips</button>
           {fresh > 1 && <button disabled={act.busy || d.busy} onClick={() => act.run('/api/clip-covers/make-all')} className={btn}><Sparkles size={14} aria-hidden />Make covers for all {fresh} new clips</button>}
         </div>
       }>Clips</H2>
       <Problem text={act.err} />
+      <DriveLink d={d} />
       {clips.length === 0 && <Empty title="No clips yet." next="Put clips in the clips folder, then press Check for new clips." />}
       <div className="grid gap-4">{clips.map((c) => <Clip key={c.id} c={c} d={d} />)}</div>
     </div>

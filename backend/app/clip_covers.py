@@ -157,6 +157,8 @@ def load() -> dict:
             st = {}
     st.setdefault("settings", {})
     st["settings"].setdefault("inbox", "")
+    if st["settings"].get("makes") not in MAKES:
+        st["settings"]["makes"] = "both"
     st["settings"]["style"] = "Blueprint"
     if st["settings"].get("typeface") not in TYPEFACES:
         st["settings"]["typeface"] = DEFAULT_TYPEFACE
@@ -224,10 +226,14 @@ def file_path(rel: str) -> Path:
 # ------------------------------------------------------------------ settings
 
 def set_settings(*, inbox_path: str | None = None, style: str | None = None, brand: str | None = None,
-                 typeface: str | None = None) -> dict:
+                 typeface: str | None = None, makes: str | None = None) -> dict:
     with _lock:
         st = load()
         s = st["settings"]
+        if makes is not None:
+            if makes not in MAKES:
+                raise CoverProblem("Choose Reel cover, YouTube thumbnail or Both.")
+            s["makes"] = makes                       # for clips added from now on; each clip can still change
         if inbox_path is not None:
             v = inbox_path.strip()
             if v and not Path(v).expanduser().is_dir():
@@ -276,7 +282,7 @@ def check_inbox() -> dict:
             st["clips"].insert(0, {"id": f"clip-{n}", "number": n, "name": p.stem, "file": str(p.resolve()), "sha": sha,
                                    "added_at": now(), "status": "new", "message": "Waiting for you to press Make covers.",
                                    "transcript": None, "guest": "", "plan": None, "options": [], "backdrop": None,
-                                   "changes": [], "final": None})
+                                   "changes": [], "final": None, "makes": st["settings"]["makes"]})
             known.add(sha)
             added += 1
         save(st)
@@ -1280,10 +1286,15 @@ def pick(cid: str, n: int) -> dict:
     # Every saved cover is 4K (Shashank, 2026-12-16: "make it rule that all images should be in 4K"), drawn at 4K
     # rather than enlarged, so the words, band and logo are sharp; the people and pictures are only as sharp as their
     # sources. A 4K thumbnail is well under YouTube's 2 MB limit (about 0.8 MB at quality 95).
-    dest = final_dir() / f"{name} - Instagram cover 4K.jpg"
-    save_4k(render(c, o, scale=K4_SCALE["instagram"], st=st), dest)
-    yt = final_dir() / f"{name} - YouTube thumbnail 4K.jpg"
-    save_4k(render(c, o, scale=K4_SCALE["youtube"], st=st, fmt="youtube"), yt)
+    # Only the formats this clip is for (Shashank, 2026-12-16: a toggle "for reel cover and yt thumbnail which i can
+    # choose before uploading").
+    dest = yt = None
+    if "instagram" in formats_of(c):
+        dest = final_dir() / f"{name} - Instagram cover 4K.jpg"
+        save_4k(render(c, o, scale=K4_SCALE["instagram"], st=st), dest)
+    if "youtube" in formats_of(c):
+        yt = final_dir() / f"{name} - YouTube thumbnail 4K.jpg"
+        save_4k(render(c, o, scale=K4_SCALE["youtube"], st=st, fmt="youtube"), yt)
     for old in (final_dir() / f"{name} - Instagram cover.png", final_dir() / f"{name} - YouTube thumbnail.jpg"):
         old.unlink(missing_ok=True)                           # the smaller copies an earlier version saved
     credits = [f"{(p['credit'].get('title') + ' by ') if p['credit'].get('title') else 'By '}{p['credit'].get('author') or 'unknown'}"
@@ -1297,8 +1308,9 @@ def pick(cid: str, n: int) -> dict:
     with _lock:
         st = load()
         c = _clip(st, cid)
-        c.update(final=_rel(dest), final_youtube=_rel(yt), picked=n, status="picked", picked_at=now(),
-                 message=f"Cover {n} is saved in Clip Covers/Final Covers as \"{dest.name}\" and \"{yt.name}\".")
+        saved = [f'"{x.name}"' for x in (dest, yt) if x]
+        c.update(final=_rel(dest) if dest else None, final_youtube=_rel(yt) if yt else None, picked=n, status="picked",
+                 picked_at=now(), message=f"Cover {n} is saved in Clip Covers/Final Covers as {' and '.join(saved)}.")
         save(st)
     return get(cid)
 
@@ -1750,6 +1762,30 @@ def save_4k(im: Image.Image, dest: Path) -> None:
         if dest.stat().st_size < YOUTUBE_LIMIT:
             return
 FORMATS = ("instagram", "youtube")
+# What a clip's covers are for, chosen before making them: only those formats are drawn, checked and saved.
+MAKES = {"both": {"label": "Both", "formats": FORMATS},
+         "reel": {"label": "Reel cover", "formats": ("instagram",)},
+         "youtube": {"label": "YouTube thumbnail", "formats": ("youtube",)}}
+
+
+def formats_of(c: dict) -> tuple:
+    return MAKES.get(c.get("makes") or "both", MAKES["both"])["formats"]
+
+
+def set_makes(cid: str, makes: str) -> dict:
+    """Whether this clip needs a reel cover, a YouTube thumbnail or both. Covers already made are drawn again."""
+    if makes not in MAKES:
+        raise CoverProblem("Choose Reel cover, YouTube thumbnail or Both.")
+    with _lock:
+        st = load()
+        c = _clip(st, cid)
+        if c["status"] == "working":
+            raise CoverProblem("Claude is working on this clip. Wait for it to finish.")
+        c["makes"] = makes
+        save(st)
+    for o in get(cid).get("options") or []:
+        draw_option(cid, o["n"])
+    return get(cid)
 # What a cover must still read at on a phone (Shashank: "should pass mobile test"): the smallest place each format is
 # seen, as a width in pixels, and the smallest letter and face height (in those pixels) that still read there.
 PHONE = {"instagram": {"where": "the profile grid on a phone", "width": 120, "crop": (SAFE_TOP, SAFE_BOTTOM)},
@@ -2165,8 +2201,10 @@ def draw_option(cid: str, n: int) -> None:
     d.mkdir(parents=True, exist_ok=True)
     stamp = hashlib.sha1(json.dumps([o, st["settings"], pillar_of(c), c.get("guest"), bool(seg_model()), DRAW_VERSION],
                                     sort_keys=True).encode()).hexdigest()[:8]
-    out, checks = {}, {}
+    out, checks = {"instagram": None, "youtube": None}, {}
     for fmt, prefix in (("instagram", "cover"), ("youtube", "youtube")):
+        if fmt not in formats_of(c):
+            continue
         dest = d / f"{prefix}-{n}-{stamp}.jpg"
         img, rep = render_checked(c, o, DRAFT, st, fmt)
         if not dest.exists():
@@ -2331,7 +2369,14 @@ def status() -> dict:
     return {"folder": str(root()), "inbox": str(inbox()), "inbox_custom": bool(st["settings"].get("inbox")),
             "photos_folder": str(photos_dir()), "final_folder": str(final_dir()), "host": host(),
             "settings": st["settings"], "styles": {k: v["about"] for k, v in STYLES.items()},
+            "makes": {k: v["label"] for k, v in MAKES.items()},
             "typefaces": {k: {"label": v["label"], "about": v["about"]} for k, v in TYPEFACES.items()},
             "pillars": {k: {"label": v["label"], "about": v["about"], "colour": "#%02x%02x%02x" % v["colour"]} for k, v in PILLARS.items()},
             "moods": list(MOODS), "layouts": list(LAYOUTS), "max_words": MAX_WORDS,
-            "people": people(), "clips": clips, "busy": bool(busy()), "cutouts": {**cut, "size": SEG_SIZE}}
+            "people": people(), "clips": clips, "busy": bool(busy()), "cutouts": {**cut, "size": SEG_SIZE},
+            "drive": _drive_state()}
+
+
+def _drive_state() -> dict:
+    from . import clip_drive
+    return clip_drive.state()

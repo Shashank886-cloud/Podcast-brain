@@ -720,3 +720,29 @@ def test_a_hook_too_small_on_a_phone_is_made_shorter(cc, monkeypatch):
     cc._fit_phones("c1", work)
     assert clip["options"][0]["hook"] == "Never leave?" and not cc._fails_phone(clip["options"][0])
     assert clip["options"][1]["hook"] == "Lived close, never went"           # a hook that reads is left alone
+
+
+def test_a_clip_makes_only_the_format_it_is_for(cc, ready, tmp_path):
+    """Shashank, 2026-12-16: a toggle for reel cover or YouTube thumbnail, chosen before uploading. New clips take the
+    page's choice; each clip can change it; only that format is drawn, checked and saved."""
+    assert cc.get(ready).get("makes") == "both"                        # the default makes both, as before
+    cc.set_makes(ready, "youtube")
+    o = cc.get(ready)["options"][0]
+    assert o["youtube_draft"] and not o["draft"] and set(o["checks"]) == {"youtube"}
+    c = cc.pick(ready, 1)
+    assert c["final_youtube"] and not c["final"]
+    assert not list(cc.final_dir().glob("*Instagram*"))
+    cc.set_makes(ready, "reel")
+    o = cc.get(ready)["options"][0]
+    assert o["draft"] and not o["youtube_draft"] and set(o["checks"]) == {"instagram"}
+    with pytest.raises(cc.CoverProblem):
+        cc.set_makes(ready, "poster")
+    cc.set_settings(makes="reel")                                        # the page's choice for clips added next
+    _photo(cc.inbox() / "x.jpg")                                         # not a video: ignored
+    import shutil
+    src = Path(cc.get(ready)["file"])
+    shutil.copy(src, cc.inbox() / "another clip.mp4")
+    with open(cc.inbox() / "another clip.mp4", "ab") as f:
+        f.write(b"different")
+    cc.check_inbox()
+    assert cc.load()["clips"][0]["makes"] == "reel"

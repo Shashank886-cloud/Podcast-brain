@@ -53,6 +53,8 @@ State lives in `Podcast Brain/Clip Covers/covers.json` in the workspace. Nothing
 | Picture ideas come from a **quoted line** of the clip, show the stakes, and avoid clichés (hourglass, clock, light bulb, chess piece, road sign) | An unrelated hourglass was "not relevant". He liked ideas showing an anonymous person alone in the exact moment described |
 | **Clean cut-outs**: no chair, wall or studio colour in hair or clothes | MODNet portrait matting (`_matte`), `_clean_matte`, `_key_wall` (only for one clear green/teal/blue backdrop, see `_wall_hue`), `_decontaminate`, `_despill`. Bump `CUTOUT_VERSION` when the cut-out changes |
 | Instagram: important things inside the middle 3:4 that the profile grid shows | `SAFE_TOP`, `SAFE_BOTTOM` |
+| Clips can come from a **Google Drive link** (one clip or a shared folder) pasted on the page (`clip_drive.py`, reusing the episode importer's download). Files already brought in are skipped by Drive id, and a clip whose content is already on the page is deleted after download | Shashank, 2026-12-16: "for new clips there will be a column to add google drive link right?" |
+| Each clip is for a **Reel cover**, a **YouTube thumbnail** or **Both** (`MAKES`, `formats_of`, `set_makes`); only that format is drawn, checked and saved. New clips take the page's choice (`settings.makes`, default Both) | Shashank, 2026-12-16: "there should be a toggle for reel cover and yt thumbnail which i can choose before uploading" |
 | Every saved cover is 4K: Instagram 2160 × 3840, YouTube 3840 × 2160, as JPEG under 2 MB | Shashank, 2026-12-16: "all images should be in 4K". A 4K thumbnail is about 0.8 MB, well under YouTube's 2 MB limit |
 
 ## Picture makers (Settings → Connected tools)

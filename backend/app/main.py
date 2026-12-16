@@ -775,6 +775,12 @@ def covers_check():
     return _covers(clip_covers.check_inbox)
 
 
+@app.post("/api/clip-covers/drive")
+def covers_drive(body: dict = Body(...)):
+    from . import clip_drive
+    return _covers(clip_drive.start, str(body.get("link") or ""))
+
+
 @app.post("/api/clip-covers/make-all")
 def covers_make_all():
     return _covers(clip_covers.make_all_new)
@@ -783,7 +789,7 @@ def covers_make_all():
 @app.post("/api/clip-covers/settings")
 def covers_settings(body: dict = Body(...)):
     return _covers(clip_covers.set_settings, inbox_path=body.get("inbox"), style=body.get("style"), brand=body.get("brand"),
-                   typeface=body.get("typeface"))
+                   typeface=body.get("typeface"), makes=body.get("makes"))
 
 
 @app.post("/api/clip-covers/cutouts")
@@ -822,6 +828,11 @@ def covers_remove(cid: str):
 @app.post("/api/clip-covers/{cid}/guest")
 def covers_guest(cid: str, body: dict = Body(...)):
     return _covers(clip_covers.set_guest, cid, str(body.get("guest") or ""))
+
+
+@app.post("/api/clip-covers/{cid}/makes")
+def covers_makes(cid: str, body: dict = Body(...)):
+    return _covers(clip_covers.set_makes, cid, str(body.get("makes") or ""))
 
 
 @app.post("/api/clip-covers/{cid}/pillar")

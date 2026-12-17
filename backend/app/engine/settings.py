@@ -38,7 +38,8 @@ DEFAULTS = {"auto_run": {k: False for k in AUTO_KINDS}, "models": {c: "" for c i
             # the caption look the console burns into every finished video (app/captions.py; Shashank, 2026-12-11)
             "captions": {"look": "pop"},
             # the show's reel editing style (app/reel_style.py; Shashank, 2026-12-14, from the show's sample reels)
-            "reel_style": {"on": True, "handle": "@himeeshmadaan", "logo_text": "HM", "accent": "#F5C518", "host_side": "left"},
+            "reel_style": {"on": True, "handle": "@himeeshmadaan", "logo_text": "HM", "accent": "#F5C518", "host_side": "left",
+                           "big_words": True},
             # how much Claude makes per episode: 0 means no limit (pieces_for)
             "pieces": {"episodes": {}},
             # who is on the show: the host is the same every episode, the guest is typed per episode (people_for)
@@ -141,8 +142,9 @@ def save(new: dict) -> dict:
             s["captions"]["look"] = v["look"]
         elif k == "reel_style" and isinstance(v, dict):
             rs = s["reel_style"]
-            if "on" in v:
-                rs["on"] = bool(v["on"])
+            for f in ("on", "big_words"):
+                if f in v:
+                    rs[f] = bool(v[f])
             for f, most in (("handle", 40), ("logo_text", 6)):
                 if f in v:
                     rs[f] = str(v[f] or "").strip()[:most]

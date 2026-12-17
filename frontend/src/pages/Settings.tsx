@@ -175,7 +175,13 @@ function ReelStyle({ s, d, save, refresh }: { s: R; d: R; save: (next: R) => voi
         </label>
         {rs.on && (<>
           <label className={row}>
-            <span>Colour of the title's second line and the name tag</span>
+            <span>Big words behind the speaker
+              <span className="block text-[12.5px] text-muted">A few key words appear big in the room behind the speaker, with their head just in front. Each word is placed so it stays readable, and the important ones are in the title colour. The captions stay as they are.{a.big_words_ready === false && ' This computer can\'t cut out the speaker yet, so reels are made without them.'}</span>
+            </span>
+            <input type="checkbox" role="switch" aria-label="Big words behind the speaker" checked={rs.big_words !== false} onChange={() => set({ big_words: rs.big_words === false })} className="h-4 w-4" />
+          </label>
+          <label className={row}>
+            <span>Colour of the title's second line, the name tag and the big words</span>
             <input type="color" aria-label="Title colour" value={rs.accent ?? '#F5C518'} onChange={(e) => set({ accent: e.target.value })} className="h-8 w-14 rounded border border-line bg-surface" />
           </label>
           <label className={row}>

@@ -1,0 +1,5 @@
+selfie_segmenter.tflite: MediaPipe Selfie Segmentation (square, float16), by Google.
+Licensed under the Apache License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0
+Source: https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite
+Model card: https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Selfie%20Segmentation.pdf
+Used by reel_words.py (big words behind the speaker), run through OpenCV's DNN module.

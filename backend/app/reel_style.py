@@ -48,7 +48,8 @@ PLAN = "style.json"
 TITLE_FONT = "Inter ExtraBold"
 TITLE_FONT_FILE = "Inter-ExtraBold.ttf"
 FONTS = Path(__file__).with_name("fonts")
-DEFAULTS = {"on": True, "handle": "@himeeshmadaan", "logo_text": "HM", "accent": "#F5C518", "host_side": "left"}
+DEFAULTS = {"on": True, "handle": "@himeeshmadaan", "logo_text": "HM", "accent": "#F5C518", "host_side": "left",
+            "big_words": True}
 
 
 class StyleProblem(Exception):
@@ -92,7 +93,12 @@ def assets() -> dict:
     """What the end card has to work with, for Settings."""
     lg, snd = logo(), end_sound()
     return {"folder": str(brand_folder()), "logo": lg.name if lg else "", "end_sound": snd.name if snd else "",
-            "faces": _faces_cv() is not None}
+            "faces": _faces_cv() is not None, "big_words_ready": _big_words_ready()}
+
+
+def _big_words_ready() -> bool:
+    from . import reel_words
+    return reel_words.available()
 
 
 async def upload(kind: str, name: str, body) -> dict:
@@ -134,6 +140,7 @@ BROLL_RULES = (
 def instructions(work: Path) -> str:
     """The editing-style part of a reel's production instructions (replaces the music part)."""
     from . import music
+    from . import reel_words
     tracks = "\n".join(f"- {t['path']}" for t in music.tracks()) or "- (none: leave music_track empty)"
     return ("\n\nTHE SHOW'S EDITING STYLE IS ADDED BY THE CONSOLE (the editor's standard for every reel). Your script "
             "makes ONLY the cut: join the reel's cuts in order as ONE full-frame 16:9 video at the source's own size "
@@ -149,7 +156,8 @@ def instructions(work: Path) -> str:
             "name as the episode gives it; \"guest_role\": two to four words on who they are, or \"\"; \"first_speaker\": "
             "\"host\" or \"guest\" (who speaks first in the reel); \"music_track\": the one path below whose mood fits "
             "this reel best (prefer one the episode's other reels did not use), or \"\"; \"broll\": the b-roll moments "
-            "(see below).\n" + tracks + "\n" + BROLL_RULES)
+            "(see below); \"big_words\": the words shown big behind the speaker (see below).\n" + tracks + "\n" + BROLL_RULES
+            + reel_words.instructions())
 
 
 # ------------------------------------------------------------------ looking at the cut
@@ -765,6 +773,7 @@ def make(dest: Path, work: Path, srt_text: str | None, log: Path | None = None) 
             with log.open("a", encoding="utf-8") as fh:
                 fh.write(f"\n=== b-roll skipped: {e} ===\n")
     tmap, cur, k = timeline_map(keep), "opened", 0
+    broll_shown: list[tuple[float, float]] = []
     for m in moments:
         a, b = tmap(m["from_s"]), tmap(m["to_s"])
         if not m.get("file") or a is None or b is None:
@@ -781,6 +790,7 @@ def make(dest: Path, work: Path, srt_text: str | None, log: Path | None = None) 
                   f"{_drift(frames)},trim=duration={b - a:.3f},pad={W}:{H}:0:{BAND_Y}:black,format=yuv420p,"
                   f"setpts=PTS-STARTPTS+{a:.3f}/TB[br{k}];"
                   f"[{cur}][br{k}]overlay=0:0:eof_action=pass:enable='between(t,{a:.3f},{b:.3f})'[bro{k}]")
+        broll_shown.append((round(a, 3), round(b, 3)))
         if m.get("label"):
             labels.append((a, b, m["label"]))
         cur, n, k = f"bro{k}", n + 1, k + 1
@@ -843,6 +853,7 @@ def make(dest: Path, work: Path, srt_text: str | None, log: Path | None = None) 
                "pauses_tightened_s": round(dur - content, 2), "opener": bool(opener), "music": Path(track).name if track else "",
                "logo": lg.name if lg else "", "end_sound": snd.name if snd else "", "title": plan.get("title") or [],
                "broll": {"moments": len(moments), "shown": k, "waiting_for_you": sum(m.get("status") == "waiting" for m in moments)}}
+    summary.update({"opener_s": round(opener, 3), "content_s": round(content, 3), "broll_shown": broll_shown})
     (work / "style_plan.json").write_text(json.dumps({**summary, "keep": keep, "parts": [
         {"src": pt.src, "dur": pt.dur, "kind": pt.shot.kind, "zoom": pt.zoom, "cx": round(pt.shot.cx, 3)} for pt in parts]}, indent=1), encoding="utf-8")
     if log:
@@ -853,14 +864,16 @@ def make(dest: Path, work: Path, srt_text: str | None, log: Path | None = None) 
         raise StyleProblem(f"FFmpeg could not make the styled reel: {p.stderr.strip()[-500:]}")
     tmp.replace(dest)
     summary["srt"] = retime_srt(srt_text, keep, opener) if srt_text else None
+    summary["keep"] = keep
     return summary
 
 
 def finish(output: Path, work: Path, made: list[Path], srt_text: str | None, log: Path | None = None) -> list[dict]:
     """After the script: style each new 16:9 reel cut, then put the show's captions on it."""
     from . import captions
-    done, styled = [], []
-    vids = [v for v in made if v.suffix.lower() in captions.VIDEO_EXT and ".captioning" not in v.name and ".styling" not in v.name]
+    done, styled, st = [], [], settings()
+    vids = [v for v in made if v.suffix.lower() in captions.VIDEO_EXT and ".captioning" not in v.name and ".styling" not in v.name
+            and ".words" not in v.name]
     for v in vids:
         if not captions.wide(v):
             done.append({"file": v.name, "skipped": "already vertical: the script made its own layout"})
@@ -875,6 +888,16 @@ def finish(output: Path, work: Path, made: list[Path], srt_text: str | None, log
             done.append({"file": v.name, "failed": str(e)})
             continue
         retimed = r.pop("srt", None)
+        # big words behind the speaker: before the captions, so the show's captions go on top exactly as before
+        from . import reel_words
+        try:
+            r["big_words"] = reel_words.add(v, work, read_plan(work), r, st.get("accent") or DEFAULTS["accent"], log)
+        except Exception as e:  # noqa: BLE001 - a layer on top: never lose the reel for it
+            r["big_words"] = {"words": 0, "failed": str(e)[:300]}
+            if log:
+                with log.open("a", encoding="utf-8") as fh:
+                    fh.write(f"\n=== big words skipped: {e} ===\n")
+        r.pop("keep", None)
         if retimed:
             own.write_text(retimed, encoding="utf-8")
         done.append({"file": v.name, "style": r})
@@ -886,7 +909,8 @@ def finish(output: Path, work: Path, made: list[Path], srt_text: str | None, log
 def restyle(output: Path, work: Path, log: Path | None = None) -> list[dict]:
     """Make the style again from the kept 16:9 cut (after a new logo, music or setting), without cutting again."""
     src = work / SOURCE
-    vids = [p for p in output.glob("*.mp4") if ".styling" not in p.name and ".captioning" not in p.name]
+    vids = [p for p in output.glob("*.mp4") if ".styling" not in p.name and ".captioning" not in p.name
+            and ".words" not in p.name]
     if not src.exists() or len(vids) != 1:
         raise StyleProblem("There is no kept 16:9 cut for this reel.")
     srt_src = work / "style_source.srt"

@@ -1,9 +1,9 @@
 """Big words behind the speaker (Shashank, 2026-12-17: "this is good add it", after the sample on Ritu's reel 5).
 
-A few key words of a reel are shown big, in Inter ExtraBold, in the open space of the room, and the speaker stays in
-front of them: their head and hair cover a little of the word, so it looks like it sits behind them. Each word is
-placed where the speaker hides at most a few percent of it while it is on screen ("Can we do something so the words
-are not hidden?"), and it is made smaller rather than covered.
+A few key words of a reel are shown big, in Inter ExtraBold, high in the frame, and the speaker stays in front of
+them: their head and hair cover the lower part of the word, so it sits behind them. His team chose this look (the
+first sample, BELIEF on Ritu's reel 5) over a version that kept words almost uncovered ("my team prefers this one",
+2026-12-17). A word only moves up when the head would cover too much of it, and it is never left out.
 
 How: the person is cut out of each frame with Google's MediaPipe selfie segmenter (a 250 KB model, Apache-2.0, in
 models/), run through OpenCV, which the editing style already installs, so nothing new is set up on the Mac. Which
@@ -30,10 +30,13 @@ NET = 256                          # the model looks at 256x256
 Q = 4                              # placement is worked out at a quarter of the reel's size
 TOP = 130                          # clear of the phone's own buttons at the top
 BOTTOM = rs.CAPTION_BOX[1] - 40    # clear of the show's captions
-SIDE = 36
-MAX_SIZE, MIN_SIZE, STEP = 300, 96, 12
-MAX_HIDDEN = 0.06                  # the speaker may cover at most this share of a word
-PREFER_Y = 300                     # a word sits high, near the top of the head, when it can
+SIDE = 24
+MAX_SIZE, MIN_SIZE = 300, 96
+WIDTH = 0.92                       # a word fills up to this share of the frame's width
+X_CENTRE = 0.53                    # a touch right of centre, as in the sample the team chose
+WORD_Y = 300                       # the middle of the word, high in the frame (the sample: BELIEF on Ritu's reel 5)
+MAX_HIDDEN = 0.35                  # above this (on average over its frames) the word moves up until it reads
+IN_FRONT = 0.45                    # a close-up where even that hides more than this: the word goes in front
 POP_S, FADE_S = 0.13, 0.10
 MAX_WORDS_PER_REEL = 12
 
@@ -140,39 +143,59 @@ def _glyph(word: str, size: int):
     return img
 
 
-def place(word: str, masks: list, W: int = rs.W, H: int = rs.H) -> dict | None:
-    """The biggest size, and a spot, where the speaker covers at most MAX_HIDDEN of the word in any of its frames.
-    masks: the speaker in each frame of the word (256x256, 0..1). None when nowhere works."""
+def place(word: str, masks: list, W: int = rs.W, H: int = rs.H) -> dict:
+    """Where the word goes: big (as wide as the frame allows), high, with the speaker's head in front of its lower
+    part. It starts at WORD_Y and only moves up (never down, never left out) when the speaker would cover more than
+    MAX_HIDDEN of it on average, e.g. in a close-up. masks: the speaker in each frame of the word (256x256, 0..1)."""
     import cv2  # noqa: PLC0415
     import numpy as np  # noqa: PLC0415
-    if not masks:
-        return None
+    size = MAX_SIZE
+    while size > MIN_SIZE and _glyph(word, size).width > W * WIDTH:
+        size -= 4
+    g = _glyph(word, size)
+    x = int(round(min(max(SIDE, W * X_CENTRE - g.width / 2), W - SIDE - g.width)))
     qw, qh = W // Q, H // Q
-    union = np.zeros((qh, qw), np.float32)
-    for m in masks[::2] or masks:
-        union = np.maximum(union, (cv2.resize(m, (qw, qh), interpolation=cv2.INTER_LINEAR) > 0.5).astype(np.float32))
-    union = cv2.dilate(union, np.ones((3, 3), np.uint8))       # a little room for the frames in between
-    for size in range(MAX_SIZE, MIN_SIZE - 1, -STEP):
-        g = _glyph(word, size)
-        if g.width > W - 2 * SIDE:
-            continue
-        t = (np.asarray(g.resize((max(1, g.width // Q), max(1, g.height // Q)))) > 100).astype(np.float32)
-        n = float(t.sum())
-        if n < 1:
-            return None
-        hid = cv2.matchTemplate(union, t, cv2.TM_CCORR) / n      # share hidden, for every top-left corner
-        th, tw = t.shape
+    seen = [(cv2.resize(m, (qw, qh), interpolation=cv2.INTER_LINEAR) > 0.5) for m in (masks[::2] or masks)]
+    t = np.asarray(g.resize((max(1, g.width // Q), max(1, g.height // Q)))) > 100
+    n = max(1, int(t.sum()))
+    th, tw = t.shape
+    qx = min(max(0, x // Q), qw - tw)
+
+    def hidden(y: int) -> float:
+        if not seen:
+            return 0.0
+        qy = min(max(0, y // Q), qh - th)
+        return float(np.mean([(m[qy:qy + th, qx:qx + tw] & t).sum() / n for m in seen]))
+
+    best = None
+    for y in range(int(WORD_Y - g.height / 2), TOP - 1, -12):     # from the usual place, upwards
+        h = hidden(y)
+        if best is None or h < best[1] - 0.01:
+            best = (y, h)
+        if h <= MAX_HIDDEN:
+            best = (y, h)
+            break
+    y, h = best if best else (max(TOP, int(WORD_Y - g.height / 2)), 0.0)
+    out = {"size": size, "x": x, "y": int(y), "w": g.width, "h": g.height, "hidden": round(h, 3)}
+    if h <= MAX_HIDDEN or not seen:
+        return out
+    # a close-up: the head fills the top. Make the word smaller and let it move sideways, high up, until it reads.
+    union = np.maximum.reduce([m.astype(np.float32) for m in seen])
+    for size2 in range(size - 12, MIN_SIZE - 1, -12):
+        g2 = _glyph(word, size2)
+        t2 = (np.asarray(g2.resize((max(1, g2.width // Q), max(1, g2.height // Q)))) > 100).astype(np.float32)
+        hid = cv2.matchTemplate(union, t2, cv2.TM_CCORR) / max(1.0, float(t2.sum()))
+        h2, w2 = t2.shape
         ys, xs = np.mgrid[0:hid.shape[0], 0:hid.shape[1]]
-        ok = ((hid <= MAX_HIDDEN) & (ys * Q >= TOP) & ((ys + th) * Q <= BOTTOM)
-              & (xs * Q >= SIDE) & ((xs + tw) * Q <= W - SIDE))
-        if not ok.any():
-            continue
-        cost = np.abs((ys + th / 2) * Q - PREFER_Y) + 0.5 * np.abs((xs + tw / 2) * Q - W / 2) + hid * 400
-        cost[~ok] = np.inf
-        y, x = np.unravel_index(int(np.argmin(cost)), cost.shape)
-        return {"size": size, "x": int(x * Q), "y": int(y * Q), "w": g.width, "h": g.height,
-                "hidden": round(float(hid[y, x]), 3)}
-    return None
+        ok = (hid <= MAX_HIDDEN) & (ys * Q >= TOP) & ((ys + h2 / 2) * Q <= WORD_Y + 120) & (xs * Q >= SIDE) \
+            & ((xs + w2) * Q <= W - SIDE)
+        if ok.any():
+            cost = np.where(ok, ys * Q + np.abs((xs + w2 / 2) * Q - W / 2) * 0.3, np.inf)
+            qy, qx2 = np.unravel_index(int(np.argmin(cost)), cost.shape)
+            return {"size": size2, "x": int(qx2 * Q), "y": int(qy * Q), "w": g2.width, "h": g2.height,
+                    "hidden": round(float(hid[qy, qx2]), 3)}
+    out["front"] = h > IN_FRONT   # nowhere better: the word still shows, and in front of the head if it would vanish
+    return out
 
 
 # ------------------------------------------------------------------ the picture
@@ -215,16 +238,13 @@ def add(video: Path, work: Path, plan: dict, summary: dict, accent: str, log: Pa
     if not words or (W, H) != (rs.W, rs.H):
         return {"words": 0}
     fps = rs.FPS
-    placed, skipped = [], []
+    placed = []
     for w in words:
         masks = [person(f) for f in _frames(video, w["a"], w["b"], (NET, NET))]
         spot = place(w["word"], masks, W, H)
-        if not spot:
-            skipped.append(w["word"])
-            continue
         placed.append({**w, **spot, "f0": int(round(w["a"] * fps)), "masks": masks})
     if not placed:
-        return {"words": 0, "skipped": skipped}
+        return {"words": 0}
 
     gold = np.array([int(accent.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)], np.uint16)
     white = np.array([255, 255, 255], np.uint16)
@@ -260,6 +280,8 @@ def add(video: Path, work: Path, plan: dict, summary: dict, accent: str, log: Pa
                     m = cur["masks"][min(len(cur["masks"]) - 1, i - cur["f0"])]
                     full = cv2.resize(m, (W, H), interpolation=cv2.INTER_LINEAR)[ya:yb, xa:xb]
                     front = (full * 255).astype(np.uint16)[..., None]          # the speaker, in front
+                    if cur.get("front"):
+                        front[:] = 0
                     a_txt = (txt[..., None] * int(fade * 255)) // 255
                     a_sh = (sh[..., None] * int(fade * 255)) // 255
                     region = frame[ya:yb, xa:xb].astype(np.uint16)
@@ -281,8 +303,8 @@ def add(video: Path, work: Path, plan: dict, summary: dict, accent: str, log: Pa
         tmp.unlink(missing_ok=True)
         raise WordsProblem(f"FFmpeg could not add the big words: {err.strip()[-400:]}")
     tmp.replace(video)
-    done = {"words": len(placed), "skipped": skipped, "seconds": round(time.time() - t0, 1),
-            "placed": [{k: p[k] for k in ("word", "a", "b", "size", "x", "y", "w", "h", "hidden", "gold")} for p in placed]}
+    done = {"words": len(placed), "seconds": round(time.time() - t0, 1),
+            "placed": [{k: p[k] for k in ("word", "a", "b", "size", "x", "y", "w", "h", "hidden", "gold", "front") if k in p} for p in placed]}
     (work / "big_words.json").write_text(json.dumps(done, indent=1), encoding="utf-8")
     if log:
         with log.open("a", encoding="utf-8") as fh:

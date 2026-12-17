@@ -21,24 +21,29 @@ def _head(cx=0.3, top=0.12, r=0.16):
     return (head | body).astype(np.float32)
 
 
-def test_a_word_goes_where_the_speaker_hides_little_of_it_and_clear_of_the_captions():
+def test_a_word_sits_high_behind_the_head_and_clear_of_the_captions():
     masks = [_head(0.3 + k * 0.002) for k in range(30)]
-    spot = reel_words.place("ACTIONS", masks)
-    assert spot is not None
-    assert spot["hidden"] <= reel_words.MAX_HIDDEN
+    spot = reel_words.place("BELIEF", masks)
     box = (spot["x"], spot["y"], spot["w"], spot["h"])
-    assert spot["y"] >= reel_words.TOP and spot["x"] >= 0 and spot["x"] + spot["w"] <= reel_style.W
+    assert spot["w"] >= reel_style.W * 0.75                                   # big: most of the frame's width
+    assert reel_words.TOP <= spot["y"] and spot["y"] + spot["h"] / 2 <= reel_words.WORD_Y + 1   # high
+    assert 0 < spot["hidden"] <= reel_words.MAX_HIDDEN                       # the head is in front of part of it
     assert not reel_style._hits(box, reel_style.CAPTION_BOX, gap=0)          # never on the show's captions
 
 
-def test_a_word_is_left_out_rather_than_hidden_when_the_speaker_fills_the_frame():
-    assert reel_words.place("STRUGGLING", [np.ones((256, 256), np.float32)] * 10) is None
+def test_in_a_close_up_the_word_moves_up_but_is_never_left_out():
+    low = [_head(0.5, top=0.10, r=0.30)] * 10                                # a big head, high in the frame
+    spot = reel_words.place("STRUGGLING", low)
+    assert spot is not None and spot["y"] < reel_words.WORD_Y - spot["h"] / 2
+    assert spot["y"] >= reel_words.TOP
+    full = reel_words.place("MONEY", [np.ones((256, 256), np.float32)] * 5)  # nowhere free: still shown,
+    assert full is not None and full["y"] >= reel_words.TOP and full["front"]   # in front of the speaker
 
 
 def test_a_long_word_is_made_smaller_to_fit():
     masks = [_head()] * 10
     short, long = reel_words.place("YES", masks), reel_words.place("TRANSFORMATION", masks)
-    assert short and long and long["size"] < short["size"] and long["w"] <= reel_style.W - 2 * reel_words.SIDE
+    assert long["size"] < short["size"] and long["x"] >= 0 and long["x"] + long["w"] <= reel_style.W
 
 
 def test_words_follow_the_tightened_reel_and_keep_off_the_opener_b_roll_and_end_card():

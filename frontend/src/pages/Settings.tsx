@@ -176,7 +176,7 @@ function ReelStyle({ s, d, save, refresh }: { s: R; d: R; save: (next: R) => voi
         {rs.on && (<>
           <label className={row}>
             <span>Big words behind the speaker
-              <span className="block text-[12.5px] text-muted">A few key words appear big in the room behind the speaker, with their head just in front. Each word is placed so it stays readable, and the important ones are in the title colour. The captions stay as they are.{a.big_words_ready === false && ' This computer can\'t cut out the speaker yet, so reels are made without them.'}</span>
+              <span className="block text-[12.5px] text-muted">A few key words appear big and high in the frame, with the speaker's head in front of the lower part. In a close-up the word moves up, and if the head would still hide most of it, it goes in front. The important words are in the title colour. The captions stay as they are.{a.big_words_ready === false && ' This computer can\'t cut out the speaker yet, so reels are made without them.'}</span>
             </span>
             <input type="checkbox" role="switch" aria-label="Big words behind the speaker" checked={rs.big_words !== false} onChange={() => set({ big_words: rs.big_words === false })} className="h-4 w-4" />
           </label>

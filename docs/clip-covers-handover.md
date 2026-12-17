@@ -87,6 +87,8 @@ Mac. On the new one:
 - Settings → Connected tools: paste the Cloudflare token (and Account ID if its test asks). Keys never travel with the
   repo; the one used in testing stays on the test Mac.
 - Add photos of Himeesh and guests to `Clip Covers/People Photos/<Name>/`; the test photos stayed on the test Mac.
+- The target is a newer Apple-silicon Mac. Build a fresh `.venv` there (never copy the Intel one) and install ffmpeg
+  for Apple silicon (e.g. `brew install ffmpeg`); faster-whisper and onnxruntime install native arm64 wheels.
 - Timings in this guide were measured on the slow test Mac; expect a modern machine to be several times faster.
 
 ## How to work on it safely

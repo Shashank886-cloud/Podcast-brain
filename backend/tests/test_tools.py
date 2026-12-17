@@ -260,3 +260,86 @@ def test_ai_clip_fills_a_moment_nothing_else_could_and_is_made_once(tools, monke
     assert m["status"] == "made" and "AI-made" in m["credit"]["license"] and n["made"] == 1
     reel_broll.settle(m, tmp_path)   # a remake or swap reuses the clip
     assert m["status"] == "made" and n["made"] == 1
+
+
+# ------------------------------------------------------------------ Google Flow (through flow-mcp on this Mac)
+
+def fake_flow(calls, credits=12, status="done", tmp=None):
+    def call(method, body, timeout):
+        calls.append((method, body))
+        if method == "generate":
+            return {"jobs": [{"id": "j1", "status": "queued", "files": []}]}
+        if method == "wait":
+            f = tmp / "scene-01.mp4"
+            f.write_bytes(b"\0" * 5000)
+            return {"finished": True, "jobs": [{"id": "j1", "status": status, "credits": credits, "files": [str(f)] if status == "done" else []}]}
+        if method == "status":
+            return {"flow": {"signedIn": True, "inProject": True}}
+        return {}
+    return call
+
+
+@pytest.fixture()
+def flow_installed(tmp_path, monkeypatch):
+    d = tmp_path / "flow-mcp" / "dist"
+    d.mkdir(parents=True)
+    (d / "server.js").write_text("")
+    (d / "core.js").write_text("")
+    monkeypatch.setenv("PB_FLOW_MCP", str(tmp_path / "flow-mcp"))
+
+
+def test_flow_listed_off_with_daily_credit_limit_and_needs_no_key(tools):
+    f = tools.one("flow")
+    assert f["how"] == "flow" and f["credits"] and not f["on"] and not f["paid"]
+    assert f["daily_limit"] == 50 and f["max_per_clip"] == 15 and f["spent_today"] == 0 and "before making it" in f["cost"]
+
+
+def test_flow_cannot_be_switched_on_until_flow_mcp_is_installed(tools, tmp_path, monkeypatch, flow_installed):
+    monkeypatch.setenv("PB_FLOW_MCP", str(tmp_path / "nowhere"))
+    with pytest.raises(tools.ToolProblem):
+        tools.update("flow", {"on": True})
+    monkeypatch.setenv("PB_FLOW_MCP", str(tmp_path / "flow-mcp"))
+    assert tools.update("flow", {"on": True})["on"]
+
+
+def test_flow_makes_a_clip_capped_and_counts_todays_credits(tools, tmp_path, flow_installed):
+    tools.update("flow", {"on": True})
+    calls = []
+    got = tools.make_video("flow", "an old radio on a shelf", 3.2, tmp_path / "m.mp4", http=fake_flow(calls, tmp=tmp_path))
+    assert got and got["seconds"] == 4 and got["cost_text"] == "12 Flow credits" and (tmp_path / "m.mp4").exists()
+    scene = calls[0][1]["scenes"][0]
+    assert scene["max_credits"] == 15 and scene["duration"] == 4 and scene["resolution"] == "720p" and "radio" in scene["prompt"]
+    assert tools.one("flow")["spent_today"] == 12
+
+
+def test_flow_never_asks_past_the_daily_limit(tools, tmp_path, flow_installed):
+    tools.update("flow", {"on": True, "daily_limit": 20, "max_per_clip": 15})
+    calls = []
+    assert tools.make_video("flow", "city", 4, tmp_path / "a.mp4", http=fake_flow(calls, credits=12, tmp=tmp_path))
+    assert tools.make_video("flow", "city", 4, tmp_path / "b.mp4", http=fake_flow(calls, credits=8, tmp=tmp_path))
+    gens = [b for m, b in calls if m == "generate"]
+    assert gens[1]["scenes"][0]["max_credits"] == 8          # only 8 left of today's 20
+    assert tools.make_video("flow", "city", 4, tmp_path / "c.mp4", http=fake_flow(calls, tmp=tmp_path)) is None
+    assert len([m for m, _ in calls if m == "generate"]) == 2   # nothing left today: Flow isn't even asked
+
+
+def test_flow_failure_or_off_gives_nothing_and_spends_nothing(tools, tmp_path, flow_installed):
+    calls = []
+    assert tools.make_video("flow", "city", 4, tmp_path / "a.mp4", http=fake_flow(calls, tmp=tmp_path)) is None  # off
+    tools.update("flow", {"on": True})
+    assert tools.make_video("flow", "city", 4, tmp_path / "a.mp4", http=fake_flow(calls, status="failed", tmp=tmp_path)) is None
+    assert tools.one("flow")["spent_today"] == 0
+
+
+def test_flow_tried_before_paid_veo(tools, flow_installed):
+    _veo_on(tools)
+    tools.update("flow", {"on": True})
+    assert tools.switched_on("ai_video") == ["flow", "veo"]
+
+
+def test_flow_check_says_what_to_do(tools):
+    from app import flow_broll
+    assert flow_broll.check(lambda m, b, t: {"flow": {"signedIn": False}})["ok"] is False
+    assert "project" in flow_broll.check(lambda m, b, t: {"flow": {"signedIn": True, "inProject": False}})["text"]
+    assert flow_broll.check(lambda m, b, t: {"flow": {"signedIn": True, "inProject": True}})["ok"]
+    assert flow_broll.length(3.2) == 4 and flow_broll.length(5) == 6 and flow_broll.length(12) == 8

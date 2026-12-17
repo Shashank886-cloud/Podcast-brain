@@ -1,0 +1,176 @@
+"""AI b-roll from Google Flow (Shashank, 2026-12-17): "add it to podcast brain so it can fetch AI B rolls".
+
+Flow has no API. The team's own flow-mcp (github.com/GTAI-1/flow-mcp, installed in ~/flow-mcp) drives Flow in its
+own signed-in Chrome window on this Mac and spends Flow's credits: 50 free a day on a free Google account. flow-mcp
+serves a small API on this computer only (127.0.0.1:8787, locked with a token it keeps in ~/.flow-mcp/token); this
+module talks to that. If nothing serves it yet (Claude Code isn't using flow-mcp right now), it starts flow-mcp's
+server itself, without opening any window.
+
+Credits: Flow quotes every clip before making it, and flow-mcp skips a clip whose quote is over the cap it is given,
+so nothing is spent past the cap. The cap is the smaller of "most per clip" and what is left of today's limit.
+Only works while that Chrome window is open and signed in; otherwise the moment just keeps the speaker on screen.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import shutil
+import subprocess
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from .config import ROOT
+
+PROJECT = "podcast-brain-broll"      # flow-mcp's folder for our clips (~/flow-mcp-out/podcast-brain-broll)
+LENGTHS = (4, 6, 8)                  # lengths every Flow video model accepts
+NODE_PLACES = ("~/.local/bin/node", "~/.local/opt/node/bin/node", "/usr/local/bin/node", "/opt/homebrew/bin/node")
+
+
+class FlowProblem(Exception):
+    pass
+
+
+def home() -> Path:
+    return Path(os.environ.get("PB_FLOW_MCP") or Path.home() / "flow-mcp").expanduser()
+
+
+def installed() -> bool:
+    return (home() / "dist" / "server.js").exists() and (home() / "dist" / "core.js").exists()
+
+
+def port() -> int:
+    return int(os.environ.get("FLOW_MCP_PORT") or 8787)
+
+
+def _token() -> str:
+    base = Path(os.environ.get("FLOW_MCP_HOME") or Path.home() / ".flow-mcp").expanduser()
+    try:
+        return (base / "token").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def node() -> str | None:
+    found = shutil.which("node")
+    if found:
+        return found
+    for p in NODE_PLACES:
+        p = os.path.expanduser(p)
+        if os.access(p, os.X_OK):
+            return p
+    return None
+
+
+def _health(timeout: float = 3) -> bool:
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{port()}/api/health")
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8")).get("name") == "flow-mcp"
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def start() -> None:
+    """flow-mcp's server, started if nothing serves it. Opens no window: only Flow's own Chrome, when it's needed."""
+    if _health():
+        return
+    if not installed():
+        raise FlowProblem("flow-mcp isn't installed on this computer (it goes in ~/flow-mcp).")
+    exe = node()
+    if not exe:
+        raise FlowProblem("Node.js wasn't found, and flow-mcp needs it.")
+    dist = home() / "dist"
+    script = (f"import {{ LocalCore }} from {json.dumps((dist / 'core.js').as_uri())};"
+              f"import {{ startServer }} from {json.dumps((dist / 'server.js').as_uri())};"
+              "const role = await startServer(new LocalCore());"
+              "if (role !== 'owner') process.exit(0);")
+    log = ROOT / "data" / "flow_mcp.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("ab") as fh:
+        subprocess.Popen([exe, "--input-type=module", "-e", script], cwd=str(home()), stdin=subprocess.DEVNULL,
+                         stdout=fh, stderr=fh, start_new_session=True)
+    for _ in range(40):
+        if _health(1):
+            return
+        time.sleep(0.5)
+    raise FlowProblem("flow-mcp didn't start. See data/flow_mcp.log.")
+
+
+def api(method: str, body: dict | None = None, timeout: float = 120) -> dict:
+    """One call to flow-mcp's own API on this computer."""
+    tok = _token()
+    if not tok:
+        raise FlowProblem("flow-mcp has no token yet; it makes one when it starts.")
+    req = urllib.request.Request(f"http://127.0.0.1:{port()}/api/{method}", data=json.dumps(body or {}).encode(),
+                                 method="POST", headers={"content-type": "application/json", "x-flow-token": tok})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        try:
+            why = json.loads(e.read().decode("utf-8")).get("error")
+        except Exception:  # noqa: BLE001
+            why = None
+        raise FlowProblem(why or f"flow-mcp answered {e.code}.")
+
+
+def check(call=None) -> dict:
+    """Is Flow ready: flow-mcp running, its Chrome window signed in, a project open. Spends nothing."""
+    call = call or api
+    try:
+        if call is api:
+            start()
+        st = (call("status", {"detailed": False}, 90) or {}).get("flow") or {}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "text": str(e)[:200] or "flow-mcp didn't answer."}
+    if not st.get("signedIn"):
+        return {"ok": False, "text": "The Flow window isn't signed in. Double-click Flow Login on the Desktop and sign in to Google."}
+    if not st.get("inProject"):
+        return {"ok": False, "text": "Signed in, but no Flow project is open. Open or create one in the Flow Chrome window and leave it open."}
+    return {"ok": True, "text": "Working: signed in to Flow with a project open."}
+
+
+def length(need_s: float) -> int:
+    return next((n for n in LENGTHS if n >= math.ceil(need_s)), LENGTHS[-1])
+
+
+def make(prompt: str, need_s: float, dest: Path, max_credits: int, resolution: str = "720p", call=None,
+         wait_s: int = 1500) -> dict | None:
+    """One clip from Flow for a b-roll moment, never over max_credits (Flow's quote is checked first).
+    -> {"file", "seconds", "credits"} or None. call(method, body, timeout) -> dict is for tests."""
+    call = call or api
+    if max_credits <= 0 or not prompt.strip():
+        return None
+    if call is api:
+        start()
+    secs = length(need_s)
+    scene = {"prompt": prompt.strip(), "type": "video", "aspect_ratio": "16:9", "duration": secs,
+             "max_credits": int(max_credits), "retries": 1}
+    if resolution:
+        scene["resolution"] = resolution
+    jobs = (call("generate", {"project": PROJECT, "scenes": [scene], "max_credits": int(max_credits)}, 120) or {}).get("jobs") or []
+    if not jobs:
+        return None
+    jid = jobs[0]["id"]
+    deadline = time.monotonic() + wait_s
+    job = jobs[0]
+    while time.monotonic() < deadline:
+        out = call("wait", {"job_ids": [jid], "timeout_seconds": 300}, 360) or {}
+        job = next((j for j in out.get("jobs") or [] if j.get("id") == jid), job)
+        if out.get("finished") or job.get("status") not in ("queued", "running"):
+            break
+    else:
+        try:
+            call("cancel", {"job_id": jid}, 60)
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+    files = [f for f in job.get("files") or [] if str(f).lower().endswith((".mp4", ".mov"))]
+    if job.get("status") != "done" or not files or not Path(files[0]).exists():
+        return None
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(files[0], dest)
+    return {"file": dest, "seconds": secs, "credits": int(job.get("credits") or max_credits)}

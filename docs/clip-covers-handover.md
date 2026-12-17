@@ -16,8 +16,8 @@ The show: a podcast whose host is always **Himeesh Madaan**; the guest changes p
 
 `clip_covers.make(cid)` runs these in order (one clip at a time, in a background thread):
 
-1. **Transcribe** the clip on the Mac with the existing Whisper worker (`transcribe.py`). Slow: about 3 minutes per
-   minute of clip on the office Mac (an Intel i5 with 8 GB of memory).
+1. **Transcribe** the clip locally with the existing Whisper worker (`transcribe.py`). Speed depends on the machine: about
+   3 minutes per minute of clip on the low-power Intel test Mac it was built on (i5, 8 GB); much faster on a modern one.
 2. **Tag photos** (`tag_photos`): Claude looks at each new photo in `Clip Covers/People Photos/<Name>/` once and
    records the person, expression, angle, which side of the picture they face, and whether they're talking or
    listening. Cached in the state file by the photo's fingerprint.
@@ -75,14 +75,28 @@ State lives in `Podcast Brain/Clip Covers/covers.json` in the workspace. Nothing
    guest is needed. Himeesh's photos repeat across clips.
 4. Hook wording can read oddly ("The live I regret").
 
+## Installing on another computer
+
+The bot was built and tested on one Mac, but it will run on a different computer. Nothing in the code depends on that
+Mac. On the new one:
+
+- Set up Podcast Brain as usual (`docs/DEVELOPERS.md`): Python venv, `ffmpeg`/`ffprobe`, faster-whisper, and the
+  `claude` CLI signed in to a Claude plan (the bot plans covers and tags photos through it).
+- Fonts (Oswald, Inter, Manrope) and the HM logo ship in the repo, nothing to install.
+- On the Clip covers page, press **Download it** once to fetch the cut-out model (it isn't in the repo).
+- Settings → Connected tools: paste the Cloudflare token (and Account ID if its test asks). Keys never travel with the
+  repo; the one used in testing stays on the test Mac.
+- Add photos of Himeesh and guests to `Clip Covers/People Photos/<Name>/`; the test photos stayed on the test Mac.
+- Timings in this guide were measured on the slow test Mac; expect a modern machine to be several times faster.
+
 ## How to work on it safely
 
 - **Never touch the live console** (port 8765) or the live workspace while testing. Use a scratch workspace:
   `PB_WORKSPACE=<scratch>/ws PB_SETTINGS=<scratch>/settings.json PB_TOOLS=<scratch>/tools.json`, and a different port
   for a test console. Don't run anything that triggers `crossep.recover()` against the live workspace.
-- **No tests, restarts or heavy jobs while a compilation cut (ffmpeg) is running** on the office Mac; check first.
+- **No tests, restarts or heavy jobs while a compilation cut (ffmpeg) is running** on the machine; check first.
 - Run only the relevant test files: `.venv/bin/python -m pytest backend/tests/test_clip_covers.py backend/tests/test_tools.py -q`
-  (about 60 tests). The full suite is slow on that Mac.
+  (about 60 tests). The full suite is slow on low-power machines.
 - After changing `ClipCovers.tsx`, run `npx tsc -b` and `npm run build` in `frontend/`.
 - Keys are pasted by a person in Settings; never write keys into code, logs or commits.
 - Two things stay fixed whoever is deciding, because they protect people rather than the design: never put AI-made

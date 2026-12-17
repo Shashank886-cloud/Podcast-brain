@@ -34,7 +34,7 @@ AGENT = "PodcastBrain/1.0 (local reel editor)"
 USES = {
     "broll_video": "B-roll videos for reels",
     "broll_image": "B-roll pictures for reels",
-    "ai_video": "AI-made video clips (paid per clip)",
+    "ai_video": "AI-made video clips (cost credits or money per clip)",
     "ai_image": "AI-made pictures",
 }
 _lock = threading.Lock()
@@ -128,6 +128,22 @@ PRESETS: dict[str, dict] = {
             "license": "Made with Google Veo",
         },
     },
+    "flow": {
+        "name": "Google Flow (your daily Flow credits)",
+        "about": "Makes a short AI video clip in Google Flow for moments no stock clip fits, using the Flow credits on "
+                 "the Google account signed in on this Mac (50 free a day). It works through flow-mcp in ~/flow-mcp and "
+                 "its own Chrome window, so that window has to stay open and signed in. No key needed. Tried before Veo.",
+        "get_key": "https://flow.google.com/",
+        "how": "flow",
+        "uses": ["ai_video"],
+        "credits": True,
+        "cost": "Flow shows the price of each clip before making it: about 7 to 15 credits for a 4 to 8 second 720p clip "
+                "(360p is about a third of that). A clip quoted above your limits is skipped, so nothing is spent past them.",
+        "daily_limit": 50,
+        "max_per_clip": 15,
+        "resolution": "720p",
+        "recipe": {"find": {}, "license": "Made with Google Flow"},
+    },
 }
 
 
@@ -180,7 +196,7 @@ def _entry(tid: str, saved: dict) -> dict:
     pre = PRESETS.get(tid) or {}
     t = {**pre, **{k: v for k, v in saved.items() if k not in ("key", "recipe")}}
     recipe = saved.get("recipe") or pre.get("recipe")
-    how = saved.get("how") or "api"
+    how = saved.get("how") or pre.get("how") or "api"
     out = {
         "id": tid, "name": t.get("name") or tid, "about": t.get("about") or "", "get_key": t.get("get_key") or "",
         "docs": t.get("docs") or "", "how": how, "ready_made": tid in PRESETS,
@@ -191,6 +207,13 @@ def _entry(tid: str, saved: dict) -> dict:
         "check": saved.get("check") or None, "setup": saved.get("setup") or None,
         "can": sorted((recipe or {}).get("find", {}).keys()) if how == "api" else [],
     }
+    if how == "flow":
+        from . import flow_broll
+        out.update(credits=True, installed=flow_broll.installed(), has_key=False, key_hint="",
+                   daily_limit=int(saved.get("daily_limit") if saved.get("daily_limit") is not None else pre.get("daily_limit") or 0),
+                   max_per_clip=int(saved.get("max_per_clip") if saved.get("max_per_clip") is not None else pre.get("max_per_clip") or 0),
+                   resolution=saved.get("resolution") or pre.get("resolution") or "720p",
+                   spent_today=_credits_today(saved))
     if how == "folder":
         out["folders"] = {k: str(v) for k, v in folders(out["name"]).items()}
     return out
@@ -199,6 +222,10 @@ def _entry(tid: str, saved: dict) -> dict:
 def _spent(saved: dict) -> float:
     month = dt.date.today().strftime("%Y-%m")
     return round(float((saved.get("spend") or {}).get(month) or 0), 2)
+
+
+def _credits_today(saved: dict) -> int:
+    return int((saved.get("credits_used") or {}).get(dt.date.today().isoformat()) or 0)
 
 
 def all_tools() -> list[dict]:
@@ -242,9 +269,21 @@ def update(tid: str, body: dict) -> dict:
             t["uses"] = [u for u in body.get("uses") or [] if u in USES]
         if "monthly_limit" in body:
             t["monthly_limit"] = max(0.0, float(body.get("monthly_limit") or 0))
+        if "daily_limit" in body:
+            t["daily_limit"] = max(0, min(10000, int(float(body.get("daily_limit") or 0))))
+        if "max_per_clip" in body:
+            t["max_per_clip"] = max(0, min(500, int(float(body.get("max_per_clip") or 0))))
+        if "resolution" in body:
+            if body["resolution"] not in ("360p", "720p"):
+                raise ToolProblem("Choose 360p or 720p.")
+            t["resolution"] = body["resolution"]
         if "on" in body:
             on = bool(body["on"])
-            how = t.get("how") or "api"
+            how = t.get("how") or (PRESETS.get(tid) or {}).get("how") or "api"
+            if on and how == "flow":
+                from . import flow_broll
+                if not flow_broll.installed():
+                    raise ToolProblem("flow-mcp isn't installed on this computer yet (it goes in ~/flow-mcp).")
             if on and how == "api" and not t.get("key"):
                 raise ToolProblem("Paste the key first, then switch it on.")
             if on and how == "api" and tid not in PRESETS and not t.get("recipe"):
@@ -378,7 +417,10 @@ def seconds(v) -> float:
 def test(tid: str, fetch=None) -> dict:
     """Does the key work? A cheap call that only succeeds with a good key. Never says the key back."""
     saved, key, recipe = _secret(tid)
-    if (saved.get("how") or "api") == "folder":
+    if (PRESETS.get(tid) or {}).get("how") == "flow":
+        from . import flow_broll
+        result = {**flow_broll.check(), "when": _now()}
+    elif (saved.get("how") or "api") == "folder":
         fs = folders(one(tid)["name"])
         for f in fs.values():
             f.mkdir(parents=True, exist_ok=True)
@@ -442,7 +484,9 @@ def download_url(tid: str, c: dict, fetch=None) -> str:
 
 
 def switched_on(use: str) -> list[str]:
-    return [t["id"] for t in all_tools() if t["on"] and use in t["uses"]]
+    """Free-to-the-show tools first: Flow's daily credits are tried before Veo, which Google bills."""
+    on = [t for t in all_tools() if t["on"] and use in t["uses"]]
+    return [t["id"] for t in sorted(on, key=lambda t: bool(t["paid"]))]
 
 
 # ------------------------------------------------------------------ Claude sets up a tool from its help pages
@@ -588,11 +632,48 @@ def spend(tid: str, dollars: float) -> None:
         _write(d)
 
 
+def use_credits(tid: str, n: int) -> None:
+    with _lock:
+        d = _read()
+        used = d["tools"].setdefault(tid, {}).setdefault("credits_used", {})
+        today = dt.date.today().isoformat()
+        used[today] = int(used.get(today) or 0) + int(n)
+        for day in sorted(used)[:-14]:      # two weeks is plenty to look back on
+            used.pop(day, None)
+        _write(d)
+
+
+def flow_cap(t: dict) -> int:
+    """The most credits Flow may spend on the next clip: per-clip limit, and what is left of today's."""
+    return max(0, min(int(t["max_per_clip"]), int(t["daily_limit"]) - int(t["spent_today"])))
+
+
+def _make_with_flow(prompt: str, need_s: float, dest: Path, call=None) -> dict | None:
+    from . import flow_broll
+    t = one("flow")
+    if not (t["on"] and "ai_video" in t["uses"] and prompt.strip()):
+        return None
+    cap = flow_cap(t)
+    if cap <= 0:
+        return None
+    text = f"Cinematic b-roll shot, no recognisable real people, no logos: {prompt.strip()}. Natural light, slow camera move."
+    try:
+        got = flow_broll.make(text, need_s, dest, cap, t["resolution"], call=call)
+    except Exception:  # noqa: BLE001 - Flow window closed, signed out, flow-mcp stopped: the speaker stays on screen
+        return None
+    if not got:
+        return None
+    use_credits("flow", got["credits"])
+    return {**got, "cost": 0.0, "cost_text": f"{got['credits']} Flow credits"}
+
+
 def make_video(tid: str, prompt: str, need_s: float, dest: Path, http=None, wait_s: int = 600, poll_s: int = 10) -> dict | None:
     """One short AI clip for a b-roll moment, if the tool is on, has a key, is set for AI video, and the month's
     limit allows it. The cost is counted before asking (Google bills even if the clip is never used).
     http(method, url, headers, body) -> dict is for tests."""
     import time
+    if tid == "flow":
+        return _make_with_flow(prompt, need_s, dest, call=http)
     saved, key, recipe = _secret(tid)
     pre = PRESETS.get(tid) or {}
     t = one(tid)

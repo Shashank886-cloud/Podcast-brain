@@ -292,7 +292,8 @@ def settle(m: dict, work: Path) -> dict:
 
 
 def _make_with_ai(m: dict, work: Path) -> dict | None:
-    """Nothing found anywhere: an AI video tool the team switched on (Veo) makes the clip, within its monthly limit.
+    """Nothing found anywhere: an AI video tool the team switched on makes the clip, within its limit: Google Flow
+    first (the day's Flow credits), then Veo (billed, monthly limit).
     Made once: the clip is kept as a candidate, so a remake or swap never pays for it again."""
     from . import tools
     for tid in tools.switched_on("ai_video"):
@@ -304,7 +305,7 @@ def _make_with_ai(m: dict, work: Path) -> dict | None:
         if got:
             return {"source": "made", "file": str(got["file"]), "type": "video", "duration": got["seconds"],
                     "credit": {"title": m.get("search") or "", "author": tools.one(tid)["name"],
-                               "license": f"AI-made, about ${got['cost']:.2f}", "url": ""}}
+                               "license": "AI-made, " + (got.get("cost_text") or f"about ${got['cost']:.2f}"), "url": ""}}
     return None
 
 

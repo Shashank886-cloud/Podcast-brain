@@ -129,6 +129,66 @@ def read_srt(text: str) -> list[dict]:
     return cues
 
 
+def _norm(w: str) -> str:
+    return re.sub(r"[^\w]", "", (w or "").lower())
+
+
+def realign(cues: list[dict], heard: list[dict] | None) -> list[dict]:
+    """Subtitle cues moved onto the words actually heard in the video, when the file is off by seconds.
+    A render script's subtitle file can drift from the audio (a reel made 2026-12-14 had cues 4.5 s early at 28 s,
+    8.6 s early by 88 s, so "buying wrecked cars" showed over the firewood b-roll). The cue's own words are found in
+    what Whisper heard, in order; a cue none of whose words are found moves by the same amount as its neighbours.
+    Nothing heard, or nothing matching (a Devanagari hearing of a Roman-script file): the cues stay as they are."""
+    if not heard or not cues:
+        return cues
+    import difflib
+    mine = [(ci, _norm(w)) for ci, c in enumerate(cues) for w in c["words"]]
+    theirs = [_norm(h.get("word", "")) for h in heard]
+    sm = difflib.SequenceMatcher(None, [w for _, w in mine], theirs, autojunk=False)
+    hits: dict[int, list[int]] = {}
+    for blk in sm.get_matching_blocks():
+        for k in range(blk.size):
+            ci, w = mine[blk.a + k]
+            if w:
+                hits.setdefault(ci, []).append(blk.b + k)
+    shift: dict[int, float] = {}
+    span: dict[int, tuple[float, float]] = {}
+    for ci, idx in hits.items():
+        if len(idx) * 2 < len(cues[ci]["words"]) and len(idx) < 3:
+            continue          # one stray word in common proves nothing
+        a, b = heard[min(idx)]["start"], heard[max(idx)]["end"]
+        span[ci] = (a, b)
+        shift[ci] = a - cues[ci]["start"]
+    if not shift:
+        return cues
+    known = sorted(shift)
+    out, prev_end = [], 0.0
+    for ci, c in enumerate(cues):
+        if ci in span:
+            a, b = span[ci]
+            b = max(b, a + min(c["end"] - c["start"], 0.6))
+        else:
+            before = [k for k in known if k < ci]
+            after = [k for k in known if k > ci]
+            near = ([shift[before[-1]]] if before else []) + ([shift[after[0]]] if after else [])
+            d = sum(near) / len(near)
+            a, b = c["start"] + d, c["end"] + d
+            if after:   # a cue that was heard keeps its place: this one gives way
+                nxt = span[after[0]][0]
+                b = min(b, nxt)
+                a = min(a, b - 0.3)
+        a = max(a, prev_end, 0.0)
+        b = max(b, a + 0.3)
+        out.append({**c, "start": round(a, 3), "end": round(b, 3)})
+        prev_end = b
+    # a cue runs until the next one starts when that is close (no flicker between lines)
+    for i in range(len(out) - 1):
+        if 0 < out[i + 1]["start"] - out[i]["end"] < 0.4:
+            out[i]["end"] = out[i + 1]["start"]
+        out[i]["end"] = min(out[i]["end"], out[i + 1]["start"])
+    return out
+
+
 def _weight(w: str) -> float:
     # longer words take longer to say; Devanagari vowel signs and the virama don't add a beat
     return max(1.0, len(re.sub(r"[ा-्ँ-ः\W]", "", w)) or 1.0)
@@ -293,7 +353,7 @@ def burn(clean: Path, srt_text: str, dest: Path, work: Path, key: str | None = N
     from . import romanize   # Roman-script Hinglish, never Devanagari, whatever the subtitle file was written in
     work.mkdir(parents=True, exist_ok=True)
     srt_text = romanize.srt(srt_text, work / "roman_captions.json", log)
-    cues = read_srt(srt_text)
+    cues = realign(read_srt(srt_text), heard)
     if not cues:
         raise CaptionProblem("The subtitle file has no captions in it.")
     w, h = _size(clean)

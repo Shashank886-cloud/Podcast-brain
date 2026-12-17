@@ -162,3 +162,31 @@ def test_vertical_reels_get_roman_captions(tmp_path):
     assert "topik" in shipped and not any("\u0900" <= ch <= "\u097f" for ch in shipped)
     ass = (tmp_path / "work" / "captions.ass").read_text(encoding="utf-8")
     assert not any("\u0900" <= ch <= "\u097f" for ch in ass)
+
+
+def _heard(text, start, step=0.3):
+    out, t = [], start
+    for w in text.split():
+        out.append({"start": round(t, 2), "end": round(t + step - 0.05, 2), "word": w})
+        t += step
+    return out
+
+
+def test_a_subtitle_file_seconds_off_is_moved_onto_the_heard_words():
+    # 2026-12-17 Dean reel: the script's subtitles ran 5-8 s early, so "buying wrecked cars" sat over the firewood shot
+    srt = ("1\n00:00:53,700 --> 00:00:56,700\nit was actually cutting down trees and selling firewood\n\n"
+           "2\n00:00:56,800 --> 00:00:59,000\nat 18 I started buying cars\n\n"
+           "3\n00:00:59,000 --> 00:01:00,000\nhmm\n\n"
+           "4\n00:01:00,100 --> 00:01:02,000\nthat were wrecked and fixing them\n")
+    heard = (_heard("it was actually cutting down trees and selling firewood", 59.1)
+             + _heard("At 18, I started buying cars", 63.3) + _heard("that were wrecked and fixing them", 66.0))
+    cues = captions.realign(captions.read_srt(srt), heard)
+    assert abs(cues[0]["start"] - 59.1) < 0.01 and abs(cues[1]["start"] - 63.3) < 0.01 and abs(cues[3]["start"] - 66.0) < 0.01
+    assert cues[1]["end"] <= cues[2]["start"] <= cues[3]["start"]          # the unheard "hmm" moves with its neighbours, in order
+    assert all(c["end"] > c["start"] for c in cues)
+
+
+def test_nothing_heard_or_nothing_matching_leaves_the_subtitles_alone():
+    cues = captions.read_srt("1\n00:00:01,000 --> 00:00:02,000\nnamaste dosto\n")
+    assert captions.realign(cues, None) == cues
+    assert captions.realign(cues, [{"start": 5, "end": 5.4, "word": "नमस्ते"}]) == cues

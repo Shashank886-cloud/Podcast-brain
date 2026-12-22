@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 
 from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -808,9 +809,9 @@ def covers_font_samples():
 
 
 @app.get("/api/clip-covers/file")
-def covers_file(path: str):
+def covers_file(path: str, small: bool = False):
     try:
-        return FileResponse(clip_covers.file_path(path))
+        return FileResponse(clip_covers.small_copy(path) if small else clip_covers.file_path(path))
     except clip_covers.CoverProblem as e:
         raise HTTPException(404, str(e))
 
@@ -842,7 +843,8 @@ def covers_pillar(cid: str, body: dict = Body(...)):
 
 @app.post("/api/clip-covers/{cid}/changes")
 def covers_changes(cid: str, body: dict = Body(...)):
-    return _covers(clip_covers.ask_for_changes, cid, str(body.get("text") or ""))
+    n = body.get("n")
+    return _covers(clip_covers.ask_for_changes, cid, str(body.get("text") or ""), n if isinstance(n, int) else None)
 
 
 @app.post("/api/clip-covers/{cid}/new-scene")
@@ -852,7 +854,47 @@ def covers_new_scene(cid: str):
 
 @app.post("/api/clip-covers/{cid}/{n}/photo")
 def covers_photo(cid: str, n: int, body: dict = Body(...)):
-    return _covers(clip_covers.swap_photo, cid, n, "host" if body.get("who") == "host" else "guest")
+    return _covers(clip_covers.swap_photo, cid, n, "host" if body.get("who") == "host" else "guest", str(body.get("key") or "") or None)
+
+
+async def _picture(request: Request) -> bytes:
+    """A picture sent as the request's body, read up to the size limit."""
+    from . import clip_covers_story
+    data = bytearray()
+    async for part in request.stream():
+        data += part
+        if len(data) > clip_covers_story.MAX_UPLOAD:
+            raise HTTPException(400, "That picture is over 40 MB. Save a smaller copy and try again.")
+    return bytes(data)
+
+
+@app.post("/api/clip-covers/{cid}/{n}/photo-file")
+async def covers_photo_file(cid: str, n: int, request: Request, who: str = "guest", name: str = ""):
+    """The editor's own photo of the guest or Himeesh for this cover."""
+    from . import clip_covers_edits
+    return await run_in_threadpool(_covers, clip_covers_edits.put_photo, cid, n, who, await _picture(request), name)
+
+
+@app.post("/api/clip-covers/{cid}/{n}/support")
+def covers_support(cid: str, n: int, body: dict = Body(...)):
+    """The next picture found for the left or right place at the bottom of the YouTube thumbnail."""
+    from . import clip_covers_story
+    return _covers(clip_covers_story.swap, cid, n, str(body.get("side") or ""))
+
+
+@app.post("/api/clip-covers/{cid}/{n}/support-file")
+async def covers_support_file(cid: str, n: int, request: Request, side: str = "", name: str = ""):
+    """The editor's own picture for that place."""
+    from . import clip_covers_story
+    return await run_in_threadpool(_covers, clip_covers_story.put, cid, n, side, await _picture(request), name)
+
+
+@app.post("/api/clip-covers/{cid}/{n}/look")
+def covers_look(cid: str, n: int, body: dict = Body(...)):
+    """The YouTube headline's colours, and the arrow between the two pictures."""
+    from . import clip_covers_edits
+    return _covers(clip_covers_edits.set_look, cid, n, colours=body.get("colours"),
+                   arrow=body["arrow"] is True if "arrow" in body else None)
 
 
 @app.post("/api/clip-covers/{cid}/{n}/backdrop")

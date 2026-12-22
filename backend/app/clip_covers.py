@@ -1,4 +1,4 @@
-"""Clip covers: Instagram reel covers (thumbnails) for the show's clips page.
+"""Clip covers: Instagram reel covers and YouTube thumbnails for the show's clips.
 
 Shashank, 2026-12-15: "give the clips to the bot, its transcript and the bot understands the emotional angle of the
 clip and based on it, gives a well defined thumbnail". His rules: Instagram covers only (the clip itself is never
@@ -18,8 +18,12 @@ How it works (one job at a time, like compilations):
    picture tool is switched on ("for generic scenes you have full creative AI liberty"), else a stock picture; famous
    real people the clip is about only from the show's own folders ("for real people you'll pull from the folders"),
    with a freely licensed Commons photo standing in, marked, until the show adds one. Never an AI-made real person.
-4. Three half-size drafts are drawn in the house style. The editor swaps photos, backgrounds or words, then picks one:
-   the cover is saved in 4K in `Clip Covers/Final Covers/` (Instagram 2160x3840, YouTube 3840x2160).
+4. Three drafts are drawn in the house style. The editor changes photos, pictures or words, then picks one: the cover is
+   saved in 4K in `Clip Covers/Final Covers/` (Instagram 2160x3840, YouTube 3840x2160).
+
+The YouTube thumbnail follows the designer's master prompt (2026-12-22, word for word in clip_covers_master_prompt.md,
+which Claude reads with every plan and every change): clip_covers_youtube.py draws it, clip_covers_story.py finds the two
+pictures at the bottom that tell the story, and clip_covers_edits.py changes only what the editor asks for.
 
 Nothing here writes to an episode. Everything lives in `Podcast Brain/Clip Covers/`.
 """
@@ -50,13 +54,15 @@ IST = ZoneInfo("Asia/Kolkata")
 FOLDER = "Clip Covers"
 W, H = 1080, 1920                  # Instagram reel cover
 SAFE_TOP, SAFE_BOTTOM = 240, 1680  # the profile grid shows only the middle 3:4 (1080x1440)
-DRAFT = 0.5                        # drafts are drawn at half size
+DRAFT = 0.5                        # reel drafts are drawn at half size
+DRAFTS = {"instagram": DRAFT, "youtube": 1.0}   # a YouTube draft at full size is quick, and sharp on the page
 MAX_WORDS = 4                      # his golden rule
 OPTIONS = 3
 VIDEO = (".mp4", ".mov", ".m4v", ".webm", ".mkv")
 PHOTO = (".jpg", ".jpeg", ".png", ".webp")
 FONTS = Path(__file__).parent / "fonts"
 GUIDE = Path(__file__).with_name("clip_covers_guide.md")
+MASTER = Path(__file__).with_name("clip_covers_master_prompt.md")   # the designer's rules for YouTube thumbnails
 DEVA = re.compile(r"[ऀ-ॿ]")
 MAX_FIX_TURNS = 1
 TAG_BATCH = 30
@@ -309,7 +315,11 @@ def busy() -> dict | None:
         changed = False
         for c in st["clips"]:
             if c["status"] == "working" and c["id"] not in _running:
-                c["status"], c["message"] = "failed", "It stopped before it finished. Press Make covers again."
+                if c.get("editing"):       # a change to covers that exist: they are still there
+                    c["status"], c["editing"] = c["editing"]["status"], None
+                    c["message"] = "The last change stopped before it finished. Ask for it again."
+                else:
+                    c["status"], c["message"] = "failed", "It stopped before it finished. Press Make covers again."
                 changed = True
         if changed:
             save(st)
@@ -364,14 +374,19 @@ def make_all_new(*, background: bool = True) -> dict:
     return status()
 
 
-def _start(ids: list[str], background: bool):
+def _start(ids: list[str], background: bool, job=None):
+    """Run a job (making the covers, unless another is given) for these clips, one after the other."""
     def go():
         for cid in ids:
             try:
                 _update(cid, status="working", message="Starting…")
-                _make(cid)
+                (job or _make)(cid)
             except Exception as e:  # noqa: BLE001 - a job never dies without saying why
-                _update(cid, status="failed", message=_plain_error(e))
+                was = get(cid).get("editing")
+                if was:                        # a change to finished covers: they stay as they were
+                    _update(cid, status=was["status"], editing=None, message="That wasn't finished. " + _plain_error(e))
+                else:
+                    _update(cid, status="failed", message=_plain_error(e))
             finally:
                 with _lock:
                     _running.discard(cid)
@@ -384,6 +399,7 @@ def _start(ids: list[str], background: bool):
 
 
 def _make(cid: str):
+    from . import clip_covers_story
     c = get(cid)
     work = root() / "work" / cid
     work.mkdir(parents=True, exist_ok=True)
@@ -394,27 +410,63 @@ def _make(cid: str):
     tag_photos(work)
     _update(cid, message="Claude is reading the clip and planning three covers…")
     plan = _plan(cid, work)
-    _update(cid, message="Making the picture behind the people…" if plan["backdrop"]["scene"] or plan["backdrop"]["famous"]
-            else "Drawing the covers…")
-    bd = find_backdrop(plan, work)
+    guest = plan.get("guest") or c.get("guest") or ""
+    bd = _find_pictures(cid, plan, work, guest)
+    _update(cid, message="Drawing the covers…")
     with _lock:
         st = load()
         c = _clip(st, cid)
-        c["plan"], c["backdrop"], c["guest"] = plan, bd, plan.get("guest") or c.get("guest") or ""
+        c["plan"], c["backdrop"], c["guest"] = plan, bd, guest
         c["pillar"] = plan["pillar"]
         used = {"host": set(), "guest": set()}
         c["options"] = [_option_from(o, i + 1, bd, plan, c["guest"], st, used) for i, o in enumerate(plan["options"])]
-        c["final"] = None
+        c["final"] = c["final_youtube"] = None
         save(st)
     for o in get(cid)["options"]:
         draw_option(cid, o["n"])
     _fit_phones(cid, work)
-    missing = [f["name"] for f in bd["famous"] if not any(p["source"] == "folder" for p in f["pictures"])]
-    note = (f" Add your own photo of {', '.join(missing)} to People Photos (a folder named after them): a freely "
-            "licensed stand-in is used until then." if missing else "")
+    clip_covers_story.clear_old(get(cid))
     _update(cid, status="ready", finished_at=now(),
             message=f"Three covers are ready. The mood: {plan['mood']}; the topic: {PILLARS[plan['pillar']]['label'].lower()}. "
-                    f"Swap anything, then pick one.{note}")
+                    f"Swap anything, then pick one.{_missing(get(cid))}")
+
+
+def _find_pictures(cid: str, plan: dict, work: Path, guest: str, have: dict | None = None) -> dict:
+    """The pictures each format needs: the one behind the people on the reel cover, and the two at the bottom of the
+    YouTube thumbnail. have: what was found before, when a clip now needs the other format too."""
+    from . import clip_covers_story
+    bd = {"scene": [], "famous": [], "support": [], **(have or {})}
+    looked = set(bd.get("looked") or [])
+    formats = formats_of(get(cid))
+    if "instagram" in formats and "instagram" not in looked:
+        if plan["backdrop"]["scene"] or plan["backdrop"]["famous"]:
+            _update(cid, message="Making the picture behind the people on the reel cover…")
+        bd.update(find_backdrop(plan, work))
+    if "youtube" in formats and "youtube" not in looked:
+        _update(cid, message="Finding the two pictures that tell the story…")
+        bd["notes"] = []
+        bd["support"] = clip_covers_story.find(plan, work / "backdrop", guest, notes=bd["notes"])
+    bd["looked"] = sorted(looked | set(formats))
+    return bd
+
+
+def _missing(c: dict) -> str:
+    """What the editor can add for a better result, in plain words."""
+    out = ""
+    bd = c.get("backdrop") or {}
+    if "instagram" in formats_of(c):
+        who = [f["name"] for f in bd.get("famous") or [] if not any(p["source"] == "folder" for p in f["pictures"])]
+        if who:
+            out += (f" Add your own photo of {', '.join(who)} to People Photos (a folder named after them): a freely "
+                    "licensed stand-in is used until then.")
+    if "youtube" in formats_of(c):
+        gone = {o["n"]: [side for side in ("left", "right") if (o.get("wanted") or {}).get(side) and not o.get(side)]
+                for o in c["options"]}
+        if any(gone.values()):
+            where = ", ".join(f"cover {n} ({' and '.join(sides)})" for n, sides in gone.items() if sides)
+            out += f" No good picture was found for {where}: put in your own with Use my own."
+            out += "".join(" " + x for x in bd.get("notes") or [])
+    return out
 
 
 # ------------------------------------------------------------------ transcribing
@@ -497,7 +549,8 @@ def _small(key: str, rec: dict, dest: Path) -> Path:
 
 
 FACE_MODEL = Path(__file__).parent / "models" / "face_detection_yunet_2023mar.onnx"   # OpenCV's YuNet, MIT licence
-FACE_VERSION = 2   # bump when the face measure changes, so stored faces are measured again
+FACE_VERSION = 3   # bump when the face measure changes, so stored faces are measured again
+SMALL_FACE = 360   # px: a face shorter than this is enlarged about 2.5 times on a 4K thumbnail and looks soft
 
 
 def face_box(img: Image.Image) -> tuple[float, float, float, float] | None:
@@ -511,7 +564,8 @@ def face_box(img: Image.Image) -> tuple[float, float, float, float] | None:
     return _face_box_haar(img)
 
 
-def _face_landmarks(img: Image.Image):
+def _find_face(img: Image.Image):
+    """(YuNet's row for the largest face, the size it was found at), or None."""
     try:
         import cv2  # noqa: PLC0415
         import numpy as np  # noqa: PLC0415
@@ -526,14 +580,45 @@ def _face_landmarks(img: Image.Image):
     _, faces = det.detect(a)
     if faces is None or len(faces) == 0:
         return None
-    f = max(faces, key=lambda r: r[2] * r[3])
+    return max(faces, key=lambda r: r[2] * r[3]), g.size
+
+
+def _face_landmarks(img: Image.Image):
+    got = _find_face(img)
+    if not got:
+        return None
+    f, (gw, gh) = got
     eyes = ((f[4] + f[6]) / 2, (f[5] + f[7]) / 2)
     mouth = ((f[10] + f[12]) / 2, (f[11] + f[13]) / 2)
     d = max(1.0, float(((mouth[0] - eyes[0]) ** 2 + (mouth[1] - eyes[1]) ** 2) ** 0.5))
     h, wd = 2.8 * d, 2.2 * d
     cx = (eyes[0] + mouth[0]) / 2
     top = eyes[1] - 1.0 * d
-    return (float((cx - wd / 2) / g.width), float(top / g.height), float(wd / g.width), float(h / g.height))
+    return (float((cx - wd / 2) / gw), float(top / gh), float(wd / gw), float(h / gh))
+
+
+def facing_of(img: Image.Image) -> str:
+    """Which side of the picture a face points to, from where the nose sits between the eyes. Only for a photo the editor
+    has just put in; Claude's own look at the photo replaces it at the next Make covers."""
+    got = _find_face(img)
+    if not got:
+        return "straight"
+    f = got[0]
+    apart = abs(float(f[6] - f[4])) or 1.0
+    off = (float(f[8]) - float(f[4] + f[6]) / 2) / apart
+    return "picture-right" if off > 0.18 else "picture-left" if off < -0.18 else "straight"
+
+
+def measure(rec: dict) -> None:
+    """Where the face is in a photo, how many pixels tall it is, and whether the photo cuts the head off."""
+    rec["face"], rec["face_px"], rec["head_cut"], rec["face_v"] = None, 0, False, FACE_VERSION
+    try:
+        im = ImageOps.exif_transpose(Image.open(root() / rec["file"]))
+        f = face_box(im)
+    except OSError:
+        return
+    if f:
+        rec["face"], rec["face_px"], rec["head_cut"] = f, round(f[3] * im.height), bool(f[1] - 0.45 * f[3] < 0)
 
 
 def _face_box_haar(img: Image.Image):
@@ -564,16 +649,12 @@ def tag_photos(work: Path) -> int:
     todo = {k: v for k, v in photos.items() if not v.get("expression") or v.get("facing") not in FACING or "talking" not in v}
     for k, v in photos.items():
         if "face" not in v or v.get("face_v") != FACE_VERSION:
-            try:
-                v["face"] = face_box(ImageOps.exif_transpose(Image.open(root() / v["file"])))
-            except OSError:
-                v["face"] = None
-            v["face_v"] = FACE_VERSION
+            measure(v)
     with _lock:
         st = load()
         for k, v in photos.items():
             if k in st["photos"]:
-                st["photos"][k].update(face=v.get("face"), face_v=v.get("face_v"))
+                st["photos"][k].update({f: v.get(f) for f in ("face", "face_px", "head_cut", "face_v")})
         save(st)
     if not todo:
         return 0
@@ -635,7 +716,8 @@ def ordered_photos(person: str, mood: str, st: dict | None = None, role: str = "
     they are talking; reaction according to the emotion of the clip"):
     - the expression fits the clip's emotion (a serious or emotional clip never gets a smile or a laugh);
     - the guest is mid-sentence and Himeesh is listening and reacting (role "guest" or "host");
-    - turned to the side rather than straight out at the camera, eyes level, so the two can face each other."""
+    - turned to the side rather than straight out at the camera, eyes level, so the two can face each other;
+    - the whole head in the photo, and the face large enough to stay sharp in 4K."""
     st = st or load()
     fits = MOODS.get(mood, MOODS["curious"])[1]
     mine = [(k, v) for k, v in st["photos"].items() if v.get("person") == person and v.get("usable", True)]
@@ -647,10 +729,18 @@ def ordered_photos(person: str, mood: str, st: dict | None = None, role: str = "
         role_miss = (role == "guest" and v.get("talking") is False) or (role == "host" and v.get("talking") is True)
         front = v.get("facing") not in ("picture-left", "picture-right") or v.get("gaze") == "camera"
         eyes_away = v.get("gaze") in ("down", "up")   # eyes on the floor or the ceiling, not on the other person
-        return (wrong, rank.get(v.get("expression"), 99) + 2 * role_miss + 2 * front + eyes_away,
-                v.get("face") is None, v["file"])
+        soft = 0 < (v.get("face_px") or 0) < SMALL_FACE
+        return (wrong, rank.get(v.get("expression"), 99) + 2 * role_miss + 2 * front + eyes_away
+                + 3 * bool(v.get("head_cut")) + soft, v.get("face") is None, v["file"])
     mine.sort(key=key)
     return [k for k, _ in mine]
+
+
+def photo_tags(names: tuple | None = None) -> dict:
+    """What Claude is told about each usable photo (of these people, or of everyone)."""
+    fields = ("person", "expression", "angle", "gaze", "facing", "talking", "face_px", "head_cut", "note")
+    return {k: {f: v.get(f) for f in fields} for k, v in load()["photos"].items()
+            if v.get("usable", True) and v.get("expression") and (names is None or v.get("person") in names)}
 
 
 # expressions that read as the wrong emotion for a mood, whatever else fits
@@ -677,9 +767,11 @@ def _json(reply: str) -> dict:
         raise CoverProblem("Claude's answer wasn't in the expected shape. Press Make covers again.")
 
 
-PLAN_PROMPT = """You plan Instagram reel covers for {host}'s podcast clips page. Read cover_guide.md first: it is the show's
-cover playbook. Then read transcript.txt (what is said in this clip, with times; often Hindi and English mixed, in
-Devanagari) and photos.json (the photos of each person you may use, tagged by expression and angle).
+PLAN_PROMPT = """You plan the covers for one clip of {host}'s podcast: an Instagram reel cover and a YouTube thumbnail. Read
+cover_guide.md first: it is the show's cover playbook. Read master_prompt.md too: the designer's own rules for the YouTube
+thumbnail (the playbook says how they apply here). Then read transcript.txt (what is said in this clip, with times; often
+Hindi and English mixed, in Devanagari) and photos.json (the photos of each person you may use, tagged by expression and
+angle).
 
 The host is always {host}. The guests we have photos of: {guests}. {guest_hint}
 
@@ -688,10 +780,10 @@ Work out:
    pillar: what the clip is about, one of: {pillars}. This sets the colour of the cover's words.
 2. why: one plain sentence on why, and line: the words from the transcript that carry it (as said).
 3. guest: which of the guests above speaks in this clip ("" if none of them).
-4. backdrop: the picture at the top of the cover, behind the people.
+4. backdrop: for the REEL COVER, the picture at the top, behind the people.
    - famous: up to two well-known REAL people the clip is about (full names, e.g. "Vladimir Putin"), only when the clip
      is really about them. They come from the show's own photo folders, never from AI. [] if none.
-   - scene_ideas: THREE different ideas for the CURIOSITY PICTURE in the middle of the cover, between the guest and
+   - scene_ideas: THREE different ideas for the CURIOSITY PICTURE at the top of the reel cover, behind the guest and
      {host}, made by AI (Shashank: "it should be relevant to the context, something that grabs the attention").
      Each is {{"picture": "...", "from": "..."}}:
        * "from" quotes the words in the transcript the picture comes from (a short exact quote).
@@ -712,8 +804,8 @@ Work out:
      (translate the idea into natural English). It must make the viewer curious or feel they need to watch. A question is one way, not the only way.
      It may ask, but must never claim something the clip doesn't say. No hashtags, no emojis. Sentence case.
    - accent: the payoff word of the hook, copied exactly: ONE word (two only if they can't be split, like "20s" is
-     one and "₹50 crore" is two). Short words go biggest. On the YouTube thumbnail they go HUGE in the topic
-     colour in the middle, with the words before them small above and the words after them below ("I became a STAR
+     one and "₹50 crore" is two). Short words go biggest. On the YouTube thumbnail they go HUGE in the middle, white on
+     a deep red block, with the words before them small above and the words after them below ("I became a STAR
      by accident"), so they can be anywhere in the hook; pick the word that carries the story. On the reel cover the
      last 1 or 2 words go on the second line.
    - host_photo and guest_photo: keys from photos.json. The two must feel like they're in a conversation:
@@ -723,6 +815,25 @@ Work out:
      smile or a laugh, a funny clip gets laughing ones. "" when the layout doesn't show that person.
      Every option uses a DIFFERENT host_photo and a DIFFERENT guest_photo from the other options (Shashank: "every
      cover option should use different images of Himeesh and the guest"), so the three covers look different.
+     Take photos with a large face (face_px of 400 or more is best), and never one with head_cut true while another fits.
+   - story: the story the two pictures at the BOTTOM of the YouTube thumbnail tell, one of: {stories}. Use a "... to ..."
+     story only when the clip really tells that change, in that order: an arrow then runs from the left picture to the
+     right one. Otherwise "two sides": two concrete things the clip is about.
+   - left_picture and right_picture: those two pictures, each {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}}.
+     Real photographs are used wherever one can be found.
+       * show: exactly what is in the picture: ONE clear subject that can be photographed and is understood when it is
+         2 cm wide (a place, an object, an event, an achievement). Together with the hook, the two must tell the story in
+         a second. Meaning before decoration: nothing generic, no symbols, no text in it. Name a thing or a place many
+         people have photographed, not a count, an arrangement or a staged moment ("a glass of whisky", not "three
+         glasses in a row"; "a city at night from above", not "a torn letter on a doorstep").
+       * articles: 1 to 3 exact titles of English Wikipedia articles whose own photos show it: the thing, the place or the
+         event itself, the closest one first (["Whisky", "Old fashioned glass", "Bar"]). Most pictures come from
+         there, so choose things that have a well-illustrated article.
+       * search: 2 searches for a photo library, each 1 or 2 plain English nouns ("whisky glass"); longer ones find nothing.
+       * who: the full name, only if it must be a real photo of a real person (never AI); else "", and then no
+         recognisable face belongs in it.
+       * from: the exact words in the transcript it comes from.
+     The three options use different pictures.
    - why: a few words on the psychology this option uses
    Make the three options genuinely different (a different hook angle, and a different layout or photo).
 {changes}
@@ -730,7 +841,9 @@ Answer with one JSON block and nothing after it:
 ```json
 {{"mood": "...", "pillar": "...", "why": "...", "line": "...", "guest": "...",
   "backdrop": {{"famous": [], "scene_ideas": [{{"picture": "...", "from": "..."}}], "scene_search": ""}},
-  "options": [{{"layout": "duo", "hook": "...", "accent": "...", "host_photo": "...", "guest_photo": "...", "why": "..."}}]}}
+  "options": [{{"layout": "duo", "hook": "...", "accent": "...", "host_photo": "...", "guest_photo": "...",
+    "story": "two sides", "left_picture": {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}},
+    "right_picture": {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}}, "why": "..."}}]}}
 ```"""
 
 
@@ -783,6 +896,7 @@ def accent_split(hook: str, accent: str) -> tuple[str, str]:
 
 
 def check_plan(p: dict, st: dict) -> list[str]:
+    from . import clip_covers_story
     probs = []
     if p.get("mood") not in MOODS:
         probs.append(f"mood must be one of {', '.join(MOODS)}.")
@@ -807,35 +921,49 @@ def check_plan(p: dict, st: dict) -> list[str]:
             elif k and st["photos"][k].get("expression") in WRONG_FOR.get(p.get("mood"), ()):
                 probs.append(f"Option {i}: {role} \"{k}\" is {st['photos'][k]['expression']}, which is the wrong emotion "
                              f"for a {p.get('mood')} clip.")
+        probs += clip_covers_story.problems(o, i)
     return probs
 
 
 def _plan(cid: str, work: Path) -> dict:
+    from . import clip_covers_story
     c = get(cid)
     st = load()
     folder = work / "plan"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "transcript.txt").write_text(f"# Clip: {c['name']}\n" + transcript_text(c) + "\n", encoding="utf-8")
     (folder / "cover_guide.md").write_text(GUIDE.read_text(encoding="utf-8"), encoding="utf-8")
-    tags = {k: {kk: v.get(kk) for kk in ("person", "expression", "angle", "gaze", "facing", "talking", "note")}
-            for k, v in st["photos"].items() if v.get("usable", True) and v.get("expression")}
-    (folder / "photos.json").write_text(json.dumps(tags, ensure_ascii=False, indent=1), encoding="utf-8")
+    (folder / "master_prompt.md").write_text(MASTER.read_text(encoding="utf-8"), encoding="utf-8")
+    (folder / "photos.json").write_text(json.dumps(photo_tags(), ensure_ascii=False, indent=1), encoding="utf-8")
     guests = [x["name"] for x in people() if not x["host"]]
     changes = ""
     if c.get("changes"):
         changes = "\nThe editor asked for these changes (follow them):\n" + "\n".join(f"- {x}" for x in c["changes"]) + "\n"
+    # "Never change my supplied headline without permission": words the editor typed stay on their cover
+    typed = {o["n"]: o for o in c.get("options") or [] if o.get("own_words")}
+    if typed:
+        changes += ("\nThe editor wrote these headlines. Use them letter for letter, each on its own option, and plan the rest of "
+                    "that option around them:\n" + "\n".join(f'- Option {n}: "{o["hook"]}" (payoff "{o.get("accent")}")'
+                                                             for n, o in typed.items()) + "\n")
+
+    def with_typed(plan: dict) -> dict:
+        for n, o in enumerate(plan.get("options") or [], 1):
+            if n in typed:
+                o.update(hook=typed[n]["hook"], accent=typed[n].get("accent") or "", own_words=True)
+        return plan
     hint = (f"The editor says the guest is {c['guest']}." if c.get("guest")
             else f"The clip's file name is \"{c['name']}\", which may name the guest.")
     text = PLAN_PROMPT.format(host=host(), guests=", ".join(guests) or "(none yet)", guest_hint=hint, moods=", ".join(MOODS),
-                              n=OPTIONS, max_words=MAX_WORDS, changes=changes,
+                              n=OPTIONS, max_words=MAX_WORDS, changes=changes, stories=", ".join(clip_covers_story.STORIES),
                               pillars="; ".join(f"{k} ({v['about']})" for k, v in PILLARS.items()))
-    plan = _json(_ask(folder, text))
+    plan = with_typed(_json(_ask(folder, text)))
     for _ in range(MAX_FIX_TURNS):
         probs = check_plan(plan, st)
         if not probs:
             break
-        plan = _json(_ask(folder, "Your plan has these problems. Fix them and answer with the whole plan again as one JSON block:\n"
-                          + "\n".join(f"- {x}" for x in probs)))
+        plan = with_typed(_json(_ask(folder, text + "\n\nYour last answer was:\n```json\n" + json.dumps(plan, ensure_ascii=False)
+                                     + "\n```\nYour plan has these problems. Fix them and answer with the whole plan again as one JSON block:\n"
+                                     + "\n".join(f"- {x}" for x in probs))))
     hard = [x for x in check_plan(plan, st) if "hook" in x or "layout" in x or "exactly" in x or x.startswith("mood")]
     if plan.get("pillar") not in PILLARS:
         plan["pillar"] = "other"
@@ -852,6 +980,8 @@ def _plan(cid: str, work: Path) -> dict:
     plan["backdrop"] = {"famous": [str(x).strip() for x in b.get("famous") or [] if str(x).strip()][:2],
                         "scene_ideas": ideas[:3], "scene": ideas[0]["picture"] if ideas else "",
                         "scene_search": str(b.get("scene_search") or "").strip()[:60]}
+    for o in plan["options"]:
+        clip_covers_story.tidy(o)
     return plan
 
 
@@ -1043,9 +1173,20 @@ def _option_from(o: dict, n: int, bd: dict, plan: dict, guest: str, st: dict, us
     used["guest"].add(gp)
     k = len(bd["scene"])
     return {"n": n, "layout": lay, "hook": (o.get("hook") or "").strip(), "accent": (o.get("accent") or "").strip(),
-            "why": o.get("why") or "", "host_photo": hp, "guest_photo": gp,
+            "own_words": bool(o.get("own_words")), "why": o.get("why") or "", "host_photo": hp, "guest_photo": gp,
             "scene": (n - 1) % k if k else None,      # each option its own picture idea
-            "famous": [0 if f["pictures"] else None for f in bd["famous"]], "draft": None}
+            "famous": [0 if f["pictures"] else None for f in bd["famous"]], "draft": None, **_story_of(o, n, bd)}
+
+
+def _story_of(o: dict, n: int, bd: dict) -> dict:
+    """The YouTube side of an option: its two pictures at the bottom, the arrow and the word colours."""
+    from . import clip_covers_youtube as yt
+    sup = bd.get("support") or []
+    mine = sup[n - 1] if n <= len(sup) else {}
+    story = o.get("story") if o.get("story") in yt.STORIES else "two sides"
+    return {"story": story, "arrow": yt.STORIES[story], "colours": yt.DEFAULT_COLOURS,
+            "wanted": {side: o.get(f"{side}_picture") for side in ("left", "right")},
+            **{side: (mine.get(side) or [None])[0] for side in ("left", "right")}}
 
 
 # ------------------------------------------------------------------ editing an option
@@ -1067,7 +1208,8 @@ def _editable(cid: str) -> tuple[dict, dict]:
     return st, c
 
 
-def swap_photo(cid: str, n: int, who: str) -> dict:
+def swap_photo(cid: str, n: int, who: str, key: str | None = None) -> dict:
+    """The next photo of Himeesh or the guest on this cover, or exactly the one given ("use the exact photograph I specify")."""
     with _lock:
         st, c = _editable(cid)
         o = _opt(c, n)
@@ -1075,14 +1217,19 @@ def swap_photo(cid: str, n: int, who: str) -> dict:
         if not person:
             raise CoverProblem("Pick who the guest is first.")
         keys = ordered_photos(person, c["plan"]["mood"], st)
-        if not keys:
+        if not keys and not key:
             raise CoverProblem(f"There are no photos of {person} yet. Add some to People Photos/{person}.")
         field = "host_photo" if who == "host" else "guest_photo"
         cur = o.get(field)
-        others = {x.get(field) for x in c["options"] if x["n"] != n}
-        free = [k for k in keys if k not in others or k == cur]
-        keys = free if len(free) > 1 else keys
-        o[field] = keys[(keys.index(cur) + 1) % len(keys)] if cur in keys else keys[0]
+        if key:
+            if (st["photos"].get(key) or {}).get("person") != person:
+                raise CoverProblem(f"That photo isn't in {person}'s folder any more.")
+            o[field] = key
+        else:
+            others = {x.get(field) for x in c["options"] if x["n"] != n}
+            free = [k for k in keys if k not in others or k == cur]
+            keys = free if len(free) > 1 else keys
+            o[field] = keys[(keys.index(cur) + 1) % len(keys)] if cur in keys else keys[0]
         save(st)
     draw_option(cid, n)
     return get(cid)
@@ -1159,9 +1306,10 @@ def _fails_phone(o: dict) -> list[str]:
 def _fit_phones(cid: str, work: Path) -> None:
     """A hook whose words are too small on a phone is rewritten shorter by Claude, once (Sharry Mann, clip 9:
     "Why foreigners never leave?" failed the phone test, and Shashank said "fix it", 2026-12-16). A new hook is kept
-    only if it breaks no hook rule and reads on a phone; otherwise the old one stays and its check shows the failure."""
+    only if it breaks no hook rule and reads on a phone; otherwise the old one stays and its check shows the failure. Words the
+    editor typed are never changed: the check just shows that they are small."""
     c = get(cid)
-    bad = [o for o in c["options"] if _fails_phone(o)]
+    bad = [o for o in c["options"] if _fails_phone(o) and not o.get("own_words")]
     if not bad:
         return
     _update(cid, message="Making a hook shorter so it reads on a phone…")
@@ -1208,7 +1356,7 @@ def set_words(cid: str, n: int, hook: str, accent: str | None = None) -> dict:
     with _lock:
         st, c = _editable(cid)
         o = _opt(c, n)
-        o["hook"] = hook.strip()
+        o["hook"], o["own_words"] = hook.strip(), True      # typed by the editor: the bot never rewrites these
         if accent is not None:
             o["accent"] = accent.strip()
         save(st)
@@ -1251,10 +1399,16 @@ def set_guest(cid: str, guest: str) -> dict:
     return get(cid)
 
 
-def ask_for_changes(cid: str, text: str, *, background: bool = True) -> dict:
+def ask_for_changes(cid: str, text: str, n: int | None = None, *, background: bool = True) -> dict:
+    """What the editor wants changed, in their own words, on one cover or on all. Only that changes (the designer's master
+    prompt: "never redesign the entire thumbnail when I request a small modification"); new covers are made only when they
+    ask for new covers, or when there are none yet."""
+    from . import clip_covers_edits
     t = (text or "").strip()
     if not t:
         raise CoverProblem("Write what should change.")
+    if get(cid).get("options"):
+        return clip_covers_edits.start(cid, t, n, background=background)
     with _lock:
         st = load()
         c = _clip(st, cid)
@@ -1265,15 +1419,20 @@ def ask_for_changes(cid: str, text: str, *, background: bool = True) -> dict:
     return make(cid, background=background)
 
 
-def _pictures_used(c: dict, o: dict) -> list[dict]:
+def _pictures_used(c: dict, o: dict, fmt: str | None = None) -> list[dict]:
+    """The pictures on a cover: behind the people on the reel cover, at the bottom of the YouTube thumbnail, or both."""
+    from . import clip_covers_youtube as yt
     bd = c.get("backdrop") or {"scene": [], "famous": []}
     out = []
-    if o.get("scene") is not None and o["scene"] < len(bd["scene"]):
-        out.append(bd["scene"][o["scene"]])
-    for i, f in enumerate(bd["famous"]):
-        k = (o.get("famous") or [])[i] if i < len(o.get("famous") or []) else None
-        if k is not None and k < len(f["pictures"]):
-            out.append({**f["pictures"][k], "name": f["name"]})
+    if fmt != "youtube":
+        if o.get("scene") is not None and o["scene"] < len(bd["scene"]):
+            out.append(bd["scene"][o["scene"]])
+        for i, f in enumerate(bd["famous"]):
+            k = (o.get("famous") or [])[i] if i < len(o.get("famous") or []) else None
+            if k is not None and k < len(f["pictures"]):
+                out.append({**f["pictures"][k], "name": f["name"]})
+    if fmt != "instagram":
+        out += [p for p in yt.pictures(c, o) if p["file"] not in {x["file"] for x in out}]
     return out
 
 
@@ -1297,9 +1456,10 @@ def pick(cid: str, n: int) -> dict:
         save_4k(render(c, o, scale=K4_SCALE["youtube"], st=st, fmt="youtube"), yt)
     for old in (final_dir() / f"{name} - Instagram cover.png", final_dir() / f"{name} - YouTube thumbnail.jpg"):
         old.unlink(missing_ok=True)                           # the smaller copies an earlier version saved
+    used = {p["file"]: p for fmt in formats_of(c) for p in _pictures_used(c, o, fmt)}
     credits = [f"{(p['credit'].get('title') + ' by ') if p['credit'].get('title') else 'By '}{p['credit'].get('author') or 'unknown'}"
                f" ({p['credit'].get('license') or 'own library'}) {p['credit'].get('url') or ''}".strip()
-               for p in _pictures_used(c, o) if p.get("source") != "folder"]
+               for p in used.values() if p.get("source") not in ("folder", "own")]
     cred = final_dir() / f"{name} - credits.txt"
     if credits:
         cred.write_text("Pictures used on this cover:\n" + "\n".join(credits) + "\n", encoding="utf-8")
@@ -1309,8 +1469,10 @@ def pick(cid: str, n: int) -> dict:
         st = load()
         c = _clip(st, cid)
         saved = [f'"{x.name}"' for x in (dest, yt) if x]
+        note = (f" Its pictures need a credit: copy the lines in \"{cred.name}\" into the post's description."
+                if any(str(p["credit"].get("license") or "").startswith("CC BY") for p in used.values()) else "")
         c.update(final=_rel(dest) if dest else None, final_youtube=_rel(yt) if yt else None, picked=n, status="picked",
-                 picked_at=now(), message=f"Cover {n} is saved in Clip Covers/Final Covers as {' and '.join(saved)}.")
+                 picked_at=now(), message=f"Cover {n} is saved in Clip Covers/Final Covers as {' and '.join(saved)}.{note}")
         save(st)
     return get(cid)
 
@@ -1417,7 +1579,7 @@ def _crisp(im: Image.Image, s: float) -> Image.Image:
 def _backdrop(c: dict, o: dict, pal: dict, w: int, h: int, s: float, st: dict) -> Image.Image:
     base = pal["base"]
     canvas = Image.new("RGB", (w, h), base)
-    used = _pictures_used(c, o)
+    used = _pictures_used(c, o, "instagram")
     scene = next((p for p in used if "name" not in p), None)
     famous = [p for p in used if "name" in p]
     lay = o.get("layout")
@@ -1460,6 +1622,12 @@ def _backdrop(c: dict, o: dict, pal: dict, w: int, h: int, s: float, st: dict) -
 def seg_model() -> Path | None:
     p = models_dir() / SEG_MODEL
     return p if p.exists() and p.stat().st_size > 1_000_000 else None
+
+
+def cutouts_work() -> bool:
+    """The portrait model comes with the code. The big download (SEG_MODEL) only stands in where that one can't run."""
+    from importlib.util import find_spec  # noqa: PLC0415
+    return (MATTE_MODEL.exists() and find_spec("onnxruntime") is not None) or seg_model() is not None
 
 
 def cutout_file(src: Path) -> Image.Image | None:
@@ -1749,7 +1917,6 @@ def _fit_size(draw, text: str, weight: str, maxw: int, size: int, min_size: int,
     return size
 
 
-YW, YH = 1280, 720          # a YouTube thumbnail
 K4_SCALE = {"instagram": 2.0, "youtube": 3.0}   # 4K: 2160 x 3840 and 3840 x 2160
 YOUTUBE_LIMIT = 2_000_000                         # bytes: YouTube refuses a bigger thumbnail
 
@@ -1772,8 +1939,9 @@ def formats_of(c: dict) -> tuple:
     return MAKES.get(c.get("makes") or "both", MAKES["both"])["formats"]
 
 
-def set_makes(cid: str, makes: str) -> dict:
-    """Whether this clip needs a reel cover, a YouTube thumbnail or both. Covers already made are drawn again."""
+def set_makes(cid: str, makes: str, *, background: bool = True) -> dict:
+    """Whether this clip needs a reel cover, a YouTube thumbnail or both. Covers already made are drawn again, with the
+    pictures the new format needs found first."""
     if makes not in MAKES:
         raise CoverProblem("Choose Reel cover, YouTube thumbnail or Both.")
     with _lock:
@@ -1782,10 +1950,45 @@ def set_makes(cid: str, makes: str) -> dict:
         if c["status"] == "working":
             raise CoverProblem("Claude is working on this clip. Wait for it to finish.")
         c["makes"] = makes
+        # covers made before the bottom pictures existed have no story planned: there is nothing to look for
+        looked = (c.get("backdrop") or {}).get("looked")
+        find = bool(c.get("options")) and looked is not None and bool(set(formats_of(c)) - set(looked))
+        if find:
+            if busy():
+                raise CoverProblem("Claude is working on another clip. Switch this one when it has finished.")
+            _running.add(cid)
+            c.update(editing={"status": c["status"], "message": c.get("message") or ""}, status="working",
+                     message="Finding the pictures this format needs…")
         save(st)
+    if find:
+        _start([cid], background, _other_format)
+        return get(cid)
     for o in get(cid).get("options") or []:
         draw_option(cid, o["n"])
     return get(cid)
+
+
+def _other_format(cid: str) -> None:
+    c = get(cid)
+    before = c.get("editing") or {"status": "ready", "message": ""}
+    bd = _find_pictures(cid, c["plan"], root() / "work" / cid, c.get("guest") or "", c.get("backdrop"))
+    with _lock:
+        st = load()
+        x = _clip(st, cid)
+        x["backdrop"] = bd
+        k = len(bd["scene"])
+        for o, planned in zip(x["options"], c["plan"]["options"]):
+            if not o.get("left") and not o.get("right"):
+                o.update({f: v for f, v in _story_of(planned, o["n"], bd).items() if f in ("left", "right")})
+            if o.get("scene") is None and k:
+                o["scene"] = (o["n"] - 1) % k
+            o["famous"] = o.get("famous") or [0 if f["pictures"] else None for f in bd["famous"]]
+        save(st)
+    for o in get(cid)["options"]:
+        draw_option(cid, o["n"])
+    _update(cid, status=before["status"], editing=None, message=(before["message"] + _missing(get(cid))).strip())
+
+
 # What a cover must still read at on a phone (Shashank: "should pass mobile test"): the smallest place each format is
 # seen, as a width in pixels, and the smallest letter and face height (in those pixels) that still read there.
 PHONE = {"instagram": {"where": "the profile grid on a phone", "width": 120, "crop": (SAFE_TOP, SAFE_BOTTOM)},
@@ -1926,7 +2129,10 @@ def render(c: dict, o: dict, scale: float = DRAFT, st: dict | None = None, fmt: 
 
 def render_checked(c: dict, o: dict, scale: float = DRAFT, st: dict | None = None, fmt: str = "instagram"):
     st = st or load()
-    return (_render_youtube if fmt == "youtube" else _render_instagram)(c, o, scale, st)
+    if fmt == "youtube":
+        from . import clip_covers_youtube
+        return clip_covers_youtube.render(c, o, scale, st)
+    return _render_instagram(c, o, scale, st)
 
 
 def _people(canvas, o: dict, st: dict, pal: dict, spots: dict, s: float, solo: bool, centre_x: float) -> float:
@@ -2021,168 +2227,6 @@ def three_lines(hook: str, accent: str) -> tuple[str, str, str]:
     return first, second, ""
 
 
-def _letter_colour(accent, base) -> tuple:
-    """The payoff word's colour: the topic colour, lightened just enough to read on the dark (at least 4.8 to 1)."""
-    colour = tuple(accent)
-    for k in range(0, 60, 5):
-        colour = _mix(accent, (255, 255, 255), k / 100)
-        if _ratio(_lum(colour), _lum(base)) >= 4.8:
-            break
-    return colour
-
-
-def _draw_stack(canvas: Image.Image, top: str, big: str, bottom: str, pal: dict, *, cx: float, y0: float, y1: float,
-                maxw: int, s: float, tf: dict, panel=None) -> dict:
-    """The YouTube words in three lines, by the checklist (leading, alignment, contrast, hierarchy, tracking): a white
-    line, the payoff huge in the topic colour, a white line. panel(canvas, big_box) draws the picture behind the payoff
-    before the words go on. Returns the checklist."""
-    import numpy as np  # noqa: PLC0415
-    fam, wt = tf["file"], tf["weight"]
-    w, h = canvas.size
-    d = ImageDraw.Draw(canvas)
-    t_small, t_big = tf["track1"], tf["track2"]
-    size_b = _fit_size(d, big, wt, maxw, round(300 * s), round(70 * s), 0, fam) if big else 0
-    size_t = _fit_size(d, top, wt, round(maxw * 0.8), min(round(80 * s), round(size_b / 1.9)), round(28 * s),
-                       min(round(80 * s), round(size_b / 1.9)) * t_small, fam) if top else 0
-    size_u = _fit_size(d, bottom, wt, maxw, min(round(150 * s), round(size_b / 1.6)), round(30 * s),
-                       min(round(150 * s), round(size_b / 1.6)) * t_small, fam) if bottom else 0
-    lines = [(top, size_t, t_small, pal["text"]), (big, size_b, t_big, _letter_colour(pal["accent"], pal["base"])),
-             (bottom, size_u, t_small, pal["text"])]
-    lines = [(tx, sz, tr, col) for tx, sz, tr, col in lines if tx]
-    fonts = [font(fam, sz, wt) for _, sz, _, _ in lines]
-    caps = [_cap(f) for f in fonts]
-    small_caps = [c for (tx, *_), c in zip(lines, caps) if tx != big] or [0]
-    gap = round(0.26 * min(small_caps)) if min(small_caps) else 0
-    total = sum(caps) + gap * (len(lines) - 1)
-    y = y0 + max(0, (y1 - y0 - total) / 2)
-    bases = []
-    for c_ in caps:
-        y += c_
-        bases.append(y)
-        y += gap
-    masks, big_box = [], None
-    for (tx, sz, tr, col), f, base in zip(lines, fonts, bases):
-        m = Image.new("L", (w, h), 0)
-        _spaced(ImageDraw.Draw(m), cx, base, tx, f, 255, sz * tr)
-        masks.append(m)
-        if tx == big:
-            big_box = m.getbbox()
-    if panel and big_box:
-        panel(canvas, big_box)
-
-    def contrast_of(img, i):
-        a = np.asarray(img, dtype=np.float32) / 255
-        lin = np.where(a <= 0.03928, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
-        lum = lin[..., 0] * 0.2126 + lin[..., 1] * 0.7152 + lin[..., 2] * 0.0722
-        near = np.asarray(masks[i].filter(ImageFilter.MaxFilter(5)), dtype=np.uint8) > 0
-        if not near.any():
-            return 99.0
-        return _ratio(_lum(lines[i][3]), float(np.percentile(lum[near], 95)))
-    worst, darkened = min(contrast_of(canvas, i) for i in range(len(lines))), 0
-    # darken only a halo around the letters, so the picture still shows between them (mockup A, 2026-12-16)
-    union = Image.new("L", (w, h), 0)
-    for m in masks:
-        union.paste(255, (0, 0), m)
-    k = max(3, round(14 * s)) | 1
-    block = union.filter(ImageFilter.MaxFilter(k)).filter(ImageFilter.GaussianBlur(round(9 * s)))
-    for strength in (0.6, 0.85, 1.0):
-        if worst >= MIN_CONTRAST:
-            break
-        canvas.paste(Image.new("RGB", (w, h), pal["base"]), (0, 0), block.point(lambda v: int(v * strength)))
-        worst, darkened = min(contrast_of(canvas, i) for i in range(len(lines))), strength
-    shadow = Image.new("L", (w, h), 0)
-    for m in masks:
-        shadow.paste(220, (0, round(6 * s)), m)
-    canvas.paste(Image.new("RGB", (w, h), (0, 0, 0)), (0, 0), shadow.filter(ImageFilter.GaussianBlur(round(10 * s))))
-    d = ImageDraw.Draw(canvas)
-    for (tx, sz, tr, col), f, base in zip(lines, fonts, bases):
-        _spaced(d, cx, base, tx, f, col, sz * tr)
-    centres = [((bb[0] + bb[2]) / 2) for bb in (m.getbbox() for m in masks) if bb]
-    off = max(centres) - min(centres) if len(centres) > 1 else 0
-    others = [sz for tx, sz, _, _ in lines if tx != big]
-    return {
-        "hierarchy": {"ok": not others or size_b >= 1.5 * max(others) - 1,
-                      "note": f"payoff {size_b} px, other lines {', '.join(str(x) for x in others) or 'none'} px"},
-        "tracking": {"ok": True, "note": f"{tf['label']}: small lines {tf['track1']:.0%} of their size, payoff {tf['track2']:.0%}"},
-        "leading": {"ok": len(lines) < 2 or 0.15 * min(small_caps) <= gap <= 0.45 * max(1, min(small_caps)),
-                    "note": f"{gap} px between the lines"},
-        "alignment": {"ok": off <= max(2, w * 0.01), "note": "all lines centred" if off <= max(2, w * 0.01)
-                      else f"lines {off:.0f} px apart"},
-        "contrast": {"ok": worst >= MIN_CONTRAST, "note": f"weakest line {worst:.1f} to 1" + (" (darkened behind it)" if darkened else "")},
-        "_caps": (min(small_caps) if others else 0, caps[[tx for tx, *_ in lines].index(big)] if big else 0),
-    }
-
-
-def _slanted_picture(canvas: Image.Image, pic: dict, pal: dict, s: float, box: tuple) -> None:
-    """The curiosity picture in a slanted panel edged in the topic colour, behind the payoff word (like the main
-    channel's "I became a STAR by accident" thumbnail, Shashank 2026-12-16)."""
-    bh = box[3] - box[1]
-    # behind the payoff, from well above it to just below it: the picture shows between the narrow letters (mockup A)
-    ph = round(min(440 * s, max(bh * 1.6, 340 * s)))
-    pw = round(ph * 0.75)
-    bottom = min(round(box[3] + 30 * s), round(600 * s))
-    top = max(round(20 * s), bottom - ph)
-    cx, cy = (box[0] + box[2]) / 2, top + ph / 2
-    try:
-        im = _crisp(_grade(_fit(Image.open(root() / pic["file"]), pw, ph, (0.5, 0.45)), _scene_grade(pic, pal)), s)
-    except OSError:
-        return
-    sl, e = round(pw * 0.15), round(7 * s)
-    edge = Image.new("L", (pw + 2 * e, ph + 2 * e), 0)
-    ImageDraw.Draw(edge).polygon([(sl + e, 0), (pw + 2 * e, 0), (pw + e - sl, ph + 2 * e), (0, ph + 2 * e)], fill=255)
-    mask = Image.new("L", (pw, ph), 0)
-    ImageDraw.Draw(mask).polygon([(sl, 0), (pw, 0), (pw - sl, ph), (0, ph)], fill=255)
-    x0, y0 = round(cx - pw / 2), round(cy - ph / 2)
-    canvas.paste(Image.new("RGB", edge.size, pal["accent"]), (x0 - e, y0 - e), edge)
-    canvas.paste(im, (x0, y0), mask)
-
-
-# The YouTube thumbnail (Shashank, 2026-12-16, from the main channel's "I became a STAR by accident"): the guest and
-# Himeesh big at the edges, looking at each other; three lines of words in the middle with the payoff huge in the topic
-# colour; the curiosity picture in a slanted panel behind the payoff; a thin yellow frame; "Ft. guest" bottom left on a
-# thin yellow line; the HM logo bottom centre. Same face size; YouTube puts the length bottom right, so that stays clear.
-YT_SPOTS = {"guest": (175, 150, 300), "host": (1110, 150, 300)}
-# Shashank (2026-12-16) picked the mockup in the tall, narrow font for this layout ("I liked this format better"), so
-# YouTube thumbnails always use it; the font picker on the page sets the reel covers' words.
-YT_TYPEFACE = "oswald"
-
-
-def _render_youtube(c: dict, o: dict, s: float, st: dict):
-    w, h = round(YW * s), round(YH * s)
-    pal = palette(st["settings"]["style"], pillar_of(c))
-    canvas = Image.new("RGB", (w, h), pal["base"])
-    used = _pictures_used(c, o)
-    pic = next((p for p in used if "name" not in p), None) or next(iter(used), None)
-    # always both on YouTube, guest left and Himeesh right: a "guest alone" option borrows Himeesh's best photo for its mood
-    o = dict(o)
-    if not o.get("host_photo"):
-        o["host_photo"] = (ordered_photos(host(), (c.get("plan") or {}).get("mood", "curious"), st, "host") or [""])[0]
-    face = _people(canvas, o, st, pal, YT_SPOTS, s, False, 640)
-    top, big, bottom = three_lines(o.get("hook") or "", o.get("accent") or "")
-    rep = _draw_stack(canvas, _caps_text(top), _caps_text(big), _caps_text(bottom), pal, cx=w / 2, y0=round(40 * s),
-                      y1=round(600 * s), maxw=round(660 * s), s=s, tf=TYPEFACES[YT_TYPEFACE],
-                      panel=(lambda cv, box: _slanted_picture(cv, pic, pal, s, box)) if pic else None)
-    draw = ImageDraw.Draw(canvas)
-    guest = (c.get("guest") or "").strip()
-    if guest:   # the lower third: "Ft. <guest>", white, on a thin yellow line, bottom left
-        f = font("Oswald", round(30 * s), "SemiBold")
-        label = f"Ft. {guest}"
-        lw = draw.textlength(label, font=f)
-        x0, y0 = round(70 * s), round(628 * s)
-        sh = Image.new("L", (w, h), 0)
-        ImageDraw.Draw(sh).rounded_rectangle((x0 - round(30 * s), y0 - round(18 * s), x0 + lw + round(90 * s), round(700 * s)),
-                                             round(30 * s), fill=190)
-        canvas.paste((0, 0, 0), (0, 0), sh.filter(ImageFilter.GaussianBlur(round(22 * s))))
-        draw = ImageDraw.Draw(canvas)
-        draw.text((x0, y0), label, font=f, fill=pal["text"])
-        draw.line((x0, round(672 * s), x0 + lw + round(60 * s), round(672 * s)), fill=pal["band"], width=max(1, round(3 * s)))
-    logo = hm_mark(round(30 * s), tuple(pal["text"][:3]))
-    canvas.paste(logo, (round(w / 2 - logo.width / 2), round(644 * s)), logo)
-    m = round(10 * s)
-    draw.rectangle((m, m, w - m - 1, h - m - 1), outline=pal["band"], width=max(2, round(5 * s)))
-    return canvas, _mobile(rep, "youtube", w, face)
-
-
 def _faces_away(st: dict, key: str, toward: str) -> bool:
     """True if the person in the photo looks away from where the other person stands, so the photo is mirrored and the
     two look at each other (Shashank: "speaker and guest should look at each other"). toward is the side of the cover
@@ -2193,10 +2237,12 @@ def _faces_away(st: dict, key: str, toward: str) -> bool:
     return facing != f"picture-{toward}"
 
 
-def draw_option(cid: str, n: int) -> None:
+def draw_option(cid: str, n: int, new: dict | None = None) -> None:
+    """Draw one option's drafts. new: settings to change on it; they are saved together with the drawing that shows them, so
+    a change is either done and visible or not there at all."""
     st = load()
     c = _clip(st, cid)
-    o = _opt(c, n)
+    o = {**_opt(c, n), **(new or {})}
     d = root() / "work" / cid / "drafts"
     d.mkdir(parents=True, exist_ok=True)
     stamp = hashlib.sha1(json.dumps([o, st["settings"], pillar_of(c), c.get("guest"), bool(seg_model()), DRAW_VERSION],
@@ -2206,7 +2252,7 @@ def draw_option(cid: str, n: int) -> None:
         if fmt not in formats_of(c):
             continue
         dest = d / f"{prefix}-{n}-{stamp}.jpg"
-        img, rep = render_checked(c, o, DRAFT, st, fmt)
+        img, rep = render_checked(c, o, DRAFTS[fmt], st, fmt)
         if not dest.exists():
             img.save(dest, quality=88)
             for old in d.glob(f"{prefix}-{n}-*.jpg"):
@@ -2216,11 +2262,12 @@ def draw_option(cid: str, n: int) -> None:
     with _lock:
         st = load()
         x = _opt(_clip(st, cid), n)
+        x.update(new or {})
         x["draft"], x["youtube_draft"], x["checks"] = out["instagram"], out["youtube"], checks
         save(st)
 
 
-DRAW_VERSION = 14   # bump when the drawing changes, so old drafts are drawn again
+DRAW_VERSION = 15   # bump when the drawing changes, so old drafts are drawn again
 
 
 def redraw_all():
@@ -2346,10 +2393,12 @@ def install_cutouts(*, background: bool = True) -> dict:
 # ------------------------------------------------------------------ the page
 
 def status() -> dict:
+    from . import clip_covers_story
+    from . import clip_covers_youtube as yt
     busy()
     st = load()
     cut = st["cutouts"]
-    if seg_model():
+    if cutouts_work():
         cut = {"status": "on", "message": ""}
     elif cut.get("status") == "downloading" and "cutouts" not in _running:
         cut = {"status": "failed", "message": "The download stopped when the console closed. Press the button again."}
@@ -2364,7 +2413,9 @@ def status() -> dict:
             o["host_photo_file"] = photos.get(o.get("host_photo") or "", {}).get("file")
             o["guest_photo_file"] = photos.get(o.get("guest_photo") or "", {}).get("file")
             o["word_count"] = len(words(o.get("hook") or ""))
-            o["pictures"] = _pictures_used(c, o)
+            o["pictures"] = _pictures_used(c, o, "instagram")
+            for side in ("left", "right"):
+                o[f"{side}_found"] = len(clip_covers_story._found(c, o["n"], side))
         clips.append(x)
     return {"folder": str(root()), "inbox": str(inbox()), "inbox_custom": bool(st["settings"].get("inbox")),
             "photos_folder": str(photos_dir()), "final_folder": str(final_dir()), "host": host(),
@@ -2373,8 +2424,35 @@ def status() -> dict:
             "typefaces": {k: {"label": v["label"], "about": v["about"]} for k, v in TYPEFACES.items()},
             "pillars": {k: {"label": v["label"], "about": v["about"], "colour": "#%02x%02x%02x" % v["colour"]} for k, v in PILLARS.items()},
             "moods": list(MOODS), "layouts": list(LAYOUTS), "max_words": MAX_WORDS,
+            "word_colours": {k: v["label"] for k, v in yt.COLOURS.items()}, "photos": photo_list(st),
             "people": people(), "clips": clips, "busy": bool(busy()), "cutouts": {**cut, "size": SEG_SIZE},
             "drive": _drive_state()}
+
+
+def photo_list(st: dict) -> dict:
+    """Each person's photos, for choosing the exact one on the page. A blurred or wrong photo is left out."""
+    out: dict[str, list] = {}
+    for k, v in sorted(st["photos"].items(), key=lambda kv: kv[1]["file"]):
+        if v.get("usable", True):
+            out.setdefault(v["person"], []).append({"key": k, "file": v["file"], "expression": v.get("expression") or "",
+                                                    "talking": v.get("talking") is True})
+    return out
+
+
+def small_copy(rel: str, side: int = 360) -> Path:
+    """A small copy of a picture for the page, made once: the photos are several megabytes each."""
+    src = file_path(rel)
+    if src.suffix.lower() not in PHOTO:
+        return src
+    s = src.stat()
+    d = root() / "work" / "small"
+    d.mkdir(parents=True, exist_ok=True)
+    out = d / (hashlib.sha1(f"{rel}|{s.st_size}|{s.st_mtime_ns}|{side}".encode()).hexdigest()[:16] + ".jpg")
+    if not out.exists():
+        im = ImageOps.exif_transpose(Image.open(src)).convert("RGB")
+        im.thumbnail((side, side), Image.LANCZOS)
+        im.save(out, quality=84)
+    return out
 
 
 def _drive_state() -> dict:

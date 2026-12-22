@@ -1,10 +1,13 @@
-"""Clip covers (app/clip_covers.py): Instagram reel covers for the clips page. Shashank, 2026-12-15: at most 4 words
+"""Clip covers (app/clip_covers.py): reel covers and YouTube thumbnails for the clips. Shashank, 2026-12-15: at most 4 words
 that make people curious, expressions that match the mood, generic scenes may be AI-made, famous real people only
-from the show's own folders, and one look across the page.
+from the show's own folders, and one look across the page. The designer's master prompt for the YouTube thumbnail
+(2026-12-22) has its own tests in test_clip_covers_youtube.py.
 
 These tests use a tiny workspace of their own (never a copy of the real one), the stand-in transcriber and canned
 answers in place of Claude."""
+import hashlib
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -12,6 +15,19 @@ import pytest
 from PIL import Image, ImageDraw
 
 HERE = Path(__file__).parent
+
+
+_CUT: dict = {}
+
+
+def _once(matte):
+    """The same few pretend photos are in every test: the real cut-out model looks at each only once per test run."""
+    def go(im):
+        k = (im.mode, im.size, hashlib.sha1(im.tobytes()).hexdigest())
+        if k not in _CUT:
+            _CUT[k] = matte(im)
+        return _CUT[k].copy() if _CUT[k] is not None else None
+    return go
 
 
 @pytest.fixture()
@@ -23,8 +39,11 @@ def cc(tmp_path, monkeypatch):
     monkeypatch.setenv("PB_TOOLS", str(tmp_path / "tools.json"))
     monkeypatch.setenv("PB_TRANSCRIBE_WORKER", str(HERE / "fake_whisper.py"))
     monkeypatch.setenv("PB_TRANSCRIBE_ENGINE", "faster")
-    from app import clip_covers, reel_broll
+    from app import clip_covers, clip_covers_story, reel_broll
     monkeypatch.setattr(reel_broll, "from_commons", lambda *a, **k: [])   # never online in tests
+    monkeypatch.setattr(clip_covers_story, "_web", lambda url: {})
+    monkeypatch.setattr(clip_covers_story, "PAUSE", 0)
+    monkeypatch.setattr(clip_covers, "_matte", _once(clip_covers._matte))
     clip_covers._running.clear()
     return clip_covers
 
@@ -68,7 +87,8 @@ class FakeClaude:
         if "You check pictures" in text:
             files = next(x for x in text.splitlines() if x.startswith("Files: "))[7:].split(", ")
             self.checked = getattr(self, "checked", []) + files
-            return json.dumps({"approved": [f for f in files if f not in getattr(self, "reject", ())]})
+            no = files if getattr(self, "reject_all", False) else getattr(self, "reject", ())
+            return json.dumps({"approved": [f for f in files if f not in no], "other": getattr(self, "other", {})})
         return "```json\n" + json.dumps(self.plans.pop(0)) + "\n```"
 
 
@@ -79,7 +99,33 @@ def _plan(cc, hooks=("World War 3?", "Putin's real plan", "Nobody saw this")):
     return {"mood": "serious", "pillar": "other", "why": "Nuclear threat talk.", "line": "वो न्यूक्लियर यूज़ कर सकते हैं", "guest": "Dean Graziosi",
             "backdrop": {"famous": ["Vladimir Putin"], "scene": "a nuclear mushroom cloud over a dark city", "scene_search": "nuclear explosion"},
             "options": [{"layout": lay, "hook": h, "accent": h.split()[-1], "host_photo": him[0] if lay != "solo" else "",
-                         "guest_photo": dean[0], "why": "fear"} for lay, h in zip(("duo", "solo", "scene"), hooks)]}
+                         "guest_photo": dean[0], "why": "fear", "story": "two sides",
+                         "left_picture": {"show": "an empty city street at night", "articles": ["Street"],
+                                          "search": ["empty street"], "who": "", "from": "x"},
+                         "right_picture": {"show": "a closed bunker door", "articles": ["Bunker"],
+                                           "search": ["bunker door"], "who": "", "from": "x"}}
+                        for lay, h in zip(("duo", "solo", "scene"), hooks)]}
+
+
+_MADE: dict = {}      # workspaces with finished covers, one per kind, made once per test run
+
+
+def prepared(cc, tmp_path, tmp_path_factory, kind: str, make) -> str:
+    """A clip with finished covers. make(cc) makes them for real the first time (cut-outs, drawing and all); each test then
+    starts from its own copy of that workspace, so tests stay independent without cutting out the same photos again."""
+    ws = tmp_path / "ws"
+    if kind not in _MADE:
+        cid = make(cc)
+        keep = tmp_path_factory.mktemp("made") / "ws"
+        shutil.copytree(ws, keep)
+        _MADE[kind] = (cid, keep, str(ws))
+        return cid
+    cid, keep, was = _MADE[kind]
+    shutil.rmtree(ws)
+    shutil.copytree(keep, ws)
+    f = cc._state_path()
+    f.write_text(f.read_text(encoding="utf-8").replace(was, str(ws)), encoding="utf-8")
+    return cid
 
 
 # ------------------------------------------------------------------ the words
@@ -220,15 +266,19 @@ def test_generic_scenes_use_the_ai_picture_tool_when_it_is_on(cc, monkeypatch, t
 # ------------------------------------------------------------------ editing and picking
 
 @pytest.fixture()
-def ready(cc, monkeypatch):
-    _people(cc)
-    _clip(cc)
-    cc.check_inbox()
-    cc.scan_photos()
-    monkeypatch.setattr(cc, "_ask", FakeClaude(cc, [_plan(cc)]))
-    cid = cc.load()["clips"][0]["id"]
-    cc.make(cid, background=False)
-    assert cc.get(cid)["status"] == "ready"
+def ready(cc, monkeypatch, tmp_path, tmp_path_factory):
+    def make(cc):
+        _people(cc)
+        _clip(cc)
+        cc.check_inbox()
+        cc.scan_photos()
+        monkeypatch.setattr(cc, "_ask", FakeClaude(cc, [_plan(cc)]))
+        cid = cc.load()["clips"][0]["id"]
+        cc.make(cid, background=False)
+        assert cc.get(cid)["status"] == "ready"
+        return cid
+    cid = prepared(cc, tmp_path, tmp_path_factory, "ready", make)
+    monkeypatch.setattr(cc, "_ask", FakeClaude(cc, []))
     return cid
 
 
@@ -336,6 +386,13 @@ def test_settings(cc, tmp_path):
     assert cc.set_settings(brand="Him-eesh Madaan")["settings"]["brand"] == "Him-eesh Madaan"
 
 
+def test_no_download_is_asked_for_when_the_portrait_model_is_there(cc, monkeypatch, tmp_path):
+    assert cc.MATTE_MODEL.exists() and cc.status()["cutouts"]["status"] == "on"       # it ships with the code
+    monkeypatch.setattr(cc, "MATTE_MODEL", tmp_path / "gone.onnx")
+    monkeypatch.setattr(cc, "seg_model", lambda: None)
+    assert cc.status()["cutouts"]["status"] == "off"                                  # only then the page offers one
+
+
 def test_cutouts_keep_the_person_not_the_sofa(cc):
     mask = Image.new("L", (1000, 800), 255)          # the model kept everything, sofa included
     out = cc._keep_person(mask, (0.45, 0.2, 0.1, 0.15))  # face centred at x=500, 100 wide
@@ -404,29 +461,18 @@ def test_if_the_picture_check_cannot_run_nothing_is_used(cc):
 
 def test_every_option_has_a_youtube_thumbnail_and_the_text_checklist(cc, ready):
     for o in cc.get(ready)["options"]:
-        assert Image.open(cc.root() / o["youtube_draft"]).size == (640, 360)
+        assert Image.open(cc.root() / o["youtube_draft"]).size == (1280, 720)     # quick to draw, so sharp on the page
         for fmt in cc.FORMATS:
-            assert set(o["checks"][fmt]) == {"leading", "alignment", "contrast", "hierarchy", "tracking", "mobile"}
+            assert set(o["checks"][fmt]) == ({"leading", "alignment", "contrast", "hierarchy", "tracking", "mobile"}
+                                             | ({"spacing"} if fmt == "youtube" else set()))
             assert all(v["ok"] for v in o["checks"][fmt].values()), o["checks"][fmt]
 
 
 def test_the_guest_is_left_himeesh_right_and_their_faces_the_same_size(cc):
-    for spots in (cc.LAYOUT_SPOTS["duo"], cc.LAYOUT_SPOTS["scene"], cc.LAYOUT_SPOTS_PLAIN["duo"], cc.YT_SPOTS):
+    for spots in (cc.LAYOUT_SPOTS["duo"], cc.LAYOUT_SPOTS["scene"], cc.LAYOUT_SPOTS_PLAIN["duo"]):
         g, h = spots["guest"], spots["host"]
         assert g[0] < h[0]                      # guest on the left
         assert g[1] == h[1] and g[2] == h[2]    # same face line, same face size
-
-
-def test_youtube_always_shows_both_even_for_a_guest_alone_cover(cc, ready, monkeypatch):
-    c = cc.get(ready)
-    o = dict(next(o for o in c["options"] if o["layout"] == "solo"), host_photo="")
-    placed = []
-    real = cc._place_person
-    monkeypatch.setattr(cc, "_place_person", lambda canvas, key, *a, **k: placed.append((key, k["cx"])) or real(canvas, key, *a, **k))
-    cc.render(c, o, 0.5, fmt="youtube")
-    st = cc.load()
-    who = {st["photos"][k]["person"]: x for k, x in placed}
-    assert who["Dean Graziosi"] < who["Himeesh"]
 
 
 def test_low_contrast_behind_the_words_is_darkened_until_it_passes(cc):
@@ -562,23 +608,6 @@ def test_the_main_words_pop_on_their_highlight(cc):
     assert words == (10, 10, 11)
 
 
-def test_the_curiosity_picture_sits_in_the_middle_of_the_youtube_thumbnail(cc, ready):
-    """Shashank (2026-12-15): an AI picture of what the clip is about, in the middle, like the main channel. It keeps
-    its colour (a stock photo goes black and white) and the two people move out to the edges."""
-    c = dict(cc.get(ready))
-    st = cc.load()
-    pic = cc.root() / "work" / "t" / "ai.png"
-    pic.parent.mkdir(parents=True, exist_ok=True)
-    Image.new("RGB", (1024, 1024), (200, 40, 40)).save(pic)
-    c["backdrop"] = {"scene": [{"file": cc._rel(pic), "source": "ai", "credit": {}}], "famous": []}
-    o = dict(c["options"][0], scene=0, famous=[])
-    yt = cc.render(c, o, 1.0, st, "youtube")
-    reds = [y for y in range(300, 620, 4) if (lambda px: px[0] > 120 and px[1] < 80)(yt.getpixel((640, y)))]
-    assert reds                                                     # the red picture, in colour, in the middle
-    assert cc._scene_grade({"source": "commons"}, cc.palette("Blueprint", "other"))["desat"] == 1.0
-    assert "CURIOSITY PICTURE" in cc.PLAN_PROMPT
-
-
 def test_three_picture_ideas_each_tied_to_a_quote(cc):
     """Shashank (2026-12-15): "it should be relevant to the context". Claude gives three ideas, each quoting the words
     it comes from; each new picture takes the next idea; the guide no longer tells Claude to skip personal stories."""
@@ -647,42 +676,6 @@ def test_only_clear_ai_pictures_reach_a_cover(cc, tmp_path):
         t.switched_on, t.make_image, t.one = orig
     assert got == [] and not list((cc.root() / "work" / "y").glob("scene-ai-*"))
 
-
-
-def test_the_main_channel_layout_on_youtube(cc, ready):
-    """Shashank (2026-12-16): the "I became a STAR by accident" layout, keeping the topic colours: the payoff huge in
-    the middle (anywhere in the hook), a thin yellow frame, the HM logo bottom centre, "Ft. guest" bottom left."""
-    assert cc.three_lines("I became a star by accident", "star") == ("I became a", "star", "by accident")
-    assert cc.three_lines("I lost my 20s", "my 20s") == ("I lost", "my 20s", "")
-    assert cc.three_lines("Who was she proving?", "proving") == ("Who was she", "proving?", "")
-    assert cc.three_lines("Scared to fail?", "nothing here")[1]                # not in the hook: the last word(s)
-    logo = cc.hm_mark(60)
-    assert logo.mode == "RGBA" and logo.height == 60 and 90 < logo.width < 120 and logo.getbbox()
-    c = dict(cc.get(ready))
-    st = cc.load()
-    o = dict(c["options"][0], hook="I became a star by accident", accent="star")
-    yt, rep = cc.render_checked(c, o, 1.0, st, "youtube")
-    assert yt.size == (1280, 720)
-    r, g, b = yt.getpixel((12, 360))
-    assert r > 200 and g > 150 and b < 90                                      # the yellow frame
-    assert all(v["ok"] for k, v in rep.items() if k != "mobile"), rep
-    # the payoff colour always reads on the dark, crimson included
-    for pillar in cc.PILLARS:
-        col = cc._letter_colour(cc.PILLARS[pillar]["colour"], (8, 8, 10))
-        assert cc._ratio(cc._lum(col), cc._lum((8, 8, 10))) >= 4.8
-
-
-def test_youtube_uses_the_tall_narrow_font_whatever_the_picker_says(cc, ready):
-    """Shashank (2026-12-16) liked the mockup in the tall, narrow font better for the YouTube layout; the picker sets
-    the reel covers only, so its samples show reel covers."""
-    assert cc.YT_TYPEFACE == "oswald"
-    c = dict(cc.get(ready))
-    st = cc.load()
-    o = dict(c["options"][0], hook="I lost my 20s", accent="20s")
-    a = cc.render(c, o, 0.5, {**st, "settings": {**st["settings"], "typeface": "inter"}}, "youtube")
-    b = cc.render(c, o, 0.5, {**st, "settings": {**st["settings"], "typeface": "manrope"}}, "youtube")
-    assert list(a.getdata()) == list(b.getdata())
-    assert "ONE word" in cc.PLAN_PROMPT
 
 
 def test_a_hook_too_small_on_a_phone_is_made_shorter(cc, monkeypatch):

@@ -1,19 +1,20 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Check, Download, FolderSearch, ImagePlus, RefreshCw, Shuffle, Sparkles, Trash2, Wand2 } from 'lucide-react'
+import { Check, Download, FolderSearch, ImagePlus, RefreshCw, Shuffle, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react'
 import { get, post, type R } from '../api'
 import { Card, Collapse, Empty, ErrorBox, H2, Loading, PageHeader } from '../ui'
 
-// Instagram reel covers for the clips page (backend app/clip_covers.py). Shashank, 2026-12-15: give the bot a clip,
-// it reads what is said, works out the mood, and makes covers with Himeesh's and the guest's real expressions to match,
-// at most 4 words that make people curious, and one look across the whole clips page.
+// Reel covers and YouTube thumbnails for the show's clips (backend app/clip_covers.py). Shashank, 2026-12-15: give the
+// bot a clip, it reads what is said, works out the mood, and makes covers with Himeesh's and the guest's real expressions to
+// match, at most 4 words that make people curious, and one look across the whole clips page. The YouTube thumbnail follows
+// the designer's master prompt (2026-12-22): a finished cover is a design file, so every button here changes one thing only.
 
 const useCovers = () => useQuery({
   queryKey: ['clip-covers'], queryFn: () => get<R>('/api/clip-covers'),
   refetchInterval: (q) => (q.state.data?.busy || q.state.data?.cutouts?.status === 'downloading' || q.state.data?.drive?.status === 'working' ? 3000 : false),
 })
 
-const fileUrl = (rel: string) => `/api/clip-covers/file?path=${encodeURIComponent(rel)}`
+const fileUrl = (rel: string, small = false) => `/api/clip-covers/file?path=${encodeURIComponent(rel)}${small ? '&small=1' : ''}`
 
 function useAct() {
   const qc = useQueryClient()
@@ -23,7 +24,16 @@ function useAct() {
     setBusy(true); setErr(null)
     try { await post(url, body); await qc.invalidateQueries({ queryKey: ['clip-covers'] }); return true } catch (e) { setErr(e instanceof Error ? e.message : String(e)); return false } finally { setBusy(false) }
   }
-  return { busy, err, run }
+  /** Send one of the editor's own pictures: the file itself is the request's body. */
+  const send = async (url: string, file: File) => {
+    setBusy(true); setErr(null)
+    try {
+      const r = await fetch(`${url}${url.includes('?') ? '&' : '?'}name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file })
+      if (!r.ok) throw new Error((await r.json().catch(() => null))?.detail || 'The picture could not be added.')
+      await qc.invalidateQueries({ queryKey: ['clip-covers'] }); return true
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); return false } finally { setBusy(false) }
+  }
+  return { busy, err, run, send }
 }
 
 function Working({ text }: { text: string }) {
@@ -112,8 +122,9 @@ function Look({ d }: { d: R }) {
       <h2 className="font-display text-[17px] font-bold">The look: Blueprint</h2>
       <p className="mt-1 text-[14px] text-muted">
         Taken from Himeesh's book The Manifestation Blueprint: black, the book's yellow and clean tall capitals, with "{d.settings.brand}" at the
-        top and the yellow band on every cover. Only the highlight box behind the main words changes colour, by what the clip is about. Claude picks the topic; you
-        can change it on each clip.
+        top and the yellow band on every reel cover. On reel covers, only the highlight box behind the main words changes colour, by what the clip is
+        about. Claude picks the topic; you can change it on each clip. YouTube thumbnails follow the designer's master prompt instead: the
+        guest on the left, {d.host} on the right, a white headline with the main word on deep red, and two pictures at the bottom that tell the story.
       </p>
       <div className="mt-3 grid gap-3 sm:grid-cols-4">
         {Object.entries(pillars).map(([key, p]) => (
@@ -198,7 +209,7 @@ function Cutouts({ d }: { d: R }) {
 }
 
 const CHECKS: [string, string][] = [['leading', 'Leading'], ['alignment', 'Alignment'], ['contrast', 'Contrast'],
-  ['hierarchy', 'Hierarchy'], ['tracking', 'Tracking'], ['mobile', 'Mobile test']]
+  ['hierarchy', 'Hierarchy'], ['tracking', 'Tracking'], ['spacing', 'Spacing'], ['mobile', 'Mobile test']]
 
 /** The text checklist for both formats: a tick per check, with what was measured on hover and for screen readers. */
 function TextChecks({ checks }: { checks: R }) {
@@ -219,54 +230,131 @@ function TextChecks({ checks }: { checks: R }) {
   )
 }
 
+/** A button that opens the file chooser for one picture. */
+function OwnPicture({ label, disabled, onFile }: { label: string; disabled?: boolean; onFile: (f: File) => void }) {
+  return (
+    <label className={`${btn} ${disabled ? 'pointer-events-none opacity-50' : 'cursor-pointer'} focus-within:border-accent`}>
+      <Upload size={13} aria-hidden />{label}
+      <input type="file" accept="image/jpeg,image/png,image/webp" disabled={disabled} className="sr-only"
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f) }} />
+    </label>
+  )
+}
+
+/** Every photo of the guest or Himeesh, to put exactly that one on the cover, or a new one from this computer. */
+function Photos({ who, person, o, d, base, act }: { who: 'guest' | 'host'; person: string; o: R; d: R; base: string; act: ReturnType<typeof useAct> }) {
+  const list = ((d.photos || {})[person] || []) as R[]
+  const now = who === 'host' ? o.host_photo : o.guest_photo
+  return (
+    <div className="mt-2 rounded-xl border border-line bg-canvas p-2">
+      <div className="text-[12.5px] font-semibold">Choose the photo of {person}</div>
+      <ul className="mt-1.5 grid max-h-[260px] grid-cols-3 gap-1.5 overflow-y-auto">
+        {list.map((p) => (
+          <li key={p.key}>
+            <button type="button" disabled={act.busy} aria-pressed={p.key === now} title={p.expression}
+              onClick={() => p.key !== now && act.run(`${base}/photo`, { who, key: p.key })}
+              className={`w-full rounded-lg border-2 p-0.5 disabled:opacity-60 ${p.key === now ? 'border-accent' : 'border-transparent hover:border-line'}`}>
+              <img src={fileUrl(p.file, true)} loading="lazy" alt={`${person}, ${p.expression || 'not looked at yet'}`} className="aspect-video w-full rounded object-cover" />
+              <span className="block truncate text-[11.5px] text-muted">{p.expression || 'new photo'}{p.talking ? ', talking' : ''}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-2"><OwnPicture label="Use my own photo" disabled={act.busy} onFile={(f) => act.send(`${base}/photo-file?who=${who}`, f)} /></div>
+    </div>
+  )
+}
+
+/** One of the two pictures at the bottom of the YouTube thumbnail. Changing it changes nothing else. */
+function Support({ side, o, base, act }: { side: 'left' | 'right'; o: R; base: string; act: ReturnType<typeof useAct> }) {
+  const pic = o[side] as R | null
+  const label = side === 'left' ? 'Left picture' : 'Right picture'
+  const found = (o[`${side}_found`] || 0) as number
+  return (
+    <div className="min-w-0 flex-1 rounded-xl border border-line p-2">
+      <div className="text-[12.5px] font-semibold">{label}</div>
+      {pic ? <img src={fileUrl(pic.file, true)} alt={pic.show || label} className="mt-1 aspect-[246/172] w-full rounded object-cover" />
+        : <div className="mt-1 grid aspect-[246/172] w-full place-items-center rounded bg-surface-2 px-1 text-center text-[11.5px] text-muted">{o.wanted?.[side]?.show ? `None. Wanted: ${o.wanted[side].show}` : 'None'}</div>}
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        {found > 0 && <button className={btn} disabled={act.busy} onClick={() => act.run(`${base}/support`, { side })}><Shuffle size={13} aria-hidden />{found > 1 || !pic ? 'Next' : 'Take off'}</button>}
+        <OwnPicture label="Use my own" disabled={act.busy} onFile={(f) => act.send(`${base}/support-file?side=${side}`, f)} />
+      </div>
+    </div>
+  )
+}
+
 function Option({ c, o, d }: { c: R; o: R; d: R }) {
   const act = useAct()
-  const [editing, setEditing] = useState(false)
+  const [open, setOpen] = useState<'' | 'words' | 'host' | 'guest'>('')
   const [hook, setHook] = useState<string>(o.hook)
   const [accent, setAccent] = useState<string>(o.accent || '')
   const n = (hook.trim().match(/\S+/g) || []).filter((w) => /\w/.test(w)).length
   const picked = c.status === 'picked' && c.picked === o.n
-  const bd = (c.backdrop || { scene: [], famous: [] }) as R
+  const bd = { scene: [], famous: [], ...(c.backdrop || {}) } as R
   const base = `/api/clip-covers/${c.id}/${o.n}`
+  const reel = shows(c, 'reel'), tube = shows(c, 'youtube')
+  const toggle = (k: 'words' | 'host' | 'guest') => setOpen(open === k ? '' : k)
   return (
     <div className={`rounded-2xl border p-3 ${picked ? 'border-go ring-2 ring-go/30' : 'border-line'}`} data-testid={`cover-${c.number}-${o.n}`}>
-      {shows(c, 'reel') && <>
-      <div className="text-[12px] font-semibold uppercase tracking-wide text-muted">Reel cover</div>
-      {o.draft ? <img src={fileUrl(o.draft)} alt={`Instagram cover ${o.n}: ${o.hook}`} className="mt-1 w-full rounded-lg bg-black" /> : <div className="mt-1 aspect-[9/16] rounded-lg bg-surface-2" />}
+      {tube && <>
+        <div className="text-[12px] font-semibold uppercase tracking-wide text-muted">YouTube thumbnail</div>
+        {o.youtube_draft ? <a href={fileUrl(o.youtube_draft)} target="_blank" rel="noreferrer"><img src={fileUrl(o.youtube_draft)} alt={`YouTube thumbnail ${o.n}: ${o.hook}`} className="mt-1 w-full rounded-lg bg-black" /></a> : <div className="mt-1 aspect-video rounded-lg bg-surface-2" />}
       </>}
-      {shows(c, 'youtube') && <>
-      <div className={`${shows(c, 'reel') ? 'mt-2 ' : ''}text-[12px] font-semibold uppercase tracking-wide text-muted`}>YouTube thumbnail</div>
-      {o.youtube_draft ? <img src={fileUrl(o.youtube_draft)} alt={`YouTube thumbnail ${o.n}: ${o.hook}`} className="mt-1 w-full rounded-lg bg-black" /> : <div className="mt-1 aspect-video rounded-lg bg-surface-2" />}
+      {reel && <>
+        <div className={`${tube ? 'mt-2 ' : ''}text-[12px] font-semibold uppercase tracking-wide text-muted`}>Reel cover</div>
+        {o.draft ? <img src={fileUrl(o.draft)} alt={`Instagram cover ${o.n}: ${o.hook}`} className="mt-1 w-full rounded-lg bg-black" /> : <div className="mt-1 aspect-[9/16] rounded-lg bg-surface-2" />}
       </>}
       <div className="mt-2 text-[14px] font-semibold">“{o.hook}”</div>
       {o.checks && <TextChecks checks={Object.fromEntries(Object.entries(o.checks as R).filter(([f]) => shows(c, f === 'instagram' ? 'reel' : 'youtube')))} />}
       {o.why && <div className="text-[12.5px] text-muted">{o.why}</div>}
       <div className="mt-2 flex flex-wrap gap-1.5">
-        {o.layout !== 'solo' && <button className={btn} disabled={act.busy} onClick={() => act.run(`${base}/photo`, { who: 'host' })}><Shuffle size={13} aria-hidden />{d.host}'s photo</button>}
-        {c.guest && <button className={btn} disabled={act.busy} onClick={() => act.run(`${base}/photo`, { who: 'guest' })}><Shuffle size={13} aria-hidden />{c.guest}'s photo</button>}
-        {(bd.scene as R[]).length > 0 && <button className={btn} disabled={act.busy} onClick={() => act.run(`${base}/backdrop`, { which: 'scene' })}><Shuffle size={13} aria-hidden />Scene{o.scene === null ? ' (off)' : ''}</button>}
-        {(bd.famous as R[]).map((f, i) => f.pictures.length > 0 && (
+        <button className={btn} aria-expanded={open === 'words'} onClick={() => toggle('words')}>Edit words</button>
+        {c.guest && <button className={btn} aria-expanded={open === 'guest'} onClick={() => toggle('guest')}>{c.guest}'s photo</button>}
+        {(tube || o.layout !== 'solo') && <button className={btn} aria-expanded={open === 'host'} onClick={() => toggle('host')}>{d.host}'s photo</button>}
+        {reel && (bd.scene as R[]).length > 0 && <button className={btn} disabled={act.busy} onClick={() => act.run(`${base}/backdrop`, { which: 'scene' })}><Shuffle size={13} aria-hidden />Reel scene{o.scene === null ? ' (off)' : ''}</button>}
+        {reel && (bd.famous as R[]).map((f, i) => f.pictures.length > 0 && (
           <button key={i} className={btn} disabled={act.busy} onClick={() => act.run(`${base}/backdrop`, { which: `famous-${i}` })}><Shuffle size={13} aria-hidden />{f.name}{o.famous?.[i] === null ? ' (off)' : ''}</button>
         ))}
-        <button className={btn} onClick={() => setEditing(!editing)}>Edit words</button>
-        <label className="sr-only" htmlFor={`lay-${c.id}-${o.n}`}>Layout</label>
-        <select id={`lay-${c.id}-${o.n}`} value={o.layout} disabled={act.busy} onChange={(e) => act.run(`${base}/layout`, { layout: e.target.value })}
-          className="rounded-lg border border-line bg-canvas px-2 py-1 text-[12.5px] font-semibold">
-          <option value="duo">Both together</option><option value="solo">Guest alone</option><option value="scene">Picture leads</option>
-        </select>
+        {reel && <>
+          <label className="sr-only" htmlFor={`lay-${c.id}-${o.n}`}>Reel cover layout</label>
+          <select id={`lay-${c.id}-${o.n}`} value={o.layout} disabled={act.busy} onChange={(e) => act.run(`${base}/layout`, { layout: e.target.value })}
+            className="rounded-lg border border-line bg-canvas px-2 py-1 text-[12.5px] font-semibold">
+            <option value="duo">Reel: both together</option><option value="solo">Reel: guest alone</option><option value="scene">Reel: picture leads</option>
+          </select>
+        </>}
       </div>
-      {editing && (
+      {open === 'words' && (
         <div className="mt-2 space-y-1.5">
           <label className="text-[12.5px] font-semibold" htmlFor={`hook-${c.id}-${o.n}`}>Words ({n} of {d.max_words})</label>
           <input id={`hook-${c.id}-${o.n}`} value={hook} onChange={(e) => setHook(e.target.value)} className="w-full rounded-lg border border-line bg-canvas p-1.5 text-[13.5px]" />
-          <label className="text-[12.5px] font-semibold" htmlFor={`acc-${c.id}-${o.n}`}>Last word(s) in colour, on the second line</label>
+          <label className="text-[12.5px] font-semibold" htmlFor={`acc-${c.id}-${o.n}`}>The main word, drawn biggest</label>
           <input id={`acc-${c.id}-${o.n}`} value={accent} onChange={(e) => setAccent(e.target.value)} className="w-full rounded-lg border border-line bg-canvas p-1.5 text-[13.5px]" />
           {n > d.max_words && <p className="text-[12.5px] text-bad-fg">At most {d.max_words} words.</p>}
-          <button disabled={act.busy || n === 0 || n > d.max_words} onClick={async () => { if (await act.run(`${base}/words`, { hook, accent })) setEditing(false) }} className={primary}>Save words</button>
+          <p className="text-[12px] text-muted">Words you type are used exactly as they are, also when you make new covers.</p>
+          <button disabled={act.busy || n === 0 || n > d.max_words} onClick={async () => { if (await act.run(`${base}/words`, { hook, accent })) setOpen('') }} className={primary}>Save words</button>
         </div>
       )}
+      {open === 'guest' && c.guest && <Photos who="guest" person={c.guest} o={o} d={d} base={base} act={act} />}
+      {open === 'host' && <Photos who="host" person={d.host} o={o} d={d} base={base} act={act} />}
+      {tube && (
+        <div className="mt-2">
+          <div className="flex gap-2"><Support side="left" o={o} base={base} act={act} /><Support side="right" o={o} base={base} act={act} /></div>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px]">
+            <label className="inline-flex items-center gap-1.5 font-semibold">
+              <input type="checkbox" checked={!!o.arrow} disabled={act.busy || !o.left || !o.right} onChange={(e) => act.run(`${base}/look`, { arrow: e.target.checked })} />Arrow between them
+            </label>
+            <label className="inline-flex items-center gap-1.5 text-muted">Word colours
+              <select value={o.colours || Object.keys(d.word_colours || {})[0]} disabled={act.busy} onChange={(e) => act.run(`${base}/look`, { colours: e.target.value })}
+                className="rounded-lg border border-line bg-canvas px-2 py-1 text-[12.5px] font-semibold text-ink">
+                {Object.entries((d.word_colours || {}) as Record<string, string>).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </label>
+          </div>
+        </div>
+      )}
+      {act.busy && <div className="mt-2"><Working text="Changing this cover…" /></div>}
       <button disabled={act.busy} onClick={() => act.run(`${base}/pick`)} className={`${primary} mt-3 w-full justify-center`}>
-        {picked ? <><Check size={15} aria-hidden />Picked: saved again</> : <><Check size={15} aria-hidden />Pick this cover</>}
+        {picked ? <><Check size={15} aria-hidden />Picked: save it again</> : <><Check size={15} aria-hidden />Pick this cover</>}
       </button>
       <div className="mt-2"><Problem text={act.err} /></div>
     </div>
@@ -302,6 +390,7 @@ function Clip({ c, d }: { c: R; d: R }) {
   const act = useAct()
   const [asking, setAsking] = useState(false)
   const [words, setWords] = useState('')
+  const [which, setWhich] = useState<number>(0)          // 0: all of them
   const working = c.status === 'working'
   const p = c.plan as R | null
   const guests = (d.people as R[]).filter((x) => !x.host).map((x) => x.name as string)
@@ -323,8 +412,8 @@ function Clip({ c, d }: { c: R; d: R }) {
               {c.options?.length ? <><RefreshCw size={15} aria-hidden />Make new covers</> : <><Wand2 size={15} aria-hidden />Make covers</>}
             </button>
           )}
-          {c.options?.length > 0 && (
-            <label className="text-[12.5px] text-muted">Topic{' '}
+          {c.options?.length > 0 && c.makes !== 'youtube' && (
+            <label className="text-[12.5px] text-muted" title="Colours the words on the reel cover">Topic{' '}
               <select value={c.pillar || 'other'} disabled={act.busy || working} onChange={(e) => act.run(`/api/clip-covers/${c.id}/pillar`, { pillar: e.target.value })}
                 className="rounded-lg border border-line bg-canvas px-2 py-1 text-[12.5px] font-semibold text-ink">
                 {Object.entries(d.pillars as Record<string, R>).map(([k, p]) => <option key={k} value={k}>{p.label}</option>)}
@@ -351,7 +440,7 @@ function Clip({ c, d }: { c: R; d: R }) {
         </p>
       )}
       {c.options?.length > 0 && (
-        <div className="mt-4 grid gap-3 md:grid-cols-3">{(c.options as R[]).map((o) => <Option key={`${o.n}-${o.draft}`} c={c} o={o} d={d} />)}</div>
+        <div className="mt-4 grid gap-3 md:grid-cols-3">{(c.options as R[]).map((o) => <Option key={`${o.n}-${o.hook}-${o.accent}`} c={c} o={o} d={d} />)}</div>
       )}
       {(c.final || c.final_youtube) && <p className="mt-3 text-[13.5px]">Saved in 4K in Final Covers:{' '}
         {c.final && <a className="font-semibold text-accent-strong hover:underline" href={fileUrl(c.final)} target="_blank" rel="noreferrer">the reel cover</a>}
@@ -360,19 +449,26 @@ function Clip({ c, d }: { c: R; d: R }) {
       {!working && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {c.options?.length > 0 && <button disabled={act.busy || d.busy} onClick={() => setAsking(!asking)} className={btn}>Ask for changes</button>}
-          {c.options?.length > 0 && (c.backdrop?.scene || []).length >= 0 && p?.backdrop?.scene && (
-            <button disabled={act.busy} onClick={() => act.run(`/api/clip-covers/${c.id}/new-scene`)} className={btn}><ImagePlus size={13} aria-hidden />Another AI scene</button>
+          {c.options?.length > 0 && shows(c, 'reel') && p?.backdrop?.scene && (
+            <button disabled={act.busy} onClick={() => act.run(`/api/clip-covers/${c.id}/new-scene`)} className={btn}><ImagePlus size={13} aria-hidden />Another AI scene for the reel cover</button>
           )}
           <button disabled={act.busy} onClick={() => act.run(`/api/clip-covers/${c.id}/remove`)} className={btn}><Trash2 size={13} aria-hidden />Take off this page</button>
         </div>
       )}
       {asking && (
         <div className="mt-3">
-          <label className="text-[13px] font-semibold" htmlFor={`ch-${c.id}`}>What should change? Claude plans the covers again with your words.</label>
+          <label className="text-[13px] font-semibold" htmlFor={`ch-${c.id}`}>What should change? Only what you ask for changes; everything else stays as it is.</label>
           <textarea id={`ch-${c.id}`} value={words} onChange={(e) => setWords(e.target.value)} rows={3}
-            className="mt-1 w-full rounded-xl border border-line bg-canvas p-2 text-[14px]" placeholder="For example: more serious, and put a picture of the stock market behind them." />
-          <button disabled={act.busy || !words.trim()} onClick={async () => { if (await act.run(`/api/clip-covers/${c.id}/changes`, { text: words })) { setWords(''); setAsking(false) } }}
-            className={`${primary} mt-2`}>Send to Claude</button>
+            className="mt-1 w-full rounded-xl border border-line bg-canvas p-2 text-[14px]" placeholder="For example: change only the bottom right picture to a full stadium. Hinglish is fine too." />
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <label className="text-[12.5px] text-muted">On{' '}
+              <select value={which} onChange={(e) => setWhich(Number(e.target.value))} className="rounded-lg border border-line bg-canvas px-2 py-1.5 text-[12.5px] font-semibold text-ink">
+                <option value={0}>all three covers</option>{(c.options as R[]).map((o) => <option key={o.n} value={o.n}>cover {o.n}: {o.hook}</option>)}
+              </select>
+            </label>
+            <button disabled={act.busy || !words.trim()} onClick={async () => { if (await act.run(`/api/clip-covers/${c.id}/changes`, which ? { text: words, n: which } : { text: words })) { setWords(''); setAsking(false) } }}
+              className={primary}>Send to Claude</button>
+          </div>
         </div>
       )}
       {c.transcript_text && (
@@ -393,13 +489,13 @@ export default function ClipCovers() {
   const fresh = clips.filter((c) => c.status === 'new').length
   return (
     <div>
-      <PageHeader title="Clip covers" sub={<>Reel covers for Instagram and thumbnails for YouTube. Podcast Brain listens to each clip, works out its mood, and makes three covers: {d.host} and the guest with expressions that match, a picture of what the clip is about when that helps, and at most {d.max_words} words that make people want to watch.</>} />
+      <PageHeader title="Clip covers" sub={<>Reel covers for Instagram and thumbnails for YouTube. Podcast Brain listens to each clip, works out its mood, and makes three covers: {d.host} and the guest with expressions that match, pictures that tell the clip's story, and at most {d.max_words} words that make people want to watch.</>} />
 
       <ol className="mb-6 grid gap-3 md:grid-cols-3" aria-label="How it works">
         {[
           ['Add clips', 'Choose what they are for (reel cover, YouTube thumbnail or both), then paste a Google Drive link, or put clips in the clips folder and press Check for new clips.'],
           ['Make covers', 'Press Make covers. It writes down what is said, picks the mood and makes three covers. A few minutes per clip.'],
-          ['Pick one', 'Swap photos, the picture or the words until it feels right, then press Pick this cover. It is saved ready to upload.'],
+          ['Pick one', 'Change a photo, a picture or the words, or ask for a change in your own words: only that changes. Then press Pick this cover. It is saved in 4K, ready to upload.'],
         ].map(([t, s], i) => (
           <li key={t} className="flex gap-3 rounded-2xl border border-line bg-surface p-4">
             <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent-soft font-display text-[14px] font-bold text-accent-strong">{i + 1}</span>

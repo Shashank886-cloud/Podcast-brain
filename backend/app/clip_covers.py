@@ -66,6 +66,8 @@ MASTER = Path(__file__).with_name("clip_covers_master_prompt.md")   # the design
 DEVA = re.compile(r"[ऀ-ॿ]")
 MAX_FIX_TURNS = 1
 TAG_BATCH = 30
+STILLS = "From clips"      # in each person's folder: the stills the bot took itself (clip_covers_stills.py)
+UNKNOWN = "Guest of "      # a guest whose name isn't known yet is filed as "Guest of <clip>" until someone types it
 SEG_MODEL = "u2net_human_seg.onnx"
 SEG_URL = "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net_human_seg.onnx"
 SEG_BYTES = 175_997_641
@@ -357,13 +359,18 @@ def make(cid: str, *, background: bool = True) -> dict:
 
 
 def make_all_new(*, background: bool = True) -> dict:
+    todo = [c["id"] for c in reversed(load()["clips"]) if c["status"] == "new" and Path(c["file"]).is_file()]
+    if not todo:
+        raise CoverProblem("There are no new clips. Drop clips in the folder and press Check for new clips.")
+    return make_these(todo, background=background)
+
+
+def make_these(todo: list[str], *, background: bool = True) -> dict:
+    """Make covers for these clips, one after the other."""
     with _lock:
         if busy():
             raise CoverProblem("Claude is already making covers. Wait for it to finish.")
         st = load()
-        todo = [c["id"] for c in reversed(st["clips"]) if c["status"] == "new" and Path(c["file"]).is_file()]
-        if not todo:
-            raise CoverProblem("There are no new clips. Drop clips in the folder and press Check for new clips.")
         for c in st["clips"]:
             if c["id"] in todo:
                 c.update(status="working" if c["id"] == todo[0] else "new",
@@ -399,6 +406,7 @@ def _start(ids: list[str], background: bool, job=None):
 
 
 def _make(cid: str):
+    from . import clip_covers_stills
     from . import clip_covers_story
     c = get(cid)
     work = root() / "work" / cid
@@ -406,7 +414,21 @@ def _make(cid: str):
     if not c.get("transcript"):
         _update(cid, message="Writing down what is said in the clip (on this computer, a few minutes)…")
         _update(cid, transcript=transcribe(Path(c["file"]), work))
-    _update(cid, message="Claude is looking at the photos of Himeesh and the guests…")
+    if not c.get("stills"):
+        _update(cid, message=f"Taking stills of {host()} and the guest from the clip…")
+    try:
+        unseen = clip_covers_stills.take(cid, work)
+    except clip_covers_stills.AskWho as e:
+        _update(cid, status="asking", faces=[f["file"] for f in e.faces],
+                message=f"Which one is {host()}? Click once: the face is remembered from then on, and the covers are made.")
+        return
+    except Exception as e:  # noqa: BLE001 - covers can still be made with the photos that are there
+        _plain_error(e)
+        if not load()["photos"]:
+            raise CoverProblem("No stills could be taken from this clip. Add photos to People Photos and press Make covers again.")
+        unseen = " No stills could be taken from this clip, so only the photos that were already there are used."
+    c = get(cid)
+    _update(cid, message=f"Claude is looking at the photos of {host()} and the guest…")
     tag_photos(work)
     _update(cid, message="Claude is reading the clip and planning three covers…")
     plan = _plan(cid, work)
@@ -419,16 +441,17 @@ def _make(cid: str):
         c["plan"], c["backdrop"], c["guest"] = plan, bd, guest
         c["pillar"] = plan["pillar"]
         used = {"host": set(), "guest": set()}
-        c["options"] = [_option_from(o, i + 1, bd, plan, c["guest"], st, used) for i, o in enumerate(plan["options"])]
+        c["options"] = [_option_from(o, i + 1, bd, plan, c, st, used) for i, o in enumerate(plan["options"])]
         c["final"] = c["final_youtube"] = None
         save(st)
     for o in get(cid)["options"]:
         draw_option(cid, o["n"])
     _fit_phones(cid, work)
+    _fit_photos(cid)
     clip_covers_story.clear_old(get(cid))
     _update(cid, status="ready", finished_at=now(),
             message=f"Three covers are ready. The mood: {plan['mood']}; the topic: {PILLARS[plan['pillar']]['label'].lower()}. "
-                    f"Swap anything, then pick one.{_missing(get(cid))}")
+                    f"Swap anything, then pick one.{unseen}{_missing(get(cid))}")
 
 
 def _find_pictures(cid: str, plan: dict, work: Path, guest: str, have: dict | None = None) -> dict:
@@ -453,6 +476,8 @@ def _find_pictures(cid: str, plan: dict, work: Path, guest: str, have: dict | No
 def _missing(c: dict) -> str:
     """What the editor can add for a better result, in plain words."""
     out = ""
+    if (c.get("guest") or "").startswith(UNKNOWN):
+        out += " The guest's name wasn't in the clip: type it under Guest and it goes on the covers."
     bd = c.get("backdrop") or {}
     if "instagram" in formats_of(c):
         who = [f["name"] for f in bd.get("famous") or [] if not any(p["source"] == "folder" for p in f["pictures"])]
@@ -503,16 +528,46 @@ def transcript_text(c: dict) -> str:
 
 # ------------------------------------------------------------------ photos
 
+def _photos_in(d: Path) -> list[Path]:
+    """The photos in a person's folder: the ones someone put there, then the stills the bot took from clips."""
+    return [p for sub in (d, d / STILLS) if sub.is_dir() for p in sorted(sub.iterdir())
+            if p.suffix.lower() in PHOTO and not p.name.startswith(".") and p.is_file()]
+
+
+def fits_clip(v: dict, c: dict) -> bool:
+    """Whether a photo may be used on this clip's covers. A photo someone added goes anywhere; a still only with clips of the
+    same guest, so the clothes and the studio on both sides always match."""
+    s = v.get("still")
+    return not s or s.get("clip") == c.get("sha") or bool(c.get("guest")) and s.get("guest") == c["guest"]
+
+
+def clean_name(name: str) -> str:
+    """A person's name that can be a folder's name too."""
+    n = " ".join(re.sub(r'[/\\:*?"<>|\x00-\x1f]+', " ", name or "").split()).strip(". ")[:60].strip()
+    if not re.search(r"\w", n):
+        raise CoverProblem("Type the guest's name.")
+    return n
+
+
+def shown_guest(c: dict) -> str:
+    """The guest's name as it goes on a cover: nothing while it isn't known."""
+    g = (c.get("guest") or "").strip()
+    return "" if g.startswith(UNKNOWN) else g
+
+
 def people() -> list[dict]:
-    """Each person's folder in People Photos, with how many photos it has and how many Claude has looked at."""
+    """Each person's folder in People Photos: how many photos someone added, how many stills the bot took, and how many of
+    them Claude has looked at."""
     st = load()
     out = []
     for d in sorted(photos_dir().iterdir(), key=lambda d: (d.name != host(), d.name.lower())):
         if not d.is_dir() or d.name.startswith("."):
             continue
-        files = [p for p in d.iterdir() if p.suffix.lower() in PHOTO and not p.name.startswith(".")]
+        files = _photos_in(d)
+        stills = sum(1 for p in files if p.parent != d)
         tagged = sum(1 for k, v in st["photos"].items() if v.get("person") == d.name and v.get("expression"))
-        out.append({"name": d.name, "photos": len(files), "tagged": min(tagged, len(files)), "host": d.name == host()})
+        out.append({"name": d.name, "photos": len(files) - stills, "stills": stills, "tagged": min(tagged, len(files)),
+                    "host": d.name == host(), "unknown": d.name.startswith(UNKNOWN)})
     return out
 
 
@@ -524,15 +579,19 @@ def scan_photos() -> dict:
         for d in photos_dir().iterdir():
             if not d.is_dir() or d.name.startswith("."):
                 continue
-            for p in d.iterdir():
-                if p.suffix.lower() not in PHOTO or p.name.startswith("."):
-                    continue
+            for p in _photos_in(d):
                 try:
                     key = _fingerprint(p)
                 except OSError:
                     continue
+                if key in seen and p.parent != d:     # someone put that same still in the folder themselves: theirs counts
+                    continue
                 rec = st["photos"].get(key) or {}
                 rec.update(person=d.name, file=_rel(p))
+                if p.parent == d:
+                    rec.pop("still", None)       # moved out of "From clips": now it's a photo someone chose
+                else:
+                    rec.setdefault("still", {"clip": "", "guest": d.name if d.name != host() else ""})
                 seen[key] = rec
         st["photos"] = seen
         save(st)
@@ -701,7 +760,8 @@ For each photo give:
   each other, so this must be right.
 - talking: true if the person is mid-sentence (mouth open, clearly speaking), false if listening or reacting with the
   mouth closed
-- usable: false if the face is blurred, cut off, hidden or tiny, or the photo has someone else in front, or it is
+- usable: false if the eyes are closed or half closed in a blink, the face is blurred, cut off, hidden or tiny, the photo
+  has someone else in front, captions or graphics lie over the person's head, shoulders or chest, or it is
   plainly a different person from the other photos given that name (a photo filed in the wrong folder); true otherwise
 - note: a few words on what makes it strong or weak for a cover (for example "hand on chin, intense, well lit")
 
@@ -711,16 +771,18 @@ Answer with one JSON block and nothing after it:
 ```"""
 
 
-def ordered_photos(person: str, mood: str, st: dict | None = None, role: str = "") -> list[str]:
+def ordered_photos(person: str, mood: str, st: dict | None = None, role: str = "", c: dict | None = None) -> list[str]:
     """The person's usable photos, best for the cover first (Shashank: "faces should look at each other, must feel like
     they are talking; reaction according to the emotion of the clip"):
     - the expression fits the clip's emotion (a serious or emotional clip never gets a smile or a laugh);
     - the guest is mid-sentence and Himeesh is listening and reacting (role "guest" or "host");
     - turned to the side rather than straight out at the camera, eyes level, so the two can face each other;
-    - the whole head in the photo, and the face large enough to stay sharp in 4K."""
+    - the whole head in the photo, and the face large enough to stay sharp in 4K;
+    - photos someone added before stills, and stills from this clip (c) before those from another with the same guest."""
     st = st or load()
     fits = MOODS.get(mood, MOODS["curious"])[1]
-    mine = [(k, v) for k, v in st["photos"].items() if v.get("person") == person and v.get("usable", True)]
+    mine = [(k, v) for k, v in st["photos"].items() if v.get("person") == person and v.get("usable", True)
+            and (c is None or fits_clip(v, c))]
     rank = {e: i for i, e in enumerate(fits)}
 
     def key(kv):
@@ -730,17 +792,24 @@ def ordered_photos(person: str, mood: str, st: dict | None = None, role: str = "
         front = v.get("facing") not in ("picture-left", "picture-right") or v.get("gaze") == "camera"
         eyes_away = v.get("gaze") in ("down", "up")   # eyes on the floor or the ceiling, not on the other person
         soft = 0 < (v.get("face_px") or 0) < SMALL_FACE
+        still = v.get("still")
+        away = 0 if not still else 1 if c and still.get("clip") == c.get("sha") else 2
         return (wrong, rank.get(v.get("expression"), 99) + 2 * role_miss + 2 * front + eyes_away
-                + 3 * bool(v.get("head_cut")) + soft, v.get("face") is None, v["file"])
+                + 3 * bool(v.get("head_cut")) + soft + away, v.get("face") is None, v["file"])
     mine.sort(key=key)
     return [k for k, _ in mine]
 
 
-def photo_tags(names: tuple | None = None) -> dict:
-    """What Claude is told about each usable photo (of these people, or of everyone)."""
+def photo_tags(names: tuple | None = None, c: dict | None = None) -> dict:
+    """What Claude is told about each usable photo (of these people, or of everyone) that may go on this clip's covers."""
     fields = ("person", "expression", "angle", "gaze", "facing", "talking", "face_px", "head_cut", "note")
-    return {k: {f: v.get(f) for f in fields} for k, v in load()["photos"].items()
-            if v.get("usable", True) and v.get("expression") and (names is None or v.get("person") in names)}
+
+    def origin(v: dict) -> str:
+        s = v.get("still")
+        return "added by the editor" if not s else "this clip" if c and s.get("clip") == c.get("sha") else "another clip with this guest"
+    return {k: {**{f: v.get(f) for f in fields}, "from": origin(v)} for k, v in load()["photos"].items()
+            if v.get("usable", True) and v.get("expression") and (names is None or v.get("person") in names)
+            and (c is None or fits_clip(v, c))}
 
 
 # expressions that read as the wrong emotion for a mood, whatever else fits
@@ -816,6 +885,8 @@ Work out:
      Every option uses a DIFFERENT host_photo and a DIFFERENT guest_photo from the other options (Shashank: "every
      cover option should use different images of Himeesh and the guest"), so the three covers look different.
      Take photos with a large face (face_px of 400 or more is best), and never one with head_cut true while another fits.
+     "from" says where a photo comes from: one "added by the editor" goes first when its expression fits, then the
+     stills from "this clip" (its real reactions), then "another clip with this guest".
    - story: the story the two pictures at the BOTTOM of the YouTube thumbnail tell, one of: {stories}. Use a "... to ..."
      story only when the clip really tells that change, in that order: an arrow then runs from the left picture to the
      right one. Otherwise "two sides": two concrete things the clip is about.
@@ -925,6 +996,36 @@ def check_plan(p: dict, st: dict) -> list[str]:
     return probs
 
 
+HOOKS_PROMPT = """These cover hooks for a podcast clip break a rule. transcript.txt in this folder is what is said in the clip.
+The clip: {why}
+
+Write a new hook for each one below, keeping its idea and using only what is actually said. English only, and AT MOST
+{max_words} words: count them. Name the ONE payoff word, copied from the hook (it is drawn huge).
+
+{items}
+
+Answer with one JSON block: {{"options": [{{"n": 1, "hook": "...", "accent": "..."}}]}}"""
+
+
+def _fix_hooks(plan: dict, folder: Path, typed: dict) -> None:
+    """A headline that still breaks a rule after Claude fixed its plan gets asked for on its own: one of five words ended a
+    whole job after four minutes (Sharry Mann, clip 7, 2026-12-22)."""
+    opts = plan.get("options") or []
+    for _ in range(2):
+        bad = {n: o for n, o in enumerate(opts, 1) if n not in typed and hook_problem(o.get("hook") or "")}
+        if not bad:
+            return
+        items = "\n".join(f'- Option {n}: "{o.get("hook")}". {hook_problem(o.get("hook") or "")}' for n, o in bad.items())
+        try:
+            reply = _json(_ask(folder, HOOKS_PROMPT.format(why=plan.get("why") or "", items=items, max_words=MAX_WORDS)))
+        except CoverProblem:
+            return
+        for x in reply.get("options") or []:
+            hook, accent = str(x.get("hook") or "").strip(), str(x.get("accent") or "").strip()
+            if x.get("n") in bad and not hook_problem(hook):
+                bad[x["n"]].update(hook=hook, accent=accent if accent and accent.lower() in hook.lower() else hook.split()[-1])
+
+
 def _plan(cid: str, work: Path) -> dict:
     from . import clip_covers_story
     c = get(cid)
@@ -934,8 +1035,9 @@ def _plan(cid: str, work: Path) -> dict:
     (folder / "transcript.txt").write_text(f"# Clip: {c['name']}\n" + transcript_text(c) + "\n", encoding="utf-8")
     (folder / "cover_guide.md").write_text(GUIDE.read_text(encoding="utf-8"), encoding="utf-8")
     (folder / "master_prompt.md").write_text(MASTER.read_text(encoding="utf-8"), encoding="utf-8")
-    (folder / "photos.json").write_text(json.dumps(photo_tags(), ensure_ascii=False, indent=1), encoding="utf-8")
-    guests = [x["name"] for x in people() if not x["host"]]
+    mine = (host(), c["guest"]) if c.get("guest") else None
+    (folder / "photos.json").write_text(json.dumps(photo_tags(mine, c), ensure_ascii=False, indent=1), encoding="utf-8")
+    guests = [c["guest"]] if c.get("guest") else [x["name"] for x in people() if not x["host"] and not x["unknown"]]
     changes = ""
     if c.get("changes"):
         changes = "\nThe editor asked for these changes (follow them):\n" + "\n".join(f"- {x}" for x in c["changes"]) + "\n"
@@ -951,8 +1053,9 @@ def _plan(cid: str, work: Path) -> dict:
             if n in typed:
                 o.update(hook=typed[n]["hook"], accent=typed[n].get("accent") or "", own_words=True)
         return plan
-    hint = (f"The editor says the guest is {c['guest']}." if c.get("guest")
-            else f"The clip's file name is \"{c['name']}\", which may name the guest.")
+    hint = (f"The clip's file name is \"{c['name']}\", which may name the guest." if not c.get("guest")
+            else f"The guest is {c['guest']}." if shown_guest(c)
+            else f"The guest's name isn't known: answer \"{c['guest']}\" as the guest, and never write that in a hook.")
     text = PLAN_PROMPT.format(host=host(), guests=", ".join(guests) or "(none yet)", guest_hint=hint, moods=", ".join(MOODS),
                               n=OPTIONS, max_words=MAX_WORDS, changes=changes, stories=", ".join(clip_covers_story.STORIES),
                               pillars="; ".join(f"{k} ({v['about']})" for k, v in PILLARS.items()))
@@ -964,6 +1067,7 @@ def _plan(cid: str, work: Path) -> dict:
         plan = with_typed(_json(_ask(folder, text + "\n\nYour last answer was:\n```json\n" + json.dumps(plan, ensure_ascii=False)
                                      + "\n```\nYour plan has these problems. Fix them and answer with the whole plan again as one JSON block:\n"
                                      + "\n".join(f"- {x}" for x in probs))))
+    _fix_hooks(plan, folder, typed)
     hard = [x for x in check_plan(plan, st) if "hook" in x or "layout" in x or "exactly" in x or x.startswith("mood")]
     if plan.get("pillar") not in PILLARS:
         plan["pillar"] = "other"
@@ -1150,25 +1254,25 @@ def find_backdrop(plan: dict, work: Path, fetch=None) -> dict:
             "famous": [_famous(n, i, d, fetch) for i, n in enumerate(b["famous"])]}
 
 
-def _fresh(person: str, mood: str, st: dict, role: str, want: str, used: set) -> str:
+def _fresh(person: str, mood: str, st: dict, role: str, want: str, used: set, c: dict) -> str:
     """The photo Claude chose, unless an earlier option already uses it: then the best one not used yet. Every cover
     option shows different photos of Himeesh and the guest (Shashank, 2026-12-15), as long as there are enough."""
-    ranked = ordered_photos(person, mood, st, role) if person else []
+    ranked = ordered_photos(person, mood, st, role, c) if person else []
     if want and want not in used:
         return want
     return next((k for k in ranked if k not in used), want or (ranked[0] if ranked else ""))
 
 
-def _option_from(o: dict, n: int, bd: dict, plan: dict, guest: str, st: dict, used: dict | None = None) -> dict:
-    mood = plan["mood"]
+def _option_from(o: dict, n: int, bd: dict, plan: dict, c: dict, st: dict, used: dict | None = None) -> dict:
+    mood, guest = plan["mood"], c.get("guest")
     used = used if used is not None else {"host": set(), "guest": set()}
     hp = o.get("host_photo") if o.get("host_photo") in st["photos"] else ""
     gp = o.get("guest_photo") if o.get("guest_photo") in st["photos"] else ""
     lay = o.get("layout") if o.get("layout") in LAYOUTS else "duo"
     # always a Himeesh photo of its own: the YouTube thumbnail shows both even when the reel cover shows the guest alone
-    hp = _fresh(host(), mood, st, "host", hp, used["host"])
+    hp = _fresh(host(), mood, st, "host", hp, used["host"], c)
     if guest:
-        gp = _fresh(guest, mood, st, "guest", gp, used["guest"])
+        gp = _fresh(guest, mood, st, "guest", gp, used["guest"], c)
     used["host"].add(hp)
     used["guest"].add(gp)
     k = len(bd["scene"])
@@ -1216,7 +1320,7 @@ def swap_photo(cid: str, n: int, who: str, key: str | None = None) -> dict:
         person = host() if who == "host" else c.get("guest")
         if not person:
             raise CoverProblem("Pick who the guest is first.")
-        keys = ordered_photos(person, c["plan"]["mood"], st)
+        keys = ordered_photos(person, c["plan"]["mood"], st, c=c)
         if not keys and not key:
             raise CoverProblem(f"There are no photos of {person} yet. Add some to People Photos/{person}.")
         field = "host_photo" if who == "host" else "guest_photo"
@@ -1303,6 +1407,40 @@ def _fails_phone(o: dict) -> list[str]:
             if not (r.get("mobile") or {}).get("ok", True)]
 
 
+def _fit_photos(cid: str) -> None:
+    """On covers just made, a photo that touches the words or stretches an arm behind them gives way to the next best one that
+    no other cover uses, a few times at most. A photo someone chooses stays: the check just says so."""
+    if "youtube" not in formats_of(get(cid)):
+        return
+
+    def in_the_way(o: dict) -> list[str]:
+        return (((o.get("checks") or {}).get("youtube") or {}).get("spacing") or {}).get("who") or []
+    for n in [o["n"] for o in get(cid)["options"]]:
+        first = {f: _opt(get(cid), n).get(f) for f in ("host_photo", "guest_photo")}
+        tried = set(first.values())
+        for turn in range(4):
+            who = in_the_way(_opt(get(cid), n))
+            if not who:
+                break
+            with _lock:
+                st = load()
+                c = _clip(st, cid)
+                o, mood = _opt(c, n), c["plan"]["mood"]
+                for w in who:
+                    taken = {x.get(f"{w}_photo") for x in c["options"]}
+                    ranked = ordered_photos(host() if w == "host" else c.get("guest") or "", mood, st, w, c)
+                    k = next((k for k in ranked if k not in tried | taken and st["photos"][k].get("expression") not in WRONG_FOR.get(mood, ())), None)
+                    if turn == 3 or k is None:            # nothing better: back to the one Claude chose
+                        o[f"{w}_photo"], turn = first[f"{w}_photo"], 3
+                    else:
+                        o[f"{w}_photo"] = k
+                        tried.add(k)
+                save(st)
+            draw_option(cid, n)
+            if turn == 3:
+                break
+
+
 def _fit_phones(cid: str, work: Path) -> None:
     """A hook whose words are too small on a phone is rewritten shorter by Claude, once (Sharry Mann, clip 9:
     "Why foreigners never leave?" failed the phone test, and Shashank said "fix it", 2026-12-16). A new hook is kept
@@ -1372,27 +1510,39 @@ def set_layout(cid: str, n: int, layout: str) -> dict:
         o = _opt(c, n)
         o["layout"] = layout
         if layout == "duo" and not o.get("host_photo"):
-            o["host_photo"] = (ordered_photos(host(), c["plan"]["mood"], st, "host") or [""])[0]
+            o["host_photo"] = (ordered_photos(host(), c["plan"]["mood"], st, "host", c) or [""])[0]
         save(st)
     draw_option(cid, n)
     return get(cid)
 
 
 def set_guest(cid: str, guest: str) -> dict:
-    """Who the guest in this clip is. The covers keep their words; the guest's photos change."""
-    names = {x["name"] for x in people() if not x["host"]}
-    if guest and guest not in names:
-        raise CoverProblem("There's no photo folder for that guest.")
+    """Who the guest in this clip is: someone with a folder, or a new name. The stills taken from this clip show them, so
+    those move to that name; the covers keep their words, and their photos too as far as they still show the guest."""
+    from . import clip_covers_stills
+    guest = clean_name(guest) if guest else ""
+    if guest.lower() == host().lower():
+        raise CoverProblem(f"{host()} is the host. Type the guest's name.")
+    guest = next((x["name"] for x in people() if x["name"].lower() == guest.lower()), guest)
     with _lock:
-        st = load()
-        c = _clip(st, cid)
+        c = get(cid)
         if c["status"] == "working":
             raise CoverProblem("Claude is working on this clip. Wait for it to finish.")
+        if guest:
+            theirs = [v for v in scan_photos().values() if v["person"] == guest
+                      or v["person"] != host() and (v.get("still") or {}).get("clip") == c["sha"]]
+            if c.get("options") and not theirs:
+                raise CoverProblem(f"There are no photos of {guest} yet. Add some to People Photos/{guest}, or check the name.")
+            (photos_dir() / guest).mkdir(exist_ok=True)
+            clip_covers_stills.rename_guest(c, guest)
+        st = load()
+        c = _clip(st, cid)
         c["guest"] = guest
         if c.get("plan"):
-            keys = ordered_photos(guest, c["plan"]["mood"], st, "guest") if guest else []
+            keys = ordered_photos(guest, c["plan"]["mood"], st, "guest", c) if guest else []
             for i, o in enumerate(c["options"]):
-                o["guest_photo"] = keys[i % len(keys)] if keys else ""
+                if o.get("guest_photo") not in keys:
+                    o["guest_photo"] = keys[i % len(keys)] if keys else ""
         save(st)
     for o in get(cid).get("options") or []:
         draw_option(cid, o["n"])
@@ -2182,7 +2332,7 @@ def _render_instagram(c: dict, o: dict, s: float, st: dict):
     # the yellow band, like the book's subtitle band, with the guest (drawn last, so nothing darkens it)
     draw = ImageDraw.Draw(canvas)
     draw.rectangle((0, band_top, w, band_top + band_h), fill=pal["band"])
-    guest = (c.get("guest") or "").upper()
+    guest = shown_guest(c).upper()
     ft = f"FT. {guest}" if guest else f"THE {brand} PODCAST" if brand else ""
     if ft:
         size = _fit_size(draw, ft, "SemiBold", round(980 * s), round(50 * s), round(28 * s), 5 * s)
@@ -2267,7 +2417,7 @@ def draw_option(cid: str, n: int, new: dict | None = None) -> None:
         save(st)
 
 
-DRAW_VERSION = 15   # bump when the drawing changes, so old drafts are drawn again
+DRAW_VERSION = 16   # bump when the drawing changes, so old drafts are drawn again
 
 
 def redraw_all():
@@ -2434,8 +2584,10 @@ def photo_list(st: dict) -> dict:
     out: dict[str, list] = {}
     for k, v in sorted(st["photos"].items(), key=lambda kv: kv[1]["file"]):
         if v.get("usable", True):
+            s = v.get("still") or {}
             out.setdefault(v["person"], []).append({"key": k, "file": v["file"], "expression": v.get("expression") or "",
-                                                    "talking": v.get("talking") is True})
+                                                    "talking": v.get("talking") is True, "still": bool(s),
+                                                    "clip": s.get("clip") or "", "with": s.get("guest") or ""})
     return out
 
 

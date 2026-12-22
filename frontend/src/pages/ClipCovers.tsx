@@ -81,14 +81,14 @@ function Folders({ d }: { d: R }) {
       <h2 className="font-display text-[17px] font-bold">Folders</h2>
       <ul className="mt-2 space-y-2 text-[14px]">
         <li><span className="font-semibold">Clips go in:</span> <Path p={d.inbox} /></li>
-        <li><span className="font-semibold">Photos of Himeesh and the guests:</span> <Path p={d.photos_folder} />, one folder per person, named after them (for example "{d.host}" and "Dean Graziosi"). Photos of famous people a clip talks about go here too, in a folder with their full name.</li>
+        <li><span className="font-semibold">Photos of {d.host} and the guests:</span> you don't have to add any. The bot knows {d.host}'s face and takes its own stills of both from every clip. Your own photos look sharper and are used first: put them in <Path p={d.photos_folder} />, one folder per person, named after them. Photos of famous people a clip talks about go here too.</li>
         <li><span className="font-semibold">Finished covers are saved in:</span> <Path p={d.final_folder} /></li>
       </ul>
       {(d.people as R[]).length > 0 && (
         <ul className="mt-3 flex flex-wrap gap-2 text-[13px]" aria-label="People with photos">
           {(d.people as R[]).map((p) => (
             <li key={p.name} className="rounded-full border border-line px-3 py-1">
-              <span className="font-semibold">{p.name}</span>: {p.photos} photo{p.photos === 1 ? '' : 's'}{p.photos > p.tagged ? `, ${p.photos - p.tagged} not looked at yet` : ''}
+              <span className="font-semibold">{p.name}</span>: {[p.photos || !p.stills ? `${p.photos} photo${p.photos === 1 ? '' : 's'}` : '', p.stills ? `${p.stills} still${p.stills === 1 ? '' : 's'} from clips` : ''].filter(Boolean).join(', ')}{p.photos + p.stills > p.tagged ? `, ${p.photos + p.stills - p.tagged} not looked at yet` : ''}
             </li>
           ))}
         </ul>
@@ -242,8 +242,9 @@ function OwnPicture({ label, disabled, onFile }: { label: string; disabled?: boo
 }
 
 /** Every photo of the guest or Himeesh, to put exactly that one on the cover, or a new one from this computer. */
-function Photos({ who, person, o, d, base, act }: { who: 'guest' | 'host'; person: string; o: R; d: R; base: string; act: ReturnType<typeof useAct> }) {
-  const list = ((d.photos || {})[person] || []) as R[]
+function Photos({ who, person, c, o, d, base, act }: { who: 'guest' | 'host'; person: string; c: R; o: R; d: R; base: string; act: ReturnType<typeof useAct> }) {
+  const from = (p: R) => (!p.still ? 0 : p.clip === c.sha ? 1 : 2)
+  const list = (((d.photos || {})[person] || []) as R[]).filter((p) => from(p) < 2 || (c.guest && p.with === c.guest)).sort((a, b) => from(a) - from(b))
   const now = who === 'host' ? o.host_photo : o.guest_photo
   return (
     <div className="mt-2 rounded-xl border border-line bg-canvas p-2">
@@ -256,6 +257,7 @@ function Photos({ who, person, o, d, base, act }: { who: 'guest' | 'host'; perso
               className={`w-full rounded-lg border-2 p-0.5 disabled:opacity-60 ${p.key === now ? 'border-accent' : 'border-transparent hover:border-line'}`}>
               <img src={fileUrl(p.file, true)} loading="lazy" alt={`${person}, ${p.expression || 'not looked at yet'}`} className="aspect-video w-full rounded object-cover" />
               <span className="block truncate text-[11.5px] text-muted">{p.expression || 'new photo'}{p.talking ? ', talking' : ''}</span>
+              <span className="block truncate text-[11px] text-muted">{['your photo', 'from this clip', 'from another clip'][from(p)]}</span>
             </button>
           </li>
         ))}
@@ -334,8 +336,8 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
           <button disabled={act.busy || n === 0 || n > d.max_words} onClick={async () => { if (await act.run(`${base}/words`, { hook, accent })) setOpen('') }} className={primary}>Save words</button>
         </div>
       )}
-      {open === 'guest' && c.guest && <Photos who="guest" person={c.guest} o={o} d={d} base={base} act={act} />}
-      {open === 'host' && <Photos who="host" person={d.host} o={o} d={d} base={base} act={act} />}
+      {open === 'guest' && c.guest && <Photos c={c} who="guest" person={c.guest} o={o} d={d} base={base} act={act} />}
+      {open === 'host' && <Photos c={c} who="host" person={d.host} o={o} d={d} base={base} act={act} />}
       {tube && (
         <div className="mt-2">
           <div className="flex gap-2"><Support side="left" o={o} base={base} act={act} /><Support side="right" o={o} base={base} act={act} /></div>
@@ -386,6 +388,52 @@ function DriveLink({ d }: { d: R }) {
   )
 }
 
+/** Who the guest is: someone the bot knows, or a new name typed in. */
+function Guest({ c, guests, act, working }: { c: R; guests: string[]; act: ReturnType<typeof useAct>; working: boolean }) {
+  const unknown = !!c.guest && !guests.includes(c.guest)         // stills were taken, but the name wasn't in the clip
+  const [typing, setTyping] = useState(false)
+  const [name, setName] = useState('')
+  const save = async () => { if (await act.run(`/api/clip-covers/${c.id}/guest`, { guest: name })) { setName(''); setTyping(false) } }
+  if (typing || unknown || !guests.length) {
+    return (
+      <form className="flex items-center gap-1.5 text-[12.5px] text-muted" onSubmit={(e) => { e.preventDefault(); if (name.trim()) void save() }}>
+        <label htmlFor={`guest-${c.id}`}>Guest</label>
+        <input id={`guest-${c.id}`} value={name} onChange={(e) => setName(e.target.value)} maxLength={60} disabled={act.busy || working}
+          placeholder={unknown ? 'Type the name' : 'Found by itself, or type it'} className="w-[190px] rounded-lg border border-line bg-canvas px-2 py-1 text-[12.5px] font-semibold text-ink" />
+        {name.trim() && <button type="submit" disabled={act.busy || working} className={btn}>Save</button>}
+        {typing && !unknown && <button type="button" onClick={() => setTyping(false)} className={btn}>Cancel</button>}
+      </form>
+    )
+  }
+  return (
+    <label className="text-[12.5px] text-muted">Guest{' '}
+      <select value={c.guest || ''} disabled={act.busy || working}
+        onChange={(e) => (e.target.value === '+' ? setTyping(true) : act.run(`/api/clip-covers/${c.id}/guest`, { guest: e.target.value }))}
+        className="rounded-lg border border-line bg-canvas px-2 py-1 text-[12.5px] font-semibold text-ink">
+        <option value="">Found by itself</option>{guests.map((g) => <option key={g} value={g}>{g}</option>)}<option value="+">Type another name…</option>
+      </select>
+    </label>
+  )
+}
+
+/** Asked once, on a computer that doesn't know the host yet: which of these faces is it? */
+function WhoIsHost({ c, d, act }: { c: R; d: R; act: ReturnType<typeof useAct> }) {
+  return (
+    <ul className="mt-3 flex flex-wrap gap-3">
+      {(c.faces as string[]).map((f, i) => (
+        <li key={f}>
+          <button type="button" disabled={act.busy} onClick={() => act.run(`/api/clip-covers/${c.id}/host-face`, { face: i })}
+            className="overflow-hidden rounded-xl border-2 border-line hover:border-accent disabled:opacity-60">
+            <img src={fileUrl(f)} alt={`Person ${i + 1} in the clip`} className="h-[150px] w-[150px] object-cover" />
+            <span className="block bg-canvas px-2 py-1.5 text-[13px] font-semibold">This is {d.host}</span>
+          </button>
+        </li>
+      ))}
+      <li className="self-end"><button type="button" disabled={act.busy} onClick={() => act.run(`/api/clip-covers/${c.id}/host-face`, { face: null })} className={btn}>{d.host} isn't in this clip</button></li>
+    </ul>
+  )
+}
+
 function Clip({ c, d }: { c: R; d: R }) {
   const act = useAct()
   const [asking, setAsking] = useState(false)
@@ -393,21 +441,21 @@ function Clip({ c, d }: { c: R; d: R }) {
   const [which, setWhich] = useState<number>(0)          // 0: all of them
   const working = c.status === 'working'
   const p = c.plan as R | null
-  const guests = (d.people as R[]).filter((x) => !x.host).map((x) => x.name as string)
+  const guests = (d.people as R[]).filter((x) => !x.host && !x.unknown).map((x) => x.name as string)
   const stand = ((c.backdrop?.famous || []) as R[]).filter((f) => f.pictures.some((x: R) => x.stand_in))
   return (
     <Card data-testid={`clip-${c.number}`}>
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between md:gap-4">
         <div className="min-w-0">
           <div className="text-[12.5px] font-semibold uppercase tracking-wider text-muted">Clip {c.number}</div>
           <h3 className="mt-0.5 break-words font-display text-[19px] font-bold tracking-tight">{c.name}</h3>
           {p && <p className="mt-1 text-[14px]"><span className="font-semibold">Mood: {p.mood}.</span> {p.why}</p>}
           {p?.line && <p className="mt-0.5 text-[13.5px] text-muted">The line behind it: “{p.line}”</p>}
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-2">
+        <div className="flex shrink-0 flex-col items-start gap-2 md:items-end">
           <MakesToggle label={`What clip ${c.number}'s covers are for`} value={c.makes || 'both'} labels={d.makes} disabled={act.busy || working}
             onPick={(v) => act.run(`/api/clip-covers/${c.id}/makes`, { makes: v })} />
-          {!working && (
+          {!working && c.status !== 'asking' && (
             <button disabled={act.busy || d.busy || !c.file_found} onClick={() => act.run(`/api/clip-covers/${c.id}/make`)} className={primary}>
               {c.options?.length ? <><RefreshCw size={15} aria-hidden />Make new covers</> : <><Wand2 size={15} aria-hidden />Make covers</>}
             </button>
@@ -420,18 +468,12 @@ function Clip({ c, d }: { c: R; d: R }) {
               </select>
             </label>
           )}
-          {guests.length > 0 && (
-            <label className="text-[12.5px] text-muted">Guest{' '}
-              <select value={c.guest || ''} disabled={act.busy || working} onChange={(e) => act.run(`/api/clip-covers/${c.id}/guest`, { guest: e.target.value })}
-                className="rounded-lg border border-line bg-canvas px-2 py-1 text-[12.5px] font-semibold text-ink">
-                <option value="">Not set</option>{guests.map((g) => <option key={g} value={g}>{g}</option>)}
-              </select>
-            </label>
-          )}
+          <Guest c={c} guests={guests} act={act} working={working} />
         </div>
       </div>
       <div className="mt-3">
         {working ? <Working text={c.message} /> : c.status === 'failed' ? <Problem text={c.message} /> : <div className="text-[14px] text-muted">{c.message}</div>}
+        {c.status === 'asking' && c.faces?.length > 0 && <WhoIsHost c={c} d={d} act={act} />}
         {!c.file_found && <Problem text="The clip's file isn't in the clips folder any more." />}
       </div>
       {stand.length > 0 && !working && (
@@ -494,7 +536,7 @@ export default function ClipCovers() {
       <ol className="mb-6 grid gap-3 md:grid-cols-3" aria-label="How it works">
         {[
           ['Add clips', 'Choose what they are for (reel cover, YouTube thumbnail or both), then paste a Google Drive link, or put clips in the clips folder and press Check for new clips.'],
-          ['Make covers', 'Press Make covers. It writes down what is said, picks the mood and makes three covers. A few minutes per clip.'],
+          ['Make covers', `Press Make covers. It writes down what is said, takes stills of ${d.host} and the guest from the clip, picks the mood and makes three covers. A few minutes per clip.`],
           ['Pick one', 'Change a photo, a picture or the words, or ask for a change in your own words: only that changes. Then press Pick this cover. It is saved in 4K, ready to upload.'],
         ].map(([t, s], i) => (
           <li key={t} className="flex gap-3 rounded-2xl border border-line bg-surface p-4">

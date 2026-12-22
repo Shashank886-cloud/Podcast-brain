@@ -22,14 +22,28 @@ thumbnail was rebuilt to it. The section "The designer's master prompt" below sa
 
 1. **Transcribe** the clip locally with the existing Whisper worker (`transcribe.py`). Speed depends on the machine: about
    3 minutes per minute of clip on the low-power Intel test Mac it was built on (i5, 8 GB); much faster on a modern one.
-2. **Tag photos** (`tag_photos`): Claude looks at each new photo in `Clip Covers/People Photos/<Name>/` once and
+2. **Take stills** (`clip_covers_stills.take`, once per clip), so nobody has to add photos (Shashank, 2026-12-22: "can't it
+   take screenshots from the uploaded clips?"). It goes through the clip's key frames, finds the faces and groups them by
+   person. The group that looks like Himeesh's remembered face is him; the largest other one is the guest. It keeps about 12
+   of each: from the conversation only (a promo at the end has other clothes and another room), large, sharp, the whole head,
+   different from each other. They go to `People Photos/<Name>/From clips/`. Someone with 12 photos of their own gets none.
+   - **Faces are remembered** in `Clip Covers/Faces/<Name>.json`: signatures of 128 numbers from OpenCV's SFace, no
+     pictures. They stay on that computer and never go in the code: **the repository is public**. Every photo filed under a
+     name teaches that face too. Deleting the file forgets it. In three episodes, with other glasses, clothes and light,
+     Himeesh scored 0.57 and up and everyone else under 0.4; in between (`OTHER` to `SAME`) a face is used for nobody.
+   - **The guest's name** comes from the clip's Guest field, else a face from an earlier clip, else the file name or what is
+     said (Claude, never a guess). If it isn't there, the page asks for it and the covers leave "Ft. ..." off until then.
+   - **A still only goes with the same guest** (`fits_clip`), so clothes and studio match on both sides. Photos someone added
+     go anywhere, and first.
+   - A still whose arm shows behind the words is swapped for the next best one (`_fit_photos`, `ARM`).
+3. **Tag photos** (`tag_photos`): Claude looks at each new photo in `Clip Covers/People Photos/<Name>/` once and
    records the person, expression, angle, which side of the picture they face, and whether they're talking or
    listening. Cached in the state file by the photo's fingerprint.
-3. **Plan** (`_plan`, prompt `PLAN_PROMPT`, guide `clip_covers_guide.md`, `clip_covers_master_prompt.md`): Claude reads
+4. **Plan** (`_plan`, prompt `PLAN_PROMPT`, guide `clip_covers_guide.md`, `clip_covers_master_prompt.md`): Claude reads
    the transcript and returns the mood, the topic ("pillar"), the line that carries the clip, 3 picture ideas for the reel
    cover, and 3 options (hook, payoff word, photos, and for YouTube the story and its two pictures). `check_plan` checks it;
    problems go back to Claude once.
-4. **Pictures** (`_find_pictures`), only for the formats the clip is for:
+5. **Pictures** (`_find_pictures`), only for the formats the clip is for:
    - reel cover (`find_backdrop` → `_scene_pictures` → `_vet`): one AI picture per idea (Cloudflare, then the backups);
      Claude checks each (`VET_PROMPT`) and anything that fails is deleted. Each idea gets a second try.
    - YouTube (`clip_covers_story.find`): two pictures per option. Real photographs first (a named person's own folder, the
@@ -39,7 +53,7 @@ thumbnail was rebuilt to it. The section "The designer's master prompt" below sa
      picture that tells the same thing, once; AI only for what is still missing, never for a real person. The titles are
      there for a reason: without them a trail in Finland stood for Canada, a 2008 phone for a recent live video, and a
      Bible for "an open book".
-5. **Draw** (`render`: `clip_covers_youtube.py` for YouTube, `_render_instagram` for the reel) and **check**
+6. **Draw** (`render`: `clip_covers_youtube.py` for YouTube, `_render_instagram` for the reel) and **check**
    (`render_checked`: the text checklist and the phone test). A hook too small to read on a phone is rewritten shorter by
    Claude once (`_fit_phones`, `SHORTEN_PROMPT`); the new words are kept only if they pass, and words the editor typed are
    never touched. **Pick this cover** (`pick`, `save_4k`) saves the clip's formats in 4K.
@@ -119,8 +133,8 @@ someone's phone have to be put in with **Use my own**; and a face is only as sha
 1. Should the reel cover follow the master prompt too? For now it keeps the Blueprint look and the topic colours.
 2. The master prompt gives no measurements, so sizes and places are a reading of it. The designer's own finished thumbnails would
    show what to adjust (`SPOTS`, `FACE_H`, `WORDS`, `CARDS`, `LIGHT` in `clip_covers_youtube.py`).
-3. Faces come from video stills and look soft; a proper photo set of Himeesh (some listening, some serious) and of each
-   guest is needed. Himeesh's photos repeat across clips.
+3. A still is only as sharp as the video: from a 1080p clip the faces look a little soft in 4K. Clips exported in 4K, or a
+   proper photo set of Himeesh (some listening, some serious), would look sharper; his own photos are used first.
 4. Hook wording can read oddly ("The live I regret").
 
 ## Installing on another computer
@@ -136,7 +150,10 @@ Mac. On the new one:
   offers its older, bigger model if that one can't run.
 - Settings → Connected tools: paste the Cloudflare token (and Account ID if its test asks). Keys never travel with the
   repo; the one used in testing stays on the test Mac.
-- Add photos of Himeesh and guests to `Clip Covers/People Photos/<Name>/`; the test photos stayed on the test Mac.
+- **Himeesh's face** isn't in the repo, because the repo is public. Copy `Clip Covers/Faces/Himeesh.json` from the old
+  computer into the same folder, and he is known there too. Without it the bot asks once, on the first clip: it shows the
+  faces it found, and one click on Himeesh is remembered from then on.
+- Photos are optional. Good ones of Himeesh and the guests in `Clip Covers/People Photos/<Name>/` are used before stills.
 - The target is a newer Apple-silicon Mac. Build a fresh `.venv` there (never copy the Intel one) and install ffmpeg
   for Apple silicon (e.g. `brew install ffmpeg`). Transcription there uses MLX Whisper instead of faster-whisper, so
   onnxruntime (the cut-outs) is named in `backend/requirements.txt` itself: nothing else would bring it along.

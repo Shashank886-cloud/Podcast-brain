@@ -43,6 +43,8 @@ FACE_H, FACE_TOP = 300, 150               # both faces, always the same size
 SPOTS = {"guest": 175, "host": 1110}      # face centres
 KEEP_CLEAR = {"guest": 304, "host": 976}  # heads and hands stay outside the words' column
 CX_LIMIT = {"guest": 124, "host": 1158}   # how far out a person may move for that, so the frame never cuts the face
+ARM = 190      # an arm reaching further than this into the words' column shows between the words: 234 and up for a stretched
+               # one, 150 at most for shoulders and hands at the chin (24 stills of Sharry's clip 8)
 WORDS = {"cx": 640, "y0": 40, "y1": 418, "maxw": 640}
 PAYOFF = 235                  # the biggest a short payoff word gets ("HIT"), so its block keeps clear of the shoulders
 CARDS = {"y": 446, "w": 246, "h": 172, "gap": 34, "arrow_gap": 62, "one": (326, 178)}
@@ -181,11 +183,13 @@ def _place(st: dict, key: str, who: str) -> dict | None:
     most = max([v for v in (head, low - 25 if low is not None else None) if v is not None] or [0.0])
     cx = (max(CX_LIMIT[who], min(SPOTS[who], KEEP_CLEAR[who] - most)) if who == "guest"
           else min(CX_LIMIT[who], max(SPOTS[who], KEEP_CLEAR[who] + most)))
+    far = reach(WORDS["y0"], WORDS["y1"] + 25, 98) or 0.0
+    arm = cx + far - KEEP_CLEAR[who] if who == "guest" else KEEP_CLEAR[who] - (cx - far)
     top = FACE_TOP
     if a[:2].any() and fy * r < FACE_TOP:               # the photo cuts the head off
         top = max(60, fy * r)
     return {"who": who, "lay": lay, "r": r, "x0": cx - fcx * r, "y0": top - fy * r, "cx": cx, "top": top,
-            "edge": cx + (head or 0) if who == "guest" else cx - (head or 0)}
+            "edge": cx + (head or 0) if who == "guest" else cx - (head or 0), "arm": bool(arm > ARM)}
 
 
 def _wall(people: list[dict], w: int, h: int, s: float):
@@ -404,7 +408,7 @@ def render(c: dict, o: dict, s: float, st: dict):
     w, h = round(W * s), round(H * s)
     mood = (c.get("plan") or {}).get("mood", "curious")
     # always both on YouTube: a reel cover with the guest alone borrows Himeesh's best photo for the mood
-    host_key = o.get("host_photo") or (cc.ordered_photos(cc.host(), mood, st, "host") or [""])[0]
+    host_key = o.get("host_photo") or (cc.ordered_photos(cc.host(), mood, st, "host", c) or [""])[0]
     people = [p for p in (_place(st, host_key, "host"), _place(st, o.get("guest_photo") or "", "guest")) if p]
     arr = _wall(people, w, h, s)
     for p in people:                                   # Himeesh first, so the guest is in front if they ever meet
@@ -425,7 +429,7 @@ def render(c: dict, o: dict, s: float, st: dict):
 
     pal = cc.STYLES["Blueprint"]
     d = ImageDraw.Draw(canvas)
-    guest = (c.get("guest") or "").strip()
+    guest = cc.shown_guest(c)
     if guest:                                          # "Ft. <guest>", small, bottom left, on a thin yellow line
         f = cc.font("Oswald", round(30 * s), "SemiBold")
         d.text((round(46 * s), round(638 * s)), f"Ft. {guest}", font=f, fill=WHITE)
@@ -436,8 +440,11 @@ def render(c: dict, o: dict, s: float, st: dict):
     m = round(9 * s)
     d.rectangle((m, m, w - m - 1, h - m - 1), outline=pal["band"], width=max(2, round(4 * s)))
 
-    over = [("the guest" if p["who"] == "guest" else cc.host(), p["edge"] - box[0] if p["who"] == "guest" else box[2] - p["edge"])
-            for p in people]
-    hit = [name for name, by in over if by > 8]
-    rep["spacing"] = {"ok": not hit, "note": f"the words touch {' and '.join(hit)}" if hit else "the words are clear of both faces"}
+    def name(p: dict) -> str:
+        return "the guest" if p["who"] == "guest" else cc.host()
+    hit = [p for p in people if (p["edge"] - box[0] if p["who"] == "guest" else box[2] - p["edge"]) > 8]
+    arms = [p for p in people if p["arm"] and p not in hit]
+    said = ([f"the words touch {' and '.join(map(name, hit))}"] if hit else []) + \
+           ([f"an arm of {' and '.join(map(name, arms))} shows behind the words: choose another photo"] if arms else [])
+    rep["spacing"] = {"ok": not said, "note": "; ".join(said) or "the words are clear of both faces", "who": [p["who"] for p in hit + arms]}
     return canvas, cc._mobile(rep, "youtube", w, FACE_H * s if people else 0)

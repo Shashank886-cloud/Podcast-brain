@@ -826,7 +826,7 @@ Work out:
          a second. Meaning before decoration: nothing generic, no symbols, no text in it. Name a thing or a place many
          people have photographed, not a count, an arrangement or a staged moment ("a glass of whisky", not "three
          glasses in a row"; "a city at night from above", not "a torn letter on a doorstep").
-       * articles: 1 to 3 exact titles of English Wikipedia articles whose own photos show it: the thing, the place or the
+       * articles: 3 to 5 exact titles of English Wikipedia articles whose own photos show it: the thing, the place or the
          event itself, the closest one first (["Whisky", "Old fashioned glass", "Bar"]). Most pictures come from
          there, so choose things that have a well-illustrated article.
        * search: 2 searches for a photo library, each 1 or 2 plain English nouns ("whisky glass"); longer ones find nothing.

@@ -29,11 +29,15 @@ from . import clip_covers as cc
 from .clip_covers_youtube import STORIES, card_crop
 
 SIDES = ("left", "right")
-PER_PLACE = 8                 # pictures Claude looks at for one place
-SEARCHES = 3                  # different words, or Wikipedia articles, tried for one picture
+PER_PLACE = 12                # pictures Claude looks at for one place
+ENOUGH = 4                    # with this many already found, the slow search isn't asked
+SEARCHES = 3                  # different words tried for one picture
+ARTICLES = 5                  # Wikipedia articles looked in for one picture (all in one question, so more costs nothing)
 WIKIPEDIA = "https://en.wikipedia.org/w/api.php"
 PAUSE = 1.0                   # seconds between two questions to the free picture library
 NOT_PHOTOS = " -drawing -illustration -engraving -painting -poster -diagram -map -logo -stamp"
+# categories about the file, not about what is in the photo
+HOUSEKEEPING = re.compile(r"taken with|files |media |flickr|self-published|licen|gfdl|pd-|cc-|images |photographs |uploaded|assumed", re.I)
 MIN_SIDE = 500                # px: smaller pictures would be enlarged on a 4K thumbnail and look soft
 MAX_UPLOAD = 40 << 20
 CELL = (708, 486)             # one picture on a 4K thumbnail: Claude checks it cropped and at the size it is used
@@ -54,14 +58,14 @@ def wanted(p: dict) -> dict | None:
     show = str(p.get("show") or "").strip()[:300]
     if not show:
         return None
-    return {"show": show, "articles": searches(p.get("articles")), "search": searches(p.get("search")),
+    return {"show": show, "articles": searches(p.get("articles"), ARTICLES), "search": searches(p.get("search")),
             "who": str(p.get("who") or "").strip()[:60], "from": str(p.get("from") or "").strip()[:200]}
 
 
-def searches(v) -> list[str]:
+def searches(v, most: int = SEARCHES) -> list[str]:
     """The words to search with, or the articles to look in, most exact first."""
     v = v if isinstance(v, list) else str(v or "").replace(";", ",").split(",")
-    return list(dict.fromkeys(s for x in v if (s := " ".join(str(x).split())[:60])))[:SEARCHES]
+    return list(dict.fromkeys(s for x in v if (s := " ".join(str(x).split())[:60])))[:most]
 
 
 def problems(o: dict, i: int) -> list[str]:
@@ -70,7 +74,7 @@ def problems(o: dict, i: int) -> list[str]:
         out.append(f"Option {i}: story must be one of {', '.join(STORIES)}.")
     for side in SIDES:
         p = o.get(f"{side}_picture")
-        if not (isinstance(p, dict) and str(p.get("show") or "").strip() and (searches(p.get("articles")) or p.get("who"))):
+        if not (isinstance(p, dict) and str(p.get("show") or "").strip() and (searches(p.get("articles"), ARTICLES) or p.get("who"))):
             out.append(f"Option {i}: {side}_picture needs \"show\" and \"articles\".")
     return out
 
@@ -174,7 +178,9 @@ class _Free:
             if (info.get("mime") != "image/jpeg" or min(int(info.get("width") or 0), int(info.get("height") or 0)) < MIN_SIDE
                     or not reel_broll.FREE.match(meta.get("LicenseShortName", ""))):
                 continue                                         # drawings, maps and logos are almost never JPEGs
-            fits = len(_stems(f"{pg['title']} {meta.get('ImageDescription', '')}") & _stems(wanted)) + 0.5 * (pg["title"] in lead)
+            # what people filed it under says what is in it, even when the description doesn't ("Handy record of the sunset")
+            filed = " ".join(x for x in meta.get("Categories", "").split("|") if not HOUSEKEEPING.match(x))
+            fits = len(_stems(f"{pg['title']} {meta.get('ImageDescription', '')} {filed}") & _stems(wanted)) + 0.5 * (pg["title"] in lead)
             out.append((fits, {"source": "wikipedia", "url": info.get("thumburl") or info.get("url"), "type": "image",
                                "credit": {"title": re.sub(r"^File:|\.\w+$", "", pg["title"]), "author": meta.get("Artist") or "unknown",
                                           "license": meta["LicenseShortName"], "url": info.get("descriptionurl") or ""}}))
@@ -262,9 +268,9 @@ def _photographs(p: dict, d: Path, lib: _Free) -> list[dict]:
     who, words = [p["who"]] if p.get("who") else [], searches(p.get("search"))
     rows = [[x for x in reel_broll.from_library(q) if x["type"] == "image"] + reel_broll.from_tools(q, "image", None)
             for q in who + words]
-    rows.append(lib.in_articles((who + searches(p.get("articles")))[:SEARCHES], f"{p['show']} {' '.join(words)}"))
+    rows.append(lib.in_articles((who + searches(p.get("articles"), ARTICLES))[:ARTICLES], f"{p['show']} {' '.join(words)}"))
     for q in who + words or [p["show"][:60]]:
-        if sum(map(len, rows)) >= PER_PLACE // 2:
+        if sum(map(len, rows)) >= ENOUGH:
             break
         rows.append(lib.by_search(q))
     turns = [row[k] for k in range(max(map(len, rows))) for row in rows if k < len(row)]
@@ -316,13 +322,16 @@ place, cropped as they would be on the thumbnail, each above its file name.
 Approve a picture ONLY if all of these are true:
 1. It plainly shows what its place wants: someone who sees it for half a second gets it. Go by the subject, not the
    details: one glass of whisky instead of three, or on a table instead of a counter, is fine. Another subject, or
-   something that only shares a word with it, is a no.
+   something that only shares a word with it, is a no. The titles say what each photo really is: when a place, building or
+   event is named, the title must not say it is another one (a trail in Finland can't stand for Canada). And it must fit
+   the time of the story: no phone or computer from fifteen years ago for something recent.
 2. It is a real photograph, or looks exactly like one: not a drawing, map, chart, logo, poster, screenshot or document.
 3. It is CLEAR and strong when small: one main subject, sharp and in focus, well lit, not tiny in a busy picture. No AI
    glitches (warped hands, melted faces, garbled shapes) and no watermark.
 4. Nothing in it could embarrass the show: no political rallies, party flags, uniforms, weapons, war, violence, blood, hate
-   symbols, nudity or brand names, and no large readable text (the small print of a newspaper is fine).
-5. People: where a place names a real person, it must be a real photo of that person; go by its title below, not by the
+   symbols, nudity or brand names, and no large readable text (the small print of a newspaper is fine). No holy book,
+   shrine or symbol of a faith unless the place asks for exactly that one: a Bible is not "an open book".
+5. People: where a place names a real person, it must be a real photo of that person; go by its title, not by the
    face. Anywhere else there are no recognisable faces (from behind, far away or out of focus is fine): a stranger's face
    must never stand for the story.
 
@@ -332,7 +341,7 @@ Within each place, put the best picture first.
 Answer with JSON only: {{"approved": ["<file name>", ...]{answer}}} (an empty list if none pass)."""
 
 SUGGEST = """For every place where nothing passes, or nothing was found, say in "other" what to look for instead. {how}
-Give "articles", 1 to 3 other English Wikipedia articles whose own photos would show it (exact titles), and "search", 2
+Give "articles", 3 to 5 other English Wikipedia articles whose own photos would show it (exact titles), and "search", 2
 other searches of 1 or 2 plain English nouns. Those already tried found nothing, so don't repeat them.
 """
 ANOTHER = """That picture is
@@ -353,14 +362,14 @@ def _check(places: list[dict], found: dict, d: Path, suggest: str = "") -> tuple
     lines = []
     for p in places:
         who = f" It must be a real photo of {p['who']}." if p.get("who") else ""
-        if who and found.get(p["id"]):
-            who += " Titles: " + "; ".join(f"{Path(x['file']).name} = {(x['credit'].get('title') or 'unknown')!r}" for x in found[p["id"]]) + "."
+        if found.get(p["id"]):
+            who += " Titles: " + "; ".join(f"{Path(x['file']).name} = {(x['credit'].get('title') or 'unknown')[:100]!r}" for x in found[p["id"]]) + "."
         if found.get(p["id"]):
             lines.append(f"- Place {p['id']}: {_sheet(found[p['id']], d / ('sheet-' + p['id'] + '.jpg')).name}. Wanted: {p['show']}.{who}")
         elif suggest:
             lines.append(f"- Place {p['id']}: nothing was found. Wanted: {p['show']}.{who}")
         if suggest:
-            lines[-1] += f" Looked in: {', '.join(searches(p.get('articles')) + searches(p.get('search'))) or p.get('who')}."
+            lines[-1] += f" Looked in: {', '.join(searches(p.get('articles'), ARTICLES) + searches(p.get('search'))) or p.get('who')}."
             if p.get("hook"):
                 lines[-1] += f" The thumbnail says: {p['hook']!r}. In the clip: {p.get('from')!r}."
     text = CHECK_PROMPT.format(places="\n".join(lines), files=", ".join(items), suggest=SUGGEST.format(how=suggest) if suggest else "",
@@ -378,9 +387,9 @@ def _check(places: list[dict], found: dict, d: Path, suggest: str = "") -> tuple
             (cc.root() / x["file"]).unlink(missing_ok=True)
     other = {}
     for pid, x in (reply.get("other") or {}).items() if isinstance(reply.get("other"), dict) else ():
-        if pid in out and not out[pid] and isinstance(x, dict) and searches(x.get("articles")) + searches(x.get("search")):
+        if pid in out and not out[pid] and isinstance(x, dict) and searches(x.get("articles"), ARTICLES) + searches(x.get("search")):
             show = str(x.get("show") or "").strip()[:300]
-            other[pid] = {"articles": searches(x.get("articles")), "search": searches(x.get("search")), **({"show": show} if show else {})}
+            other[pid] = {"articles": searches(x.get("articles"), ARTICLES), "search": searches(x.get("search")), **({"show": show} if show else {})}
     return out, other
 
 
@@ -391,11 +400,12 @@ def _list(v) -> list:
 def _sheet(items: list[dict], dest: Path) -> Path:
     """The pictures for one place side by side, each cropped as it would be on the thumbnail, above its file name."""
     w, h = CELL
-    rows = (len(items) + 1) // 2
-    sheet = Image.new("RGB", (w * min(2, len(items)), (h + 40) * rows), (255, 255, 255))
+    across = 2 if len(items) <= 4 else 3
+    rows = -(-len(items) // across)
+    sheet = Image.new("RGB", (w * min(across, len(items)), (h + 40) * rows), (255, 255, 255))
     draw = ImageDraw.Draw(sheet)
     for i, x in enumerate(items):
-        px, py = (i % 2) * w, (i // 2) * (h + 40)
+        px, py = (i % across) * w, (i // across) * (h + 40)
         try:
             sheet.paste(card_crop(cc.root() / x["file"], w - 8, h), (px + 4, py))
         except OSError:

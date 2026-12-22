@@ -353,6 +353,13 @@ def test_pictures_come_from_wikipedias_own_articles(cc, monkeypatch, tmp_path):
     assert got[0]["credit"] == {"title": "Glass of whisky", "author": "A. Person", "license": "CC BY-SA 4.0", "url": "https://x/page/Glass of whisky.jpg"}
     assert searched == [] and len(fake.asked) == 1                        # enough there: the search isn't needed
     assert all("redirects" in q for q in web.asked)
+    # what a photo is filed under counts too, but not the camera it was taken with
+    filed = lambda x: {"extmetadata": {**free, "Categories": {"value": x}}}  # noqa: E731
+    monkeypatch.setattr(story, "_web", _wikipedia({"Phones": [("A bridge.jpg", "A bridge", filed("Taken with smartphone|Bridges")),
+                                                              ("Abendrot.jpg", "Handy record", filed("Smartphones|Cameras mounted on tripods"))]}))
+    assert [x["credit"]["title"] for x in story._Free().in_articles(["Phones"], "a smartphone on a tripod")] == ["Abendrot", "A bridge"]
+    # Claude sees what each photo really is: a Finnish trail once stood for Canada, and a Bible for "an open book"
+    assert all(repr(x["credit"]["title"]) in fake.asked[0] for x in got) and "Titles: " in fake.asked[0]
     # a real person's photos are looked up in the article about them, and Claude goes by the titles, not the face
     monkeypatch.setattr(story, "_web", _wikipedia({"Elon Musk": [("Elon Musk in 2022.jpg", "Musk", {}), ("Tesla.jpg", "A car", {})]}))
     fake.asked.clear()

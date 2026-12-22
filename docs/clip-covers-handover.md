@@ -35,8 +35,10 @@ thumbnail was rebuilt to it. The section "The designer's master prompt" below sa
    - YouTube (`clip_covers_story.find`): two pictures per option. Real photographs first (a named person's own folder, the
      show's library, stock tools that are switched on, the free photos in the Wikipedia articles Claude names, and a search
      of Wikimedia Commons to top up); Claude looks at all of them in one go
-     (`CHECK_PROMPT`), and for a place where nothing passes it names another picture that tells the same thing, once; AI only
-     for what is still missing, never for a real person.
+     (`CHECK_PROMPT`), up to 12 for each place, with their titles, and for a place where nothing passes it names another
+     picture that tells the same thing, once; AI only for what is still missing, never for a real person. The titles are
+     there for a reason: without them a trail in Finland stood for Canada, a 2008 phone for a recent live video, and a
+     Bible for "an open book".
 5. **Draw** (`render`: `clip_covers_youtube.py` for YouTube, `_render_instagram` for the reel) and **check**
    (`render_checked`: the text checklist and the phone test). A hook too small to read on a phone is rewritten shorter by
    Claude once (`_fit_phones`, `SHORTEN_PROMPT`); the new words are kept only if they pass, and words the editor typed are
@@ -104,8 +106,10 @@ someone's phone have to be put in with **Use my own**; and a face is only as sha
 - **Pollinations (free backup)**: off by default; 768 px and watermarked, so the size rule rejects it anyway.
 - **Google Imagen**: paid, about $0.04 a picture, with a monthly limit.
 - **Free photographs, no key** (always on, `_Free` in `clip_covers_story.py`): the pictures at the bottom of the YouTube
-  thumbnail come first from the photos in Wikipedia's articles. Claude names the articles, the bot reads their pictures and
-  keeps freely licensed JPEGs, best description match first. Wikimedia Commons' search only tops up: it is often "too busy"
+  thumbnail come first from the photos in Wikipedia's articles. Claude names 3 to 5 articles, the bot reads their pictures and
+  keeps freely licensed JPEGs, the best match by title, description and what they are filed under first. If a wish finds
+  nothing, say it differently or name what is really in the photo ("a phone on a tripod filming the sunset"): added details
+  rule good photos out. Wikimedia Commons' search only tops up: it is often "too busy"
   (that is an answer, not "nothing found") and matches every word, so searches are one or two nouns. Both are asked one
   question a second. Who to credit is saved with every picked cover.
 - Google Flow has no API, so it can't be connected.

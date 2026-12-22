@@ -35,7 +35,8 @@ What can change ("n" is the cover's number):
 - {{"n": 1, "what": "guest_photo", "photo": "<key>"}}, or "host_photo": another photo of the same person from photos.json,
   the one that best fits what was asked.
 - {{"n": 1, "what": "left_picture", "show": "...", "articles": ["..."], "search": ["..."], "who": ""}}, or "right_picture": another picture at the
-  bottom of the YouTube thumbnail. show: exactly what is in it; articles: 1 to 3 exact titles of
+  bottom of the YouTube thumbnail. show: what was asked for, plainly and in few words; add no details of your own,
+  because each one (a "live" sign on the phone's screen, a stage behind it) rules out good photos; articles: 3 to 5 exact titles of
   English Wikipedia articles whose own photos show it, the closest first; search: 2 searches for a photo library, each 1
   or 2 plain English nouns; who: the full name if it must be a photo of a real person, else "".
   To take the picture off: {{"n": 1, "what": "left_picture", "remove": true}}.

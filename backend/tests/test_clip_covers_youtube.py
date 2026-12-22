@@ -356,7 +356,7 @@ def test_pictures_come_from_wikipedias_own_articles(cc, monkeypatch, tmp_path):
     # what a photo is filed under counts too, but not the camera it was taken with
     filed = lambda x: {"extmetadata": {**free, "Categories": {"value": x}}}  # noqa: E731
     monkeypatch.setattr(story, "_web", _wikipedia({"Phones": [("A bridge.jpg", "A bridge", filed("Taken with smartphone|Bridges")),
-                                                              ("Abendrot.jpg", "Handy record", filed("Smartphones|Cameras mounted on tripods"))]}))
+                                                              ("Abendrot.jpg", "Handy record", filed("Taken with Sony ILCE-7|" * 9 + "Smartphones|Cameras mounted on tripods"))]}))
     assert [x["credit"]["title"] for x in story._Free().in_articles(["Phones"], "a smartphone on a tripod")] == ["Abendrot", "A bridge"]
     # Claude sees what each photo really is: a Finnish trail once stood for Canada, and a Bible for "an open book"
     assert all(repr(x["credit"]["title"]) in fake.asked[0] for x in got) and "Titles: " in fake.asked[0]

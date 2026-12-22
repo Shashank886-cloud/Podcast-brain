@@ -393,6 +393,13 @@ def test_no_download_is_asked_for_when_the_portrait_model_is_there(cc, monkeypat
     assert cc.status()["cutouts"]["status"] == "off"                                  # only then the page offers one
 
 
+def test_a_normal_install_brings_everything_the_covers_need():
+    """On an Apple-chip Mac nothing else installs onnxruntime (the transcriber there is another one), and without it the
+    cut-outs quietly stop working."""
+    wanted = (Path(__file__).parents[1] / "requirements.txt").read_text(encoding="utf-8")
+    assert all(x in wanted for x in ("pillow==", "opencv-python-headless==", "onnxruntime=="))
+
+
 def test_cutouts_keep_the_person_not_the_sofa(cc):
     mask = Image.new("L", (1000, 800), 255)          # the model kept everything, sofa included
     out = cc._keep_person(mask, (0.45, 0.2, 0.1, 0.15))  # face centred at x=500, 100 wide

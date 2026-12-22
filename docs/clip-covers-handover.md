@@ -128,8 +128,9 @@ someone's phone have to be put in with **Use my own**; and a face is only as sha
 The bot was built and tested on one Mac, but it will run on a different computer. Nothing in the code depends on that
 Mac. On the new one:
 
-- Set up Podcast Brain as usual (`docs/DEVELOPERS.md`): Python venv, `ffmpeg`/`ffprobe`, faster-whisper, and the
-  `claude` CLI signed in to a Claude plan (the bot plans covers and tags photos through it).
+- Set up Podcast Brain as usual (`docs/DEVELOPERS.md`): `./start` installs the Python packages and the interface on its
+  first run. It also needs `ffmpeg`/`ffprobe`, and the `claude` CLI signed in to a Claude plan (the bot plans covers and
+  tags photos through it).
 - Fonts (Oswald, Inter, Manrope) and the HM logo ship in the repo, nothing to install.
 - The cut-out model (MODNet) and the face finder ship in the repo too, so there is nothing to download. The page only
   offers its older, bigger model if that one can't run.
@@ -137,7 +138,8 @@ Mac. On the new one:
   repo; the one used in testing stays on the test Mac.
 - Add photos of Himeesh and guests to `Clip Covers/People Photos/<Name>/`; the test photos stayed on the test Mac.
 - The target is a newer Apple-silicon Mac. Build a fresh `.venv` there (never copy the Intel one) and install ffmpeg
-  for Apple silicon (e.g. `brew install ffmpeg`); faster-whisper and onnxruntime install native arm64 wheels.
+  for Apple silicon (e.g. `brew install ffmpeg`). Transcription there uses MLX Whisper instead of faster-whisper, so
+  onnxruntime (the cut-outs) is named in `backend/requirements.txt` itself: nothing else would bring it along.
 - Timings in this guide were measured on the slow test Mac; expect a modern machine to be several times faster.
 
 ## How to work on it safely

@@ -179,7 +179,8 @@ class _Free:
                     or not reel_broll.FREE.match(meta.get("LicenseShortName", ""))):
                 continue                                         # drawings, maps and logos are almost never JPEGs
             # what people filed it under says what is in it, even when the description doesn't ("Handy record of the sunset")
-            filed = " ".join(x for x in meta.get("Categories", "").split("|") if not HOUSEKEEPING.match(x))
+            filed = str(((info.get("extmetadata") or {}).get("Categories") or {}).get("value") or "")   # whole: meta is cut short
+            filed = " ".join(x for x in filed.split("|") if not HOUSEKEEPING.match(x))
             fits = len(_stems(f"{pg['title']} {meta.get('ImageDescription', '')} {filed}") & _stems(wanted)) + 0.5 * (pg["title"] in lead)
             out.append((fits, {"source": "wikipedia", "url": info.get("thumburl") or info.get("url"), "type": "image",
                                "credit": {"title": re.sub(r"^File:|\.\w+$", "", pg["title"]), "author": meta.get("Artist") or "unknown",

@@ -39,7 +39,8 @@ def cc(tmp_path, monkeypatch):
     monkeypatch.setenv("PB_TOOLS", str(tmp_path / "tools.json"))
     monkeypatch.setenv("PB_TRANSCRIBE_WORKER", str(HERE / "fake_whisper.py"))
     monkeypatch.setenv("PB_TRANSCRIBE_ENGINE", "faster")
-    from app import clip_covers, clip_covers_story, reel_broll
+    from app import clip_covers, clip_covers_stills, clip_covers_story, reel_broll
+    monkeypatch.setattr(clip_covers_stills, "_look", lambda *a: [])        # those clips aren't real videos (test_clip_covers_stills.py)
     monkeypatch.setattr(reel_broll, "from_commons", lambda *a, **k: [])   # never online in tests
     monkeypatch.setattr(clip_covers_story, "_web", lambda url: {})
     monkeypatch.setattr(clip_covers_story, "PAUSE", 0)
@@ -199,19 +200,20 @@ def test_make_covers_end_to_end(cc, monkeypatch):
     assert {t["person"] for t in tags.values()} >= {"Himeesh", "Dean Graziosi"}
 
 
-def test_a_plan_that_breaks_the_word_rule_goes_back_once_then_fails(cc, monkeypatch):
+def test_a_plan_that_breaks_the_word_rule_goes_back_then_the_hook_alone_then_fails(cc, monkeypatch):
     _people(cc)
     _clip(cc)
     cc.check_inbox()
     cc.scan_photos()
     bad = _plan(cc, hooks=("This hook has far too many words", "Fine", "Also fine"))
-    fake = FakeClaude(cc, [bad, bad])
+    worse = {"options": [{"n": 1, "hook": "Still far too many words here", "accent": "words"}]}
+    fake = FakeClaude(cc, [bad, bad, worse, worse])
     monkeypatch.setattr(cc, "_ask", fake)
     cid = cc.load()["clips"][0]["id"]
     cc.make(cid, background=False)
     c = cc.get(cid)
     assert c["status"] == "failed" and "cover rules" in c["message"]
-    assert any("Fix them" in t and "at most 4" in t for t in fake.asked)
+    assert any("Fix them" in t and "at most 4" in t for t in fake.asked) and not fake.plans
 
     fixed = _plan(cc)
     fake.plans = [bad, fixed]
@@ -323,7 +325,12 @@ def test_the_guest_can_be_changed(cc, ready):
     assert c["guest"] == "Ritu Agarwal"
     assert all(cc.load()["photos"][o["guest_photo"]]["person"] == "Ritu Agarwal" for o in c["options"])
     with pytest.raises(cc.CoverProblem):
-        cc.set_guest(ready, "Nobody")
+        cc.set_guest(ready, "Nobody")            # a typing slip never takes the guest off finished covers
+    assert cc.get(ready)["guest"] == "Ritu Agarwal" and not (cc.photos_dir() / "Nobody").exists()
+    _clip(cc, "new one.mp4")
+    cc.check_inbox()
+    new = next(c["id"] for c in cc.load()["clips"] if c["name"] == "new one")
+    assert cc.set_guest(new, "Someone New")["guest"] == "Someone New"        # before the covers: who the stills will show
 
 
 def test_every_topic_and_layout_draws(cc, ready):
@@ -384,6 +391,25 @@ def test_settings(cc, tmp_path):
     with pytest.raises(cc.CoverProblem):
         cc.set_settings(style="Neon")
     assert cc.set_settings(brand="Him-eesh Madaan")["settings"]["brand"] == "Him-eesh Madaan"
+
+
+def test_one_headline_that_is_too_long_never_ends_the_job(cc, monkeypatch):
+    """Claude gave the same five-word hook twice (Sharry Mann, clip 7): only that headline is asked for again."""
+    _people(cc)
+    _clip(cc)
+    cc.check_inbox()
+    cc.scan_photos()
+    fake = FakeClaude(cc, [])
+    monkeypatch.setattr(cc, "_ask", fake)
+    long = ("Pizza dough made a hit?", "Putin's real plan", "Nobody saw this")
+    fake.plans = [_plan(cc, long), _plan(cc, long), {"options": [{"n": 1, "hook": "Still far too many words", "accent": "x"}]},
+                  {"options": [{"n": 1, "hook": "A hit from dough", "accent": "dough"}, {"n": 2, "hook": "Not asked for", "accent": "Not"}]}]
+    cid = cc.load()["clips"][0]["id"]
+    cc.make(cid, background=False)
+    c = cc.get(cid)
+    assert c["status"] == "ready", c["message"]
+    assert [o["hook"] for o in c["options"]] == ["A hit from dough", "Putin's real plan", "Nobody saw this"]
+    assert c["options"][0]["accent"] == "dough" and "5 words" in next(x for x in fake.asked if "break a rule" in x)
 
 
 def test_no_download_is_asked_for_when_the_portrait_model_is_there(cc, monkeypatch, tmp_path):
@@ -649,7 +675,7 @@ def test_every_option_has_its_own_photos_and_picture(cc):
             {"layout": "solo", "host_photo": "", "guest_photo": "g0"},
             {"layout": "duo", "host_photo": "h0", "guest_photo": "g1"}]
     used = {"host": set(), "guest": set()}
-    opts = [cc._option_from(o, i + 1, bd, plan, "Guest", st, used) for i, o in enumerate(asks)]
+    opts = [cc._option_from(o, i + 1, bd, plan, {"guest": "Guest", "sha": "x"}, st, used) for i, o in enumerate(asks)]
     assert len({o["host_photo"] for o in opts}) == 3 and len({o["guest_photo"] for o in opts}) == 3
     assert opts[0]["host_photo"] == "h0" and opts[0]["guest_photo"] == "g0"     # Claude's first choices are kept
     assert [o["scene"] for o in opts] == [0, 1, 2]

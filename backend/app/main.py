@@ -831,6 +831,14 @@ def covers_guest(cid: str, body: dict = Body(...)):
     return _covers(clip_covers.set_guest, cid, str(body.get("guest") or ""))
 
 
+@app.post("/api/clip-covers/{cid}/host-face")
+def covers_host_face(cid: str, body: dict = Body(...)):
+    """The editor clicked on the host among the faces found in the clip."""
+    from . import clip_covers_stills
+    face = body.get("face")          # null: the host isn't in this clip
+    return _covers(clip_covers_stills.this_is_host, cid, face if isinstance(face, int) or face is None else -1)
+
+
 @app.post("/api/clip-covers/{cid}/makes")
 def covers_makes(cid: str, body: dict = Body(...)):
     return _covers(clip_covers.set_makes, cid, str(body.get("makes") or ""))

@@ -105,10 +105,10 @@ def _folder(c: dict) -> Path:
                "host_photo": o.get("host_photo"), "left_picture": (o.get("left") or {}).get("show") or None,
                "right_picture": (o.get("right") or {}).get("show") or None, "arrow": bool(o.get("arrow")),
                "colours": o.get("colours") or yt.DEFAULT_COLOURS, "layout": o.get("layout")} for o in c["options"]]
-    about = {"guest": c.get("guest"), "mood": (c.get("plan") or {}).get("mood"), "about": (c.get("plan") or {}).get("why"),
+    about = {"guest": cc.shown_guest(c) or "not known yet", "mood": (c.get("plan") or {}).get("mood"), "about": (c.get("plan") or {}).get("why"),
              "topic": cc.pillar_of(c), "made_for": cc.MAKES[c.get("makes") or "both"]["label"], "covers": covers}
     (d / "covers.json").write_text(json.dumps(about, ensure_ascii=False, indent=1), encoding="utf-8")
-    (d / "photos.json").write_text(json.dumps(cc.photo_tags((c.get("guest"), cc.host())), ensure_ascii=False, indent=1), encoding="utf-8")
+    (d / "photos.json").write_text(json.dumps(cc.photo_tags((c.get("guest"), cc.host()), c), ensure_ascii=False, indent=1), encoding="utf-8")
     (d / "transcript.txt").write_text(cc.transcript_text(c), encoding="utf-8")
     (d / "master_prompt.md").write_text(cc.MASTER.read_text(encoding="utf-8"), encoding="utf-8")
     return d

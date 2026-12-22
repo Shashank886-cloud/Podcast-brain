@@ -40,6 +40,7 @@ When a clip mixes two, choose the one the hook is about.
   - **curious:** thoughtful, intrigued, a slight squint.
 - If the clip is serious, **both Himeesh and the guest** must look serious.
 - Prefer photos where the face is large, sharp and well lit, the eyes are visible, and the person looks at the camera or at the other person.
+- Most photos are stills from the clip itself: the real reactions of that conversation. Pick the moment that carries the clip's emotion, and hands that stay near the face or the body, not an arm stretched out to the side.
 - In a duo, the guest is usually the bigger presence. Himeesh is the anchor that makes it "our" show.
 
 ## The curiosity picture

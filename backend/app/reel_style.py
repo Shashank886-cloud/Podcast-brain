@@ -252,10 +252,28 @@ class Shot:
         return (self.kind, round(self.cx, 1), round(self.s * 4) / 4 if self.s else 0)
 
 
+def _drop_pictures(seen: list[list[dict]]) -> list[list[dict]]:
+    """A face that sits in exactly the same place in frame after frame is a picture (a poster or book cover behind the
+    guest), not a person: real faces move a little. On Ritu's REL_0005 the face on the poster behind her was framed
+    instead of her own (2026-12-15)."""
+    if len(seen) < 3:
+        return seen
+
+    def same(a: dict, b: dict) -> bool:
+        return abs(a["cx"] - b["cx"]) < 0.006 and abs(a["cy"] - b["cy"]) < 0.006 and abs(a["s"] - b["s"]) < 0.01
+
+    out = []
+    for fs in seen:
+        keep = [f for f in fs if sum(any(same(f, g) for g in other) for other in seen) < 3]
+        out.append(keep)
+    return out
+
+
 def read_shot(video: Path, start: float, end: float, work: Path) -> Shot:
-    seen = []
-    for f in (0.25, 0.5, 0.75):
-        seen.append(faces_at(video, start + (end - start) * f, work))
+    # a frame every 3 s or so (3 to 12 of them): a long shot of one guest needs more than three looks
+    n = max(3, min(12, round((end - start) / 3)))
+    seen = [faces_at(video, start + (end - start) * (k + 1) / (n + 1), work) for k in range(n)]
+    seen = _drop_pictures(seen)
     sh = Shot(start, end)
     two = [fs for fs in seen if len(fs) >= 2]
     if len(two) >= 2:
@@ -595,6 +613,16 @@ def overlay_ass(plan: dict, opener: float, guest_half: str | None, total: float,
         a, b = _ass_time(0), _ass_time(opener)
         y = HALF - 30 if len(title) == 2 else HALF
         fs = title_size(title)
+        # A dark band behind the title, down to the edge of the top half. Episode videos often have their own title
+        # burned in at the bottom of the frame, right where ours goes ("The Journey From Clarity to Execution" under
+        # "RIGHT TEAM CHAHIYE…" on Ritu's REL_0005, 2026-12-15): the band covers it. Its top edge fades in.
+        top = HALF - 30 - fs * len(title) - 70
+        steps = [(top + k * 12, f"{0xE0 - k * 0x20:02X}") for k in range(6)]
+        for y0, alpha in steps:
+            ev.append(f"Dialogue: 1,{a},{b},Title,,0,0,0,,{{\\an7\\pos(0,{y0})\\1c&H000000&\\1a&H{alpha}&\\bord0\\shad0"
+                      f"\\fad(120,120)\\p1}}m 0 0 l {W} 0 {W} 12 0 12{{\\p0}}")
+        ev.append(f"Dialogue: 1,{a},{b},Title,,0,0,0,,{{\\an7\\pos(0,{top + 72})\\1c&H000000&\\1a&H00&\\bord0\\shad0"
+                  f"\\fad(120,120)\\p1}}m 0 0 l {W} 0 {W} {HALF - top - 72} 0 {HALF - top - 72}{{\\p0}}")
         if len(title) == 2:
             ev.append(f"Dialogue: 2,{a},{b},Title,,0,0,0,,{{\\an2\\pos({W // 2},{y - fs})\\fs{fs}\\fad(120,120)}}{title[0]}")
             ev.append(f"Dialogue: 2,{a},{b},Title,,0,0,0,,{{\\an2\\pos({W // 2},{y})\\fs{fs}\\1c{accent}\\fad(120,120)}}{title[1]}")

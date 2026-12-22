@@ -120,3 +120,18 @@ def test_a_silent_claude_call_is_stopped(monkeypatch, tmp_path):
     monkeypatch.setattr(runner.subprocess, "run", hang)
     out = runner._call("r1", "hi")
     assert out["is_error"] and "No answer from Claude" in out["result"]
+
+
+def test_waiting_text_has_no_stray_colon():
+    # Shashank's screenshot, 2026-12-15: "Waiting  : the video script needs a look."
+    from app import activity
+    assert activity._plain("TSK_0151: the video script needs a look.") == "the video script needs a look."
+
+
+def test_a_face_on_a_poster_is_not_framed():
+    # Ritu's REL_0005, 2026-12-15: the face on the poster behind her was framed instead of her
+    from app import reel_style
+    poster = {"cx": 0.23, "cy": 0.25, "s": 0.11}
+    seen = [[poster, {"cx": 0.37 + k * 0.02, "cy": 0.34, "s": 0.22}] for k in range(4)]
+    out = reel_style._drop_pictures(seen)
+    assert all(poster not in fs and len(fs) == 1 for fs in out)

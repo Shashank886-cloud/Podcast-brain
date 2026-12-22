@@ -20,6 +20,12 @@ const when = (iso?: string) => (iso ? new Date(iso).toLocaleString(undefined, { 
 /** The plain status shown next to each tool's name. */
 function statusOf(t: R): { text: string; tone: 'ok' | 'bad' | 'muted' | 'warn' } {
   if (t.how === 'folder') return { text: 'Hand-off folders ready', tone: 'ok' }
+  if (t.how === 'flow') {
+    if (!t.installed) return { text: 'flow-mcp not installed on this computer', tone: 'muted' }
+    if (t.check && !t.check.ok) return { text: 'Flow window not ready', tone: 'bad' }
+    if (!t.on) return { text: 'Switched off', tone: 'muted' }
+    return { text: t.check?.ok ? `On and working · ${t.spent_today} of ${t.daily_limit} credits used today` : 'On (not checked yet)', tone: t.check?.ok ? 'ok' : 'warn' }
+  }
   if (t.setup?.state === 'working') return { text: 'Claude is setting it up…', tone: 'warn' }
   if (t.no_key) return t.on ? { text: 'On (no key needed)', tone: 'ok' } : { text: 'Off (no key needed)', tone: 'muted' }
   if (!t.has_key) return { text: 'Not connected', tone: 'muted' }
@@ -37,6 +43,8 @@ function ToolRow({ t, uses, refresh }: { t: R; uses: Record<string, string>; ref
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
   const [limit, setLimit] = useState(String(t.monthly_limit ?? 0))
+  const [daily, setDaily] = useState(String(t.daily_limit ?? 0))
+  const [perClip, setPerClip] = useState(String(t.max_per_clip ?? 0))
   const st = statusOf(t)
   const run = async (what: string, fn: () => Promise<unknown>) => {
     setBusy(what); setErr('')
@@ -52,7 +60,7 @@ function ToolRow({ t, uses, refresh }: { t: R; uses: Record<string, string>; ref
           {open ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
         </button>
         <button onClick={() => setOpen(!open)} className="min-w-0 flex-1 text-left">
-          <span className="block text-[14px] font-semibold">{t.name}{t.paid && <span className="ml-2 rounded-full bg-warn-bg px-2 py-0.5 text-[11.5px] font-semibold text-warn-fg">Paid per use</span>}</span>
+          <span className="block text-[14px] font-semibold">{t.name}{t.paid && <span className="ml-2 rounded-full bg-warn-bg px-2 py-0.5 text-[11.5px] font-semibold text-warn-fg">Paid per use</span>}{t.credits && <span className="ml-2 rounded-full bg-ok-bg px-2 py-0.5 text-[11.5px] font-semibold text-ok-fg">Free daily credits</span>}</span>
           <span className="block text-[12.5px] text-muted">{(t.uses as string[]).map((u) => uses[u] ?? u).join(' · ') || 'Not used for anything yet'}</span>
           <span className={`mt-0.5 block text-[12.5px] font-medium ${toneCls[st.tone]}`}>{st.text}{t.added_by ? ` · added by ${t.added_by}` : ''}</span>
         </button>
@@ -74,7 +82,45 @@ function ToolRow({ t, uses, refresh }: { t: R; uses: Record<string, string>; ref
               </label>
             </div>
           )}
-          {t.how === 'folder' ? (
+          {t.how === 'flow' ? (
+            <div className="space-y-3">
+              <div className="rounded-lg border border-line bg-surface p-3">
+                <p className="font-semibold">Each clip uses Flow credits, and you see the price first.</p>
+                {t.cost && <p className="mt-1 text-muted">{t.cost}</p>}
+                <p className="mt-2 font-medium">Used today: {t.spent_today} of {t.daily_limit} credits.</p>
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <label className="flex flex-col">Credits a day, at most
+                    <input type="number" min={0} step={1} aria-label="Flow credits a day" value={daily} onChange={(e) => setDaily(e.target.value)}
+                      onBlur={() => run('daily', () => put({ daily_limit: Number(daily) || 0 }))} className={`${field} font-mono`} />
+                  </label>
+                  <label className="flex flex-col">Credits per clip, at most
+                    <input type="number" min={0} step={1} aria-label="Flow credits per clip" value={perClip} onChange={(e) => setPerClip(e.target.value)}
+                      onBlur={() => run('clip', () => put({ max_per_clip: Number(perClip) || 0 }))} className={`${field} font-mono`} />
+                  </label>
+                  <label className="flex flex-col">Picture quality
+                    <select aria-label="Flow picture quality" value={t.resolution} disabled={!!busy} onChange={(e) => run('res', () => put({ resolution: e.target.value }))} className={field}>
+                      <option value="720p">720p (sharper)</option>
+                      <option value="360p">360p (about a third of the credits)</option>
+                    </select>
+                  </label>
+                </div>
+                <p className="mt-2 text-[12px] text-muted">A clip Flow prices above either limit is skipped and nothing is spent. Flow gives 50 free credits a day; the count starts again each morning.</p>
+              </div>
+              <div className="space-y-1">
+                <p><strong>Before it can work:</strong> flow-mcp is installed in <span className="font-mono">~/flow-mcp</span> {t.installed ? <span className="text-ok-fg">(found)</span> : <span className="text-bad-fg">(not found on this computer)</span>}, and its Flow Chrome window is open, signed in to Google, with a Flow project open. To sign in, double-click <strong>Flow Login</strong> on the Desktop.</p>
+                <p className="text-muted">If that window is closed or signed out when a reel is made, the moment just keeps the speaker on screen and the reel is still made.</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button className={btn} disabled={!!busy || !t.installed} onClick={() => run('test', () => call(`/api/tools/${t.id}/test`, 'POST'))}>{busy === 'test' ? 'Checking Flow…' : 'Check Flow'}</button>
+                <a href={t.get_key} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-accent-strong underline">Open Flow <ExternalLink size={13} /></a>
+              </div>
+              {t.check && (
+                <p role="status" className={`flex items-center gap-1.5 ${t.check.ok ? 'text-ok-fg' : 'text-bad-fg'}`}>
+                  {t.check.ok ? <CheckCircle2 size={15} /> : <XCircle size={15} />}{t.check.text} <span className="text-muted">Checked {when(t.check.when)}.</span>
+                </p>
+              )}
+            </div>
+          ) : t.how === 'folder' ? (
             <div className="space-y-2">
               <p>This app has no way for Podcast Brain to talk to it directly, so you swap files through two folders:</p>
               <p className="flex items-start gap-2"><FolderOpen size={16} className="mt-0.5 shrink-0 text-muted" /><span><strong>Send to {t.name}:</strong> Podcast Brain puts files here for you to open in {t.name}.<span className="block break-all font-mono text-[11.5px] text-muted">{t.folders?.send}</span></span></p>
@@ -194,7 +240,7 @@ export default function ConnectedTools() {
     <section aria-label="Connected tools">
       <H2>Connected tools</H2>
       <Card>
-        <p className="mb-1 text-[13px] text-muted">Tools the team has accounts with. Whoever has access pastes the key here once and switches the tool on; Podcast Brain then uses it when it makes reels. When a reel needs b-roll it looks in your B-roll Library first, then the tools switched on here, then free Wikimedia Commons. If a tool stops working, it's skipped and the reel is still made.</p>
+        <p className="mb-1 text-[13px] text-muted">Tools the team has accounts with. Whoever has access pastes the key here once and switches the tool on; Podcast Brain then uses it when it makes reels. When a reel needs b-roll it looks in your B-roll Library first, then the tools switched on here, then free Wikimedia Commons. Only when nothing fits does an AI tool make a clip: Google Flow first (your free daily credits), then Veo (paid). If a tool stops working, it's skipped and the reel is still made.</p>
         {!d && <p className="text-[13px] text-muted">Loading…</p>}
         {d && <div className="divide-y divide-line">{(d.tools as R[]).map((t) => <ToolRow key={t.id} t={t} uses={d.uses} refresh={refresh} />)}</div>}
         {d && (adding ? <AddTool uses={d.uses} onDone={() => { setAdding(false); refresh() }} /> : (

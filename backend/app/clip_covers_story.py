@@ -1,0 +1,509 @@
+"""The supporting pictures at the bottom of a YouTube thumbnail, which tell the clip's story (the designer's master prompt,
+sections 5 and 7: clip_covers_master_prompt.md).
+
+Real pictures come first: the prompt wants thumbnails that are "photorealistic ... and NOT AI-generated" and says to use
+"genuine uploaded photographs wherever possible". So, in this order: the person's own folder in People Photos; the show's
+library, the stock tools the team switched on and freely licensed photographs from Wikipedia's articles (and Wikimedia
+Commons), each looked at by Claude before it can be used; and, only for what none of those has, an AI picture (when an AI
+picture tool is switched on), never of a real person. The editor can take the next picture found, leave a place empty or
+put in their own, and only that picture changes.
+"""
+from __future__ import annotations
+
+import concurrent.futures
+import hashlib
+import io
+import json
+import re
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageOps
+
+from . import clip_covers as cc
+from .clip_covers_youtube import STORIES, card_crop
+
+SIDES = ("left", "right")
+PER_PLACE = 12                # pictures Claude looks at for one place
+ENOUGH = 4                    # with this many already found, the slow search isn't asked
+SEARCHES = 3                  # different words tried for one picture
+ARTICLES = 5                  # Wikipedia articles looked in for one picture (all in one question, so more costs nothing)
+WIKIPEDIA = "https://en.wikipedia.org/w/api.php"
+PAUSE = 1.0                   # seconds between two questions to the free picture library
+NOT_PHOTOS = " -drawing -illustration -engraving -painting -poster -diagram -map -logo -stamp"
+# categories about the file, not about what is in the photo
+HOUSEKEEPING = re.compile(r"taken with|files |media |flickr|self-published|licen|gfdl|pd-|cc-|images |photographs |uploaded|assumed", re.I)
+MIN_SIDE = 500                # px: smaller pictures would be enlarged on a 4K thumbnail and look soft
+MAX_UPLOAD = 40 << 20
+CELL = (708, 486)             # one picture on a 4K thumbnail: Claude checks it cropped and at the size it is used
+
+
+# ------------------------------------------------------------------ what Claude planned
+
+def tidy(o: dict) -> None:
+    """The story part of one planned cover, in a known shape. An unknown story becomes "two sides" (no arrow)."""
+    story = str(o.get("story") or "").strip().lower()
+    o["story"] = story if story in STORIES else "two sides"
+    for side in SIDES:
+        p = o.get(f"{side}_picture")
+        o[f"{side}_picture"] = wanted(p if isinstance(p, dict) else {"show": p})
+
+
+def wanted(p: dict) -> dict | None:
+    show = str(p.get("show") or "").strip()[:300]
+    if not show:
+        return None
+    return {"show": show, "articles": searches(p.get("articles"), ARTICLES), "search": searches(p.get("search")),
+            "who": str(p.get("who") or "").strip()[:60], "from": str(p.get("from") or "").strip()[:200]}
+
+
+def searches(v, most: int = SEARCHES) -> list[str]:
+    """The words to search with, or the articles to look in, most exact first."""
+    v = v if isinstance(v, list) else str(v or "").replace(";", ",").split(",")
+    return list(dict.fromkeys(s for x in v if (s := " ".join(str(x).split())[:60])))[:most]
+
+
+def problems(o: dict, i: int) -> list[str]:
+    out = []
+    if str(o.get("story") or "").strip().lower() not in STORIES:
+        out.append(f"Option {i}: story must be one of {', '.join(STORIES)}.")
+    for side in SIDES:
+        p = o.get(f"{side}_picture")
+        if not (isinstance(p, dict) and str(p.get("show") or "").strip() and (searches(p.get("articles"), ARTICLES) or p.get("who"))):
+            out.append(f"Option {i}: {side}_picture needs \"show\" and \"articles\".")
+    return out
+
+
+# ------------------------------------------------------------------ finding them
+
+def find(plan: dict, d: Path, guest: str = "", fetch=None, notes: list | None = None) -> list[dict]:
+    """For each planned cover, the pictures found for its left and right place, best first."""
+    ids = {(i, side): place_id(i, side) for i in range(1, len(plan["options"]) + 1) for side in SIDES}
+    places = [{"id": ids[i, side], "hook": o.get("hook") or "", **o[f"{side}_picture"]}
+              for i, o in enumerate(plan["options"], 1) for side in SIDES if o.get(f"{side}_picture")]
+    got = look(places, d, (guest, cc.host()), fetch, notes=notes)
+    return [{side: got.get(ids[i, side]) or [] for side in SIDES} for i in range(1, len(plan["options"]) + 1)]
+
+
+def place_id(n: int, side: str) -> str:
+    """"<cover>-<side>-<its own few letters>". The files found are named after it, so a new search never writes over a picture
+    that is on a cover now."""
+    return f"{n}-{side}-{uuid.uuid4().hex[:6]}"
+
+
+def clear_old(c: dict) -> None:
+    """After new covers are made: the pictures of the covers they replaced go. The editor's own pictures stay."""
+    keep = {Path(x["file"]).name for sup in (c.get("backdrop") or {}).get("support") or [] for side in SIDES for x in sup.get(side) or []}
+    keep |= {Path(o[side]["file"]).name for o in c.get("options") or [] for side in SIDES if o.get(side)}
+    for f in (cc.root() / "work" / c["id"] / "backdrop").glob("s*-*"):
+        if f.name.startswith(("story-", "sheet-")) and "-mine-" not in f.name and f.name not in keep:
+            f.unlink(missing_ok=True)
+
+
+def look(places: list[dict], d: Path, here: tuple = (), fetch=None, *, exact: bool = False, notes: list | None = None) -> dict[str, list[dict]]:
+    """Pictures for each place ({"id", "show", "articles", "search", "who"}), best first. here: the people in the conversation.
+    exact: the editor asked for this very picture, so Claude may suggest other places to look but never another picture.
+    notes: gets a plain sentence when the free library couldn't be asked."""
+    d.mkdir(parents=True, exist_ok=True)
+    lib = _Free(fetch)
+    got = {p["id"]: _own(p, d, here) for p in places}
+    need = [p for p in places if not got[p["id"]]]
+    for again in (False, True):              # the second time with the words Claude suggests after seeing what was there
+        if not need:
+            break
+        with concurrent.futures.ThreadPoolExecutor(3) as pool:
+            found = dict(zip([p["id"] for p in need], pool.map(lambda p: _photographs(p, d, lib), need)))
+        ok, other = _check(need, found, d, suggest="" if again else SAME if exact else ANOTHER)
+        got.update({k: v for k, v in ok.items() if v})
+        need = [{**p, **{f: v for f, v in other[p["id"]].items() if f != "show" or not exact}} for p in need
+                if not got.get(p["id"]) and p["id"] in other]
+    if lib.busy and notes is not None and not all(got.get(p["id"]) for p in places):
+        notes.append("The free picture library was too busy to answer everything, so trying again later may find more.")
+    for attempt in range(2):      # a free AI maker's first try is often turned down by the check: one more
+        still = [p for p in places if not got.get(p["id"]) and not p.get("who") and not _names(p["show"], here)]
+        made = {p["id"]: _made(p, d, f"ai{attempt}") for p in still}
+        if not any(made.values()):
+            break
+        got.update({k: v for k, v in _check(still, made, d)[0].items() if v})
+    return _spread(places, got)
+
+
+def _web(url: str) -> dict:
+    from . import reel_broll
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": reel_broll.AGENT}), timeout=30) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+class _Busy(OSError):
+    pass
+
+
+class _Free:
+    """Freely licensed photographs. First the ones in Wikipedia's articles: people chose them to show exactly that subject, and
+    they are read directly. Then Wikimedia Commons' search, only to top up: it is often "too busy" and matches every word.
+    Both are asked the way they want to be: one question at a time, not too fast, and again after the wait they ask for."""
+    _turn = threading.Lock()
+    _last = 0.0
+
+    def __init__(self, fetch=None):
+        self.fetch, self.known = fetch or _web, {}
+        self.busy = False                        # something went unanswered, so more may be found later
+        self.searching = True
+
+    def in_articles(self, titles: list[str], wanted: str) -> list[dict]:
+        """The photographs in these articles, the ones whose description fits best first."""
+        from . import reel_broll
+        if not titles:
+            return []
+        try:
+            lead = {"File:" + p["pageimage"].replace("_", " ") for p in self._pages(titles, prop="pageimages", piprop="name")
+                    if p.get("pageimage")}
+            pages = self._pages(titles, generator="images", gimlimit="max", prop="imageinfo", iiurlwidth="1280",
+                                iiprop="url|size|mime|extmetadata")
+        except _Busy:
+            self.busy = True
+            return []
+        except (OSError, ValueError):
+            return []
+        out = []
+        for pg in pages:
+            info = (pg.get("imageinfo") or [{}])[0]
+            meta = {k: reel_broll._plain((v or {}).get("value", "")) for k, v in (info.get("extmetadata") or {}).items()
+                    if isinstance((v or {}).get("value"), str)}
+            if (info.get("mime") != "image/jpeg" or min(int(info.get("width") or 0), int(info.get("height") or 0)) < MIN_SIDE
+                    or not reel_broll.FREE.match(meta.get("LicenseShortName", ""))):
+                continue                                         # drawings, maps and logos are almost never JPEGs
+            # what people filed it under says what is in it, even when the description doesn't ("Handy record of the sunset")
+            filed = str(((info.get("extmetadata") or {}).get("Categories") or {}).get("value") or "")   # whole: meta is cut short
+            filed = " ".join(x for x in filed.split("|") if not HOUSEKEEPING.match(x))
+            fits = len(_stems(f"{pg['title']} {meta.get('ImageDescription', '')} {filed}") & _stems(wanted)) + 0.5 * (pg["title"] in lead)
+            out.append((fits, {"source": "wikipedia", "url": info.get("thumburl") or info.get("url"), "type": "image",
+                               "credit": {"title": re.sub(r"^File:|\.\w+$", "", pg["title"]), "author": meta.get("Artist") or "unknown",
+                                          "license": meta["LicenseShortName"], "url": info.get("descriptionurl") or ""}}))
+        return [x for _, x in sorted(out, key=lambda r: -r[0])][:PER_PLACE]
+
+    def by_search(self, words: str) -> list[dict]:
+        from . import reel_broll
+        if words not in self.known:
+            self.known[words] = reel_broll.from_commons(words + NOT_PHOTOS, "image", self._search) if self.searching else []
+        return self.known[words]
+
+    def _search(self, url: str) -> dict:
+        try:
+            return self._ask(url)
+        except _Busy:
+            self.busy, self.searching = True, False                 # it said no twice: no more searches this time
+            raise
+
+    def _pages(self, titles: list[str], **more) -> list[dict]:
+        """What Wikipedia says about these titles. It answers for 50 pictures at a time, and a long article has more."""
+        out, rest = {}, {}
+        for _ in range(4):
+            d = self._ask(WIKIPEDIA + "?" + urllib.parse.urlencode({"action": "query", "format": "json", "formatversion": "2",
+                                                                    "redirects": "1", "titles": "|".join(titles), **more, **rest}))
+            for pg in (d.get("query") or {}).get("pages") or []:
+                out[pg.get("title") or ""] = {**out.get(pg.get("title") or "", {}), **pg}
+            rest = d.get("continue") or {}
+            if not rest:
+                break
+        return list(out.values())
+
+    def _ask(self, url: str) -> dict:
+        with _Free._turn:
+            for again in (True, False):
+                time.sleep(max(0.0, _Free._last + PAUSE - time.monotonic()))
+                wait = 3
+                try:
+                    d = self.fetch(url)
+                    if "error" not in d:
+                        return d
+                except urllib.error.HTTPError as e:
+                    if e.code != 429 and e.code < 500:
+                        raise
+                    asked = e.headers.get("retry-after") or ""
+                    wait = min(60, int(asked) + 1) if asked.isdigit() else wait
+                finally:
+                    _Free._last = time.monotonic()
+                if again:
+                    time.sleep(wait)
+        raise _Busy("the free picture library is too busy")
+
+
+def _stems(text: str) -> set[str]:
+    """The first letters of each longer word, so "kneading" meets "kneaded"."""
+    return {w[:5] for w in re.findall(r"[a-z]{4,}", text.lower())}
+
+
+def _names(text: str, people: tuple) -> bool:
+    """Whether a picture's description names one of these people: AI never draws a real person."""
+    low = text.lower()
+    return any(len(w) > 3 and w in low for name in people for w in (name or "").lower().split())
+
+
+def _own(p: dict, d: Path, here: tuple) -> list[dict]:
+    """A named person's photos from their own folder. Not for the guest or Himeesh: their folders hold the photos of this
+    conversation, not the younger or on-stage picture the story needs."""
+    who = (p.get("who") or "").lower()
+    if not who or who in {(x or "").lower() for x in here}:
+        return []
+    folder = next((x for x in cc.photos_dir().iterdir() if x.is_dir() and x.name.lower() == who), None)
+    files = sorted(x for x in folder.iterdir() if x.suffix.lower() in cc.PHOTO and not x.name.startswith(".")) if folder else []
+    out = []
+    for j, f in enumerate(files[:PER_PLACE]):
+        dest = d / f"story-{p['id']}-own{j}.jpg"
+        if cc._save_picture(None, f, dest):
+            out.append({"file": cc._rel(dest if dest.exists() else dest.with_suffix(".png")), "source": "folder", "show": p["show"],
+                        "credit": {"title": f.stem, "author": "the show's own folder", "license": ""}})
+    return out
+
+
+def _photographs(p: dict, d: Path, lib: _Free) -> list[dict]:
+    """Real photographs that might show it: the show's library, stock tools that are switched on, Wikipedia's articles, and a
+    search of Wikimedia Commons when those have little. The sources take turns, so Claude sees some of each."""
+    from . import reel_broll
+    who, words = [p["who"]] if p.get("who") else [], searches(p.get("search"))
+    rows = [[x for x in reel_broll.from_library(q) if x["type"] == "image"] + reel_broll.from_tools(q, "image", None)
+            for q in who + words]
+    rows.append(lib.in_articles((who + searches(p.get("articles"), ARTICLES))[:ARTICLES], f"{p['show']} {' '.join(words)}"))
+    for q in who + words or [p["show"][:60]]:
+        if sum(map(len, rows)) >= ENOUGH:
+            break
+        rows.append(lib.by_search(q))
+    turns = [row[k] for k in range(max(map(len, rows))) for row in rows if k < len(row)]
+    out, seen, tag = [], set(), uuid.uuid4().hex[:4]
+    for x in turns:
+        key = x.get("file") or (x.get("credit") or {}).get("url") or x.get("url")
+        if key in seen or len(out) >= PER_PLACE:
+            continue
+        seen.add(key)
+        dest = d / f"story-{p['id']}-{tag}{len(seen)}.jpg"
+        own = x.get("source") == "library"
+        if not cc._save_picture(None if own else x.get("url"), Path(x["file"]) if own else None, dest):
+            continue
+        dest = dest if dest.exists() else dest.with_suffix(".png")
+        if not _big(dest):
+            dest.unlink(missing_ok=True)
+            continue
+        out.append({"file": cc._rel(dest), "credit": x.get("credit") or {}, "source": x["source"], "show": p["show"]})
+    return out
+
+
+def _made(p: dict, d: Path, tag: str) -> list[dict]:
+    """An AI picture of it, when an AI picture tool is switched on. Never of a real person."""
+    from . import tools
+    for tid in tools.switched_on("ai_image"):
+        dest = d / f"story-{p['id']}-{tag}.png"
+        got = tools.make_image(tid, p["show"], dest, "4:3")
+        if got and _big(dest):
+            return [{"file": cc._rel(dest), "source": "ai", "show": p["show"],
+                     "credit": {"title": p["show"][:80], "author": tools.one(tid)["name"], "license": f"AI-made, about ${got['cost']:.2f}"}}]
+        dest.unlink(missing_ok=True)
+    return []
+
+
+def _big(f: Path) -> bool:
+    try:
+        with Image.open(f) as im:
+            return min(im.size) >= MIN_SIDE
+    except OSError:
+        return False
+
+
+CHECK_PROMPT = """You check pictures before they go on a YouTube thumbnail of a podcast clip. They sit small at the bottom, between
+the guest and the host, and tell the clip's story. Open each sheet below with Read: it shows the pictures found for one
+place, cropped as they would be on the thumbnail, each above its file name.
+
+{places}
+
+Approve a picture ONLY if all of these are true:
+1. It plainly shows what its place wants: someone who sees it for half a second gets it. Go by the subject, not the
+   details: one glass of whisky instead of three, or on a table instead of a counter, is fine. Another subject, or
+   something that only shares a word with it, is a no. The titles say what each photo really is: when a place, building or
+   event is named, the title must not say it is another one (a trail in Finland can't stand for Canada). And it must fit
+   the time of the story: no phone or computer from fifteen years ago for something recent.
+2. It is a real photograph, or looks exactly like one: not a drawing, map, chart, logo, poster, screenshot or document.
+3. It is CLEAR and strong when small: one main subject, sharp and in focus, well lit, not tiny in a busy picture. No AI
+   glitches (warped hands, melted faces, garbled shapes) and no watermark.
+4. Nothing in it could embarrass the show: no political rallies, party flags, uniforms, weapons, war, violence, blood, hate
+   symbols, nudity or brand names, and no large readable text (the small print of a newspaper is fine). No holy book,
+   shrine or symbol of a faith unless the place asks for exactly that one: a Bible is not "an open book".
+5. People: where a place names a real person, it must be a real photo of that person; go by its title, not by the
+   face. Anywhere else there are no recognisable faces (from behind, far away or out of focus is fine): a stranger's face
+   must never stand for the story.
+
+Within each place, put the best picture first.
+{suggest}Files: {files}
+
+Answer with JSON only: {{"approved": ["<file name>", ...]{answer}}} (an empty list if none pass)."""
+
+SUGGEST = """For every place where nothing passes, or nothing was found, say in "other" what to look for instead. {how}
+Give "articles", 3 to 5 other English Wikipedia articles whose own photos would show it (exact titles), and "search", 2
+other searches of 1 or 2 plain English nouns. Those already tried found nothing, so don't repeat them.
+"""
+ANOTHER = """That picture is
+not there, so choose ANOTHER one that tells the same part of the story and surely has good free photos: a plain object,
+place or scene with a well-illustrated article of its own. Counts, arrangements, words on paper and rare moments can't be
+found. Say in "show" what is in it."""
+SAME = """It must stay the
+very same picture: the editor asked for it."""
+
+
+def _check(places: list[dict], found: dict, d: Path, suggest: str = "") -> tuple[dict[str, list[dict]], dict[str, dict]]:
+    """Claude looks at everything found, in one go, and keeps what shows the right thing, is clear and is safe to use. If the
+    check can't run, nothing is kept. suggest: how to look again. Returns (the good ones for each place, what to look for
+    instead in places without one)."""
+    items = {Path(x["file"]).name: (p["id"], x) for p in places for x in found.get(p["id"]) or []}
+    if not items:
+        return {}, {}
+    lines = []
+    for p in places:
+        who = f" It must be a real photo of {p['who']}." if p.get("who") else ""
+        if found.get(p["id"]):
+            who += " Titles: " + "; ".join(f"{Path(x['file']).name} = {(x['credit'].get('title') or 'unknown')[:100]!r}" for x in found[p["id"]]) + "."
+        if found.get(p["id"]):
+            lines.append(f"- Place {p['id']}: {_sheet(found[p['id']], d / ('sheet-' + p['id'] + '.jpg')).name}. Wanted: {p['show']}.{who}")
+        elif suggest:
+            lines.append(f"- Place {p['id']}: nothing was found. Wanted: {p['show']}.{who}")
+        if suggest:
+            lines[-1] += f" Looked in: {', '.join(searches(p.get('articles'), ARTICLES) + searches(p.get('search'))) or p.get('who')}."
+            if p.get("hook"):
+                lines[-1] += f" The thumbnail says: {p['hook']!r}. In the clip: {p.get('from')!r}."
+    text = CHECK_PROMPT.format(places="\n".join(lines), files=", ".join(items), suggest=SUGGEST.format(how=suggest) if suggest else "",
+                               answer=', "other": {"<place>": {"articles": ["..."], "search": ["..."], "show": "..."}}' if suggest else "")
+    try:
+        reply = cc._json(cc._ask(d, text))
+    except cc.CoverProblem:
+        reply = {}
+    ok = [n for n in dict.fromkeys(str(x) for x in _list(reply.get("approved"))) if n in items]
+    out: dict[str, list[dict]] = {p["id"]: [] for p in places}
+    for n in ok:
+        out[items[n][0]].append(items[n][1])
+    for n, (_, x) in items.items():
+        if n not in ok:
+            (cc.root() / x["file"]).unlink(missing_ok=True)
+    other = {}
+    for pid, x in (reply.get("other") or {}).items() if isinstance(reply.get("other"), dict) else ():
+        if pid in out and not out[pid] and isinstance(x, dict) and searches(x.get("articles"), ARTICLES) + searches(x.get("search")):
+            show = str(x.get("show") or "").strip()[:300]
+            other[pid] = {"articles": searches(x.get("articles"), ARTICLES), "search": searches(x.get("search")), **({"show": show} if show else {})}
+    return out, other
+
+
+def _list(v) -> list:
+    return v if isinstance(v, list) else []
+
+
+def _sheet(items: list[dict], dest: Path) -> Path:
+    """The pictures for one place side by side, each cropped as it would be on the thumbnail, above its file name."""
+    w, h = CELL
+    across = 2 if len(items) <= 4 else 3
+    rows = -(-len(items) // across)
+    sheet = Image.new("RGB", (w * min(across, len(items)), (h + 40) * rows), (255, 255, 255))
+    draw = ImageDraw.Draw(sheet)
+    for i, x in enumerate(items):
+        px, py = (i % across) * w, (i // across) * (h + 40)
+        try:
+            sheet.paste(card_crop(cc.root() / x["file"], w - 8, h), (px + 4, py))
+        except OSError:
+            continue
+        draw.text((px + 8, py + h + 4), Path(x["file"]).name, font=cc.font("Inter", 24, "Medium"), fill=(0, 0, 0))
+    sheet.save(dest, quality=88)
+    return dest
+
+
+def _spread(places: list[dict], got: dict) -> dict[str, list[dict]]:
+    """A different photograph for every place where there are enough, and never the same one twice on one cover."""
+    used: set = set()
+    here: dict[str, set] = {}
+    out = {}
+    for p in places:
+        cover = p["id"].split("-")[0]
+        mine = [x for x in got.get(p["id"]) or [] if _same(x) not in here.get(cover, set())]
+        mine.sort(key=lambda x: _same(x) in used)             # keeps the order otherwise
+        if mine:
+            used.add(_same(mine[0]))
+            here.setdefault(cover, set()).add(_same(mine[0]))
+        out[p["id"]] = mine
+    return out
+
+
+def _same(x: dict) -> str:
+    return (x.get("credit") or {}).get("url") or x["file"]
+
+
+# ------------------------------------------------------------------ the editor's choices
+
+def _side(side: str) -> str:
+    if side not in SIDES:
+        raise cc.CoverProblem("That is the left or the right picture.")
+    return side
+
+
+def swap(cid: str, n: int, side: str) -> dict:
+    """The next picture found for this place; past the last one, the place is left empty. Nothing else changes."""
+    _side(side)
+    with cc._lock:
+        st, c = cc._editable(cid)
+        o = cc._opt(c, n)
+        pics = _found(c, n, side)
+        if not pics:
+            raise cc.CoverProblem("No picture was found for this place. Put in your own.")
+        files = [x["file"] for x in pics]
+        cur = (o.get(side) or {}).get("file")
+        i = files.index(cur) + 1 if cur in files else 0
+        o[side] = pics[i] if i < len(pics) else None
+        cc.save(st)
+    cc.draw_option(cid, n)
+    return cc.get(cid)
+
+
+def put(cid: str, n: int, side: str, data: bytes, name: str = "") -> dict:
+    """The editor's own picture in this place, used as it is."""
+    _side(side)
+    im = opened(data)
+    d = cc.root() / "work" / cid / "backdrop"
+    d.mkdir(parents=True, exist_ok=True)
+    dest = d / f"story-{n}-{side}-mine-{hashlib.sha1(data).hexdigest()[:8]}.jpg"
+    small = min(im.size)
+    im = im.convert("RGB")
+    im.thumbnail((2400, 2400), Image.LANCZOS)
+    im.save(dest, quality=94)
+    with cc._lock:
+        st, c = cc._editable(cid)
+        o = cc._opt(c, n)
+        pic = {"file": cc._rel(dest), "source": "own", "show": Path(name).stem[:80],
+               "credit": {"title": Path(name).stem[:80], "author": "added by the editor", "license": ""}}
+        sup = (c.setdefault("backdrop", {}) or {}).setdefault("support", [])
+        while len(sup) < n:
+            sup.append({"left": [], "right": []})
+        sup[n - 1][side] = [pic] + [x for x in sup[n - 1].get(side) or [] if x["file"] != pic["file"]]
+        o.setdefault("left", None)
+        o.setdefault("right", None)
+        o[side] = pic
+        if small < MIN_SIDE:
+            c["message"] = (f"Cover {n} has your {side} picture. It is small ({small} pixels on its short side), so it looks "
+                            "soft in 4K: a bigger copy will look sharper.")
+        cc.save(st)
+    cc.draw_option(cid, n)
+    return cc.get(cid)
+
+
+def opened(data: bytes) -> Image.Image:
+    if len(data) > MAX_UPLOAD:
+        raise cc.CoverProblem("That picture is over 40 MB. Save a smaller copy and try again.")
+    try:
+        im = Image.open(io.BytesIO(data))
+        im.load()
+        return ImageOps.exif_transpose(im)
+    except Exception:  # noqa: BLE001 - whatever is wrong with the file, the editor needs a file that opens
+        raise cc.CoverProblem("That file can't be opened as a picture here. Save it as JPG or PNG and try again.") from None
+
+
+def _found(c: dict, n: int, side: str) -> list[dict]:
+    sup = (c.get("backdrop") or {}).get("support") or []
+    return (sup[n - 1].get(side) or []) if 0 < n <= len(sup) else []

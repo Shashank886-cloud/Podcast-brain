@@ -142,7 +142,7 @@ function Look({ d }: { d: R }) {
         Taken from Himeesh's book The Manifestation Blueprint: black, the book's yellow and clean tall capitals, with "{d.settings.brand}" at the
         top and the yellow band on every reel cover. On reel covers, only the highlight box behind the main words changes colour, by what the clip is
         about. Claude picks the topic; you can change it on each clip. YouTube thumbnails follow the designer's master prompt instead: the
-        guest on the left, {d.host} on the right, a white headline with the main word on deep red, and two pictures at the bottom that tell the story.
+        guest on the left, {d.host} on the right, both close up, a white headline with one huge word and deep red, and two photo prints at the bottom that tell the story.
       </p>
       <div className="mt-3 grid gap-3 sm:grid-cols-4">
         {Object.entries(pillars).map(([key, p]) => (
@@ -361,12 +361,18 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
           <div className="flex gap-2"><Support side="left" o={o} base={base} act={act} /><Support side="right" o={o} base={base} act={act} /></div>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px]">
             <label className="inline-flex items-center gap-1.5 font-semibold">
-              <input type="checkbox" checked={!!o.arrow} disabled={act.busy || !o.left || !o.right} onChange={(e) => act.run(`${base}/look`, { arrow: e.target.checked })} />Arrow between them
+              <input type="checkbox" checked={!!o.arrow} disabled={act.busy || !o.left || !o.right} onChange={(e) => act.run(`${base}/look`, { arrow: e.target.checked })} />Before and after: arrow, left one in black and white
             </label>
             <label className="inline-flex items-center gap-1.5 text-muted">Word colours
               <select value={o.colours || Object.keys(d.word_colours || {})[0]} disabled={act.busy} onChange={(e) => act.run(`${base}/look`, { colours: e.target.value })}
                 className="rounded-lg border border-line bg-canvas px-2 py-1 text-[12.5px] font-semibold text-ink">
                 {Object.entries((d.word_colours || {}) as Record<string, string>).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </label>
+            <label className="inline-flex items-center gap-1.5 text-muted">Box behind
+              <select value={o.box || 'main'} disabled={act.busy} onChange={(e) => act.run(`${base}/look`, { box: e.target.value })}
+                className="rounded-lg border border-line bg-canvas px-2 py-1 text-[12.5px] font-semibold text-ink">
+                {Object.entries((d.boxes || {}) as Record<string, string>).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </select>
             </label>
           </div>

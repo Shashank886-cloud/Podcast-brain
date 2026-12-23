@@ -73,12 +73,12 @@ State lives in `Podcast Brain/Clip Covers/covers.json` in the workspace. Nothing
 | Part of the prompt | How the bot does it |
 |---|---|
 | 1. Photorealistic, premium, not AI-looking | Real photos of both people, never redrawn, standing in their own studio: the room comes from each person's own photo, blurred and darkened (`_room`, `_wall`, `LIGHT`). No glow, no shadows on letters |
-| 2. Guest left, host right, headline centre, pictures at the bottom | Fixed places in `clip_covers_youtube.py` (`SPOTS`, `WORDS`, `CARDS`). The "spacing" check fails a thumbnail whose words touch a face |
+| 2. Guest left, host right, headline centre, pictures at the bottom | Fixed places in `clip_covers_youtube.py` (`SPOTS`, `WORDS`, `PRINTS`), measured from Shashank's four examples (below). The "spacing" check fails a thumbnail whose words touch a face |
 | 3. Real faces, the exact photo asked for | The page shows every photo to choose from and takes a new one (`swap_photo` with a key, `put_photo`) |
 | 4. Change only what was asked | `clip_covers_edits.py`; every element's place depends only on its own setting, and tests compare the pixels |
 | 5. Supporting pictures the editor supplies | **Use my own** under each picture (`clip_covers_story.put`): cropped to its place, otherwise untouched |
-| 6. Bold condensed capitals; white, black and deep red; headline never changed | Oswald; `COLOURS` (white + deep red is the default); `own_words` marks typed headlines, which nothing rewrites |
-| 7. Pictures that tell the story | `STORIES`: a "... to ..." story gets an arrow from left to right, "two sides" doesn't |
+| 6. Bold condensed capitals; white, black and deep red; headline never changed | Oswald, drawn a little heavier (`HEAVIER`), a long payoff narrower instead of smaller (`SQUEEZE`); `COLOURS` (white + deep red is the default); `own_words` marks typed headlines, which nothing rewrites |
+| 7. Pictures that tell the story | `STORIES`: a "... to ..." story shows its left print in black and white and gets an arrow to the right one, "two sides" doesn't |
 | 8. 16:9, sharp, clean cut-outs | Drawn at 4K; `_take_out_wall` removes the wall from soft hair edges |
 | 9. Concept, approval, create, change | The three drafts are the concepts, **Pick this cover** is the approval |
 | 10. Honest, short answers | The message after a change says what changed and what was "Not done", and never claims more |
@@ -86,6 +86,28 @@ State lives in `Podcast Brain/Clip Covers/covers.json` in the workspace. Nothing
 Where the prompt and Shashank's earlier rules meet: thumbnail words stay **English only** and **4 words at most** (its Hinglish
 is about talking with the editor). The topic colours now colour **reel covers only**. The yellow frame, "Ft. Guest" and the HM
 logo stayed: the prompt doesn't mention them, and it says to keep what wasn't asked to change.
+
+### The theme (Shashank's four example thumbnails, 2026-12-23)
+
+"We need to build our thumbnails in this theme while keeping the color scheme and everything else like we do." The examples are
+in `Clip Cover Bot/Theme examples (2026-12-23)` on his Mac, not in the repo: they show the guest, partly drawn by AI. Taken from them,
+measured in 1280 x 720 units:
+
+- **Faces** close and whole, both the same size (`FACE_H` 330). Dark hair may run behind the words, a hand or a light sleeve may not
+  (`ARM`, by brightness).
+- **Words** in up to three lines that fill the middle, the payoff huge. A **red box** stands behind the payoff or behind the first
+  line (`BOXES`, `box_for`: covers take turns, and the page has a menu for it), with a **brush stroke** under the last line (`_stroke`).
+- **Two tilted photo prints** with a white edge (`PRINTS`, `_card`) and a **hand-drawn arrow** (`_arrow`). A print is cropped around
+  the face in it (`card_crop`).
+- **"FT. GUEST"** in capitals behind a short bar, bottom left. The HM logo moved in front of it, because the prints now fill the
+  bottom centre.
+
+Kept as ours: the dark studio, white + deep red, the yellow frame, four English words at most, and real people only in real photos.
+The examples' **light wall** is what the word colour "Black and deep red" now looks like (`wall` in `COLOURS`).
+
+In the examples the prints show the guest then and now. The bot looks for real, free photos of a famous guest by their name, in
+Wikimedia Commons' album of them, which is often sorted by year (`_Free.of_person`), and compares the face with the one it
+remembers (`clip_covers_stills.shows`), so somebody else never ends up on their thumbnail.
 
 What the prompt asks that the bot can't do alone: film stills, old photos of the guest and achievements that only exist in
 someone's phone have to be put in with **Use my own**; and a face is only as sharp as the photo in People Photos.
@@ -100,11 +122,11 @@ someone's phone have to be put in with **Use my own**; and a face is only as sha
 | **Expressions match the emotion**; no smiles on serious, emotional, shocking or controversial clips | `WRONG_FOR`; a smiling pick on such a clip is sent back |
 | Every option uses **different photos** of both people and a **different picture idea** | `_fresh`, `_option_from` |
 | Hook: **4 words at most**, makes people curious, **English only** (no Hinglish) | `MAX_WORDS`, `HINDI_WORDS`, `hook_problem`. Only from what was actually said: it can ask or tease, never claim |
-| **One huge payoff word** on YouTube, white on a deep red block | He chose one huge word (mockup "A"); the colours are the master prompt's. Claude picks the word (`accent`) |
+| **One huge payoff word** on YouTube, on the deep red box or right under it | He chose one huge word (mockup "A"); the colours are the master prompt's. Claude picks the word (`accent`) |
 | **Topic colours on reel covers**: relationships crimson, money emerald, mindset/psychology sapphire, everything else the book's yellow | `PILLARS`. Deep, rich shades, never bright. YouTube uses the master prompt's colours instead |
 | **Brand "Blueprint"**, from Himeesh's book *The Manifestation Blueprint*: black, yellow `#F0C02F`, the **HM logo** (redrawn in code, `hm_mark`) | He approved the redraw |
 | YouTube always uses **Oswald** (tall, narrow); Instagram words use the picker's font, default **Inter Black** | His choices |
-| YouTube layout: faces big at the edges, words centred, up to two pictures at the bottom centre, thin yellow frame, "Ft. Guest" bottom left on a yellow line, HM bottom centre; bottom right kept clear for YouTube's time stamp | The master prompt's composition, with the frame, name and logo he had approved on 2026-12-16. `clip_covers_youtube.render` |
+| YouTube layout: faces big at the edges, words centred, up to two tilted prints at the bottom centre, thin yellow frame, HM logo and "FT. GUEST" bottom left; bottom right kept clear for YouTube's time stamp | The master prompt's composition, with the frame, name and logo he had approved on 2026-12-16. `clip_covers_youtube.render` |
 | **Text checklist** on every cover: leading, alignment, contrast ≥ 4.5:1, hierarchy (payoff ≥ 1.5× the rest), tracking, and a **phone test** at the smallest size shown | `render_checked`, `_mobile`, `MIN_CONTRAST`. Contrast is fixed by darkening only a thin halo round the letters, so the picture still shows |
 | **Real people are never AI-made.** Himeesh, guests and famous people come only from photo folders | Hard rule. `PICTURE_STYLE` says "no recognisable real person"; famous people use `People Photos/<Name>/` or a freely licensed stand-in |
 | On YouTube, **real photographs before AI pictures** | The master prompt: "NOT AI-generated", "use genuine uploaded photographs wherever possible". `clip_covers_story.look` |
@@ -135,8 +157,8 @@ someone's phone have to be put in with **Use my own**; and a face is only as sha
 ## Open questions (for the editor to decide)
 
 1. Should the reel cover follow the master prompt too? For now it keeps the Blueprint look and the topic colours.
-2. The master prompt gives no measurements, so sizes and places are a reading of it. The designer's own finished thumbnails would
-   show what to adjust (`SPOTS`, `FACE_H`, `WORDS`, `CARDS`, `LIGHT` in `clip_covers_youtube.py`).
+2. Sizes and places are measured from Shashank's four examples. To adjust them: `SPOTS`, `FACE_H`, `WORDS`, `PRINTS`, `LIGHT` in
+   `clip_covers_youtube.py`.
 3. A still is only as sharp as the video: from a 1080p clip the faces look a little soft in 4K. Clips exported in 4K, or a
    proper photo set of Himeesh (some listening, some serious), would look sharper; his own photos are used first.
 4. Hook wording can read oddly ("The live I regret").

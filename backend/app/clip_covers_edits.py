@@ -42,6 +42,7 @@ What can change ("n" is the cover's number):
   To take the picture off: {{"n": 1, "what": "left_picture", "remove": true}}.
 - {{"n": 1, "what": "arrow", "on": true}}: the arrow from the left picture to the right one.
 - {{"n": 1, "what": "colours", "colours": "..."}}: the YouTube headline's colours, one of {colours}.
+- {{"n": 1, "what": "box", "on": "..."}}: which words stand in the red box on the YouTube thumbnail, one of {boxes}.
 - {{"n": 1, "what": "layout", "layout": "..."}}: the reel cover only, one of {layouts}.
 - {{"what": "topic", "topic": "..."}}: what the clip is about, which colours the reel covers' words, one of {pillars}.
 
@@ -59,7 +60,8 @@ Answer with one JSON block and nothing after it:
 ```"""
 
 NAMES = {"hook": "the words", "guest_photo": "the guest's photo", "host_photo": "Himeesh's photo", "left": "the left picture",
-         "right": "the right picture", "arrow": "the arrow", "colours": "the word colours", "layout": "the reel cover's layout"}
+         "right": "the right picture", "arrow": "the arrow", "colours": "the word colours", "box": "the red box",
+         "layout": "the reel cover's layout"}
 
 
 def start(cid: str, text: str, n: int | None = None, *, background: bool = True) -> dict:
@@ -119,6 +121,7 @@ def _prompt(text: str, n: int | None) -> str:
         which=f"about cover {n} only" if n else "about these covers (it says which one; if it doesn't, it means all of them)",
         text=text, max_words=cc.MAX_WORDS, host=cc.host(), layouts=", ".join(cc.LAYOUTS),
         colours="; ".join(f"{k} ({v['label'].lower()})" for k, v in yt.COLOURS.items()),
+        boxes="; ".join(f"{k} ({v})" for k, v in yt.BOXES.items()),
         pillars="; ".join(f"{k} ({v['about']})" for k, v in cc.PILLARS.items()))
 
 
@@ -170,6 +173,8 @@ def _settings(c: dict, reply: dict, asked: str, only: int | None, d: Path) -> tu
             new = {"arrow": x.get("on") is True}
         elif what == "colours" and x.get("colours") in yt.COLOURS:
             new = {"colours": x["colours"]}
+        elif what == "box" and x.get("on") in yt.BOXES:
+            new = {"box": x["on"]}
         elif what == "layout" and x.get("layout") in cc.LAYOUTS:
             new = {"layout": x["layout"]}
         if new:
@@ -239,10 +244,13 @@ def _and(items: list[str]) -> str:
 
 # ------------------------------------------------------------------ settings changed straight from the page
 
-def set_look(cid: str, n: int, *, colours: str | None = None, arrow: bool | None = None) -> dict:
-    """The YouTube headline's colours, or the arrow between the two pictures. Nothing else changes."""
+def set_look(cid: str, n: int, *, colours: str | None = None, arrow: bool | None = None, box: str | None = None) -> dict:
+    """The YouTube headline's colours, which words stand in the red box, or the arrow between the two pictures. Nothing else
+    changes."""
     if colours is not None and colours not in yt.COLOURS:
         raise cc.CoverProblem("Those colours aren't one of the choices.")
+    if box is not None and box not in yt.BOXES:
+        raise cc.CoverProblem("The red box goes behind the main word or the first line.")
     with cc._lock:
         st, c = cc._editable(cid)
         o = cc._opt(c, n)
@@ -250,6 +258,8 @@ def set_look(cid: str, n: int, *, colours: str | None = None, arrow: bool | None
             o["colours"] = colours
         if arrow is not None:
             o["arrow"] = arrow
+        if box is not None:
+            o["box"] = box
         cc.save(st)
     cc.draw_option(cid, n)
     return cc.get(cid)

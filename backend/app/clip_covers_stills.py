@@ -35,6 +35,7 @@ SIDE = 960         # px: the frames are looked at this small; the stills are sav
 # How alike two signatures are (1 is the same). Himeesh in three episodes, with other glasses, clothes and light: 0.57 and
 # up. Everyone else: under 0.4. In between it isn't sure.
 SAME, OTHER = 0.5, 0.4
+ELSEWHERE = 0.33   # and in a photo from another day that names them: other make-up, light and age
 DRESSED = 0.68     # how alike the clothes are: 0.84 and up in one conversation, whatever the camera
 MIN_PX = 150       # a face shorter than this at full size is too soft for a cover
 KEEP = 80          # signatures of one person that someone confirmed, at most
@@ -197,6 +198,23 @@ def _like(faces: list[dict], known) -> float:
     import numpy as np  # noqa: PLC0415
     s = np.sort(np.stack([f["sig"] for f in faces]) @ known.T, axis=1)[:, -5:]
     return float(s.mean())
+
+
+def shows(name: str):
+    """A check for photos found of someone whose face the bot remembers: does this one show them? None for anyone else: their name
+    in the photo's title has to do."""
+    known = _memory().get(name)
+    if known is None or not works():
+        return None
+    eyes = _Eyes()
+
+    def check(file: Path) -> bool:
+        try:
+            with Image.open(file) as im:
+                return any(_like([f], known) >= ELSEWHERE for f in eyes.faces(ImageOps.exif_transpose(im)))
+        except OSError:
+            return False
+    return check
 
 
 # ------------------------------------------------------------------ the people in a clip

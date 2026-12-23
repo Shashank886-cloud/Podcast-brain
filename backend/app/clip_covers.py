@@ -157,7 +157,7 @@ def _state_path() -> Path:
 
 def load() -> dict:
     p = _state_path()
-    st = {}
+    st = {} if p.exists() else {"drawn": DRAW_VERSION}
     if p.exists():
         try:
             st = json.loads(p.read_text(encoding="utf-8"))
@@ -333,6 +333,7 @@ def recover():
     """At start-up: a job this console was doing when it closed stopped with it."""
     if _state_path().exists():
         busy()
+        threading.Thread(target=_refresh_drafts, daemon=True).start()
 
 
 def _plain_error(e: Exception) -> str:
@@ -952,11 +953,13 @@ Work out:
      Take photos with a large face (face_px of 400 or more is best), and never one with head_cut true while another fits.
      "from" says where a photo comes from: one "added by the editor" goes first when its expression fits, then the
      stills from "this clip" (its real reactions), then "another clip with this guest".
-   - story: the story the two pictures at the BOTTOM of the YouTube thumbnail tell, one of: {stories}. Use a "... to ..."
-     story only when the clip really tells that change, in that order: an arrow then runs from the left picture to the
-     right one. Otherwise "two sides": two concrete things the clip is about.
+   - story: the story the two photo prints at the BOTTOM of the YouTube thumbnail tell, one of: {stories}. Look for a
+     change first: where the guest, their family or the thing they talk about was, and where it is now. It makes the
+     strongest thumbnail: the left print is the "before", in black and white, and an arrow runs to the right one, the
+     "after". The clip must really tell it, in that order. Only when it tells none: "two sides", two concrete things the
+     clip is about.
    - left_picture and right_picture: those two pictures, each {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}}.
-     Real photographs are used wherever one can be found.
+     Real photographs are used wherever one can be found. Each is an upright print, a little taller than wide.
        * show: exactly what is in the picture: ONE clear subject that can be photographed and is understood when it is
          2 cm wide (a place, an object, an event, an achievement). Together with the hook, the two must tell the story in
          a second. Meaning before decoration: nothing generic, no symbols, no text in it. Name a thing or a place many
@@ -967,7 +970,10 @@ Work out:
          there, so choose things that have a well-illustrated article.
        * search: 2 searches for a photo library, each 1 or 2 plain English nouns ("whisky glass"); longer ones find nothing.
        * who: the full name, only if it must be a real photo of a real person (never AI); else "", and then no
-         recognisable face belongs in it.
+         recognisable face belongs in it. When the guest is famous, put them in the story: a real photo of the guest at
+         another moment of their life is the strongest "after" (receiving an award, at a premiere, on stage). Then who is
+         the guest, their own article comes first in articles, and show says the occasion ("Taapsee Pannu at a film
+         award"). At most one of the two prints shows the guest, and never {host}.
        * from: the exact words in the transcript it comes from.
      The three options use different pictures.
    - why: a few words on the psychology this option uses
@@ -1354,6 +1360,7 @@ def _story_of(o: dict, n: int, bd: dict) -> dict:
     mine = sup[n - 1] if n <= len(sup) else {}
     story = o.get("story") if o.get("story") in yt.STORIES else "two sides"
     return {"story": story, "arrow": yt.STORIES[story], "colours": yt.DEFAULT_COLOURS,
+            "box": yt.box_for(o.get("hook") or "", o.get("accent") or "", n),
             "wanted": {side: o.get(f"{side}_picture") for side in ("left", "right")},
             **{side: (mine.get(side) or [None])[0] for side in ("left", "right")}}
 
@@ -2485,7 +2492,23 @@ def draw_option(cid: str, n: int, new: dict | None = None) -> None:
         save(st)
 
 
-DRAW_VERSION = 16   # bump when the drawing changes, so old drafts are drawn again
+DRAW_VERSION = 17   # bump when the drawing changes, so old drafts are drawn again
+
+
+def _refresh_drafts() -> None:
+    """After an update that changes how covers look: the ones already made are drawn again in it, once. The files in Final Covers
+    stay as they were picked."""
+    from . import clip_covers_youtube as yt
+    with _lock:
+        st = load()
+        if st.get("drawn") == DRAW_VERSION:
+            return
+        for c in st["clips"]:
+            for o in c.get("options") or []:
+                o.setdefault("box", yt.box_for(o.get("hook") or "", o.get("accent") or "", o["n"]))
+        st["drawn"] = DRAW_VERSION
+        save(st)
+    redraw_all()
 
 
 def redraw_all():
@@ -2644,7 +2667,7 @@ def status() -> dict:
             "typefaces": {k: {"label": v["label"], "about": v["about"]} for k, v in TYPEFACES.items()},
             "pillars": {k: {"label": v["label"], "about": v["about"], "colour": "#%02x%02x%02x" % v["colour"]} for k, v in PILLARS.items()},
             "moods": list(MOODS), "layouts": list(LAYOUTS), "max_words": MAX_WORDS,
-            "word_colours": {k: v["label"] for k, v in yt.COLOURS.items()}, "photos": photo_list(st),
+            "word_colours": {k: v["label"] for k, v in yt.COLOURS.items()}, "boxes": yt.BOXES, "photos": photo_list(st),
             "people": people(), "clips": clips, "busy": bool(busy()), "cutouts": {**cut, "size": SEG_SIZE},
             "drive": _drive_state()}
 

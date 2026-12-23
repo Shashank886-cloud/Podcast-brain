@@ -902,7 +902,7 @@ def covers_look(cid: str, n: int, body: dict = Body(...)):
     """The YouTube headline's colours, and the arrow between the two pictures."""
     from . import clip_covers_edits
     return _covers(clip_covers_edits.set_look, cid, n, colours=body.get("colours"),
-                   arrow=body["arrow"] is True if "arrow" in body else None)
+                   arrow=body["arrow"] is True if "arrow" in body else None, box=body.get("box"))
 
 
 @app.post("/api/clip-covers/{cid}/{n}/backdrop")

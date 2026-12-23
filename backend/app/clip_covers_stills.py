@@ -204,11 +204,8 @@ def _like(faces: list[dict], known) -> float:
 def _frames(video: Path, d: Path) -> list[tuple[float, Path]]:
     """(time, small picture) through the clip. Key frames are stored best and can be read without the rest of the video."""
     d.mkdir(parents=True, exist_ok=True)
-    p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(video)],
-                       capture_output=True, text=True)
-    try:
-        length = float(p.stdout.strip())
-    except ValueError:
+    length = cc.seconds_of(video)
+    if not length:
         raise cc.CoverProblem("The clip's video can't be read.")
     got = _pull(video, d, length / LOOKS, True)
     return got if len(got) >= FEW else _pull(video, d, max(0.4, length / LOOKS), False)

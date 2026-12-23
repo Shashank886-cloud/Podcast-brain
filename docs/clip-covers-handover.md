@@ -18,7 +18,11 @@ thumbnail was rebuilt to it. The section "The designer's master prompt" below sa
 
 ## What it does, step by step
 
-`clip_covers.make(cid)` runs these in order (one clip at a time, in a background thread):
+`clip_covers.make(cid)` runs these in order (one clip at a time, in a background thread). While it works, the page shows how
+far the whole job is and how long is left (`clip_covers_progress.py`; Shashank, 2026-12-23: "can you check how much longer it
+would take?"). The transcriber reports how far into the clip it is, so that step is measured as it goes; the other steps go by
+how long they took for the last 5 clips on that computer (`pace` in the state file). A new step needs its name in `_make`'s
+list and a first guess in `FIRST`.
 
 1. **Transcribe** the clip locally with the existing Whisper worker (`transcribe.py`). Speed depends on the machine: about
    3 minutes per minute of clip on the low-power Intel test Mac it was built on (i5, 8 GB); much faster on a modern one.

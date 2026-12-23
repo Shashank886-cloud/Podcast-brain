@@ -36,10 +36,28 @@ function useAct() {
   return { busy, err, run, send }
 }
 
-function Working({ text }: { text: string }) {
+/** Seconds as a person would say them. */
+const timeLeft = (s: number) => {
+  if (s < 45) return 'less than a minute left'
+  if (s < 90) return 'about a minute left'
+  return s < 3600 ? `about ${Math.round(s / 60)} minutes left` : `about ${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min left`
+}
+
+/** What is being done now and, when the bot can tell, how far the whole job is and how long is left. */
+function Working({ text, progress }: { text: string; progress?: R | null }) {
+  const pct = progress ? Math.floor(100 * progress.share) : 0
   return (
-    <div role="status" className="flex items-center gap-2 rounded-xl bg-info-bg px-3 py-2 text-[14px] text-info-fg">
-      <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-wait pb-pulse" />{text}
+    <div className="rounded-xl bg-info-bg px-3 py-2 text-[14px] text-info-fg">
+      <div role="status" className="flex items-center gap-2"><span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full bg-wait pb-pulse" />{text}</div>
+      {progress && (
+        <div className="mb-1 mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <div role="progressbar" aria-label="Making the covers" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-valuetext={`${pct}%, ${timeLeft(progress.left)}`}
+            className="h-2 min-w-[140px] flex-1 overflow-hidden rounded-full bg-track">
+            <div className="h-full rounded-full bg-accent-strong transition-[width] duration-1000" style={{ width: `${Math.max(1, pct)}%` }} />
+          </div>
+          <span className="text-[13px] font-semibold">{pct}% done, {timeLeft(progress.left)}</span>
+        </div>
+      )}
     </div>
   )
 }
@@ -472,7 +490,7 @@ function Clip({ c, d }: { c: R; d: R }) {
         </div>
       </div>
       <div className="mt-3">
-        {working ? <Working text={c.message} /> : c.status === 'failed' ? <Problem text={c.message} /> : <div className="text-[14px] text-muted">{c.message}</div>}
+        {working ? <Working text={c.message} progress={c.progress} /> : c.status === 'failed' ? <Problem text={c.message} /> : <div className="text-[14px] text-muted">{c.message}</div>}
         {c.status === 'asking' && c.faces?.length > 0 && <WhoIsHost c={c} d={d} act={act} />}
         {!c.file_found && <Problem text="The clip's file isn't in the clips folder any more." />}
       </div>

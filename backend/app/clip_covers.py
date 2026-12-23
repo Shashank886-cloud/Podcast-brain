@@ -175,6 +175,7 @@ def load() -> dict:
     st.setdefault("clips", [])
     st.setdefault("photos", {})
     st.setdefault("cutouts", {"status": "off", "message": ""})
+    st.setdefault("pace", {})          # how long each step takes on this computer (clip_covers_progress.py)
     return st
 
 
@@ -383,11 +384,14 @@ def make_these(todo: list[str], *, background: bool = True) -> dict:
 
 def _start(ids: list[str], background: bool, job=None):
     """Run a job (making the covers, unless another is given) for these clips, one after the other."""
+    from . import clip_covers_progress as progress
+
     def go():
         for cid in ids:
             try:
                 _update(cid, status="working", message="Starting…")
                 (job or _make)(cid)
+                progress.end(cid, finished=True)
             except Exception as e:  # noqa: BLE001 - a job never dies without saying why
                 was = get(cid).get("editing")
                 if was:                        # a change to finished covers: they stay as they were
@@ -395,6 +399,7 @@ def _start(ids: list[str], background: bool, job=None):
                 else:
                     _update(cid, status="failed", message=_plain_error(e))
             finally:
+                progress.end(cid)
                 with _lock:
                     _running.discard(cid)
     if background:
@@ -405,20 +410,40 @@ def _start(ids: list[str], background: bool, job=None):
         go()
 
 
+def _step(cid: str, name: str, message: str) -> None:
+    """A job's next step: what the page says it is doing, and the time left."""
+    from . import clip_covers_progress as progress
+    progress.step(cid, name)
+    _update(cid, message=message)
+
+
+def seconds_of(video: Path) -> float:
+    """How long a clip is, or 0 when it can't be read."""
+    try:
+        return float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(video)],
+                                    capture_output=True, text=True).stdout.strip())
+    except (OSError, ValueError):
+        return 0.0
+
+
 def _make(cid: str):
+    from . import clip_covers_progress as progress
     from . import clip_covers_stills
     from . import clip_covers_story
     c = get(cid)
     work = root() / "work" / cid
     work.mkdir(parents=True, exist_ok=True)
+    progress.begin(cid, ([] if c.get("transcript") else ["words"]) + ([] if c.get("stills") else ["stills", "look"])
+                   + ["plan", "pictures", "draw"], c.get("makes") or "both", seconds_of(Path(c["file"])))
     if not c.get("transcript"):
-        _update(cid, message="Writing down what is said in the clip (on this computer, a few minutes)…")
-        _update(cid, transcript=transcribe(Path(c["file"]), work))
+        _step(cid, "words", WRITING_DOWN)
+        _update(cid, transcript=transcribe(Path(c["file"]), work, lambda x: _heard(cid, x)))
     if not c.get("stills"):
-        _update(cid, message=f"Taking stills of {host()} and the guest from the clip…")
+        _step(cid, "stills", f"Taking stills of {host()} and the guest from the clip…")
     try:
         unseen = clip_covers_stills.take(cid, work)
     except clip_covers_stills.AskWho as e:
+        progress.end(cid)
         _update(cid, status="asking", faces=[f["file"] for f in e.faces],
                 message=f"Which one is {host()}? Click once: the face is remembered from then on, and the covers are made.")
         return
@@ -428,13 +453,13 @@ def _make(cid: str):
             raise CoverProblem("No stills could be taken from this clip. Add photos to People Photos and press Make covers again.")
         unseen = " No stills could be taken from this clip, so only the photos that were already there are used."
     c = get(cid)
-    _update(cid, message=f"Claude is looking at the photos of {host()} and the guest…")
+    _step(cid, "look", f"Claude is looking at the photos of {host()} and the guest…")
     tag_photos(work)
-    _update(cid, message="Claude is reading the clip and planning three covers…")
+    _step(cid, "plan", "Claude is reading the clip and planning three covers…")
     plan = _plan(cid, work)
     guest = plan.get("guest") or c.get("guest") or ""
     bd = _find_pictures(cid, plan, work, guest)
-    _update(cid, message="Drawing the covers…")
+    _step(cid, "draw", "Drawing the covers…")
     with _lock:
         st = load()
         c = _clip(st, cid)
@@ -457,7 +482,9 @@ def _make(cid: str):
 def _find_pictures(cid: str, plan: dict, work: Path, guest: str, have: dict | None = None) -> dict:
     """The pictures each format needs: the one behind the people on the reel cover, and the two at the bottom of the
     YouTube thumbnail. have: what was found before, when a clip now needs the other format too."""
+    from . import clip_covers_progress as progress
     from . import clip_covers_story
+    progress.step(cid, "pictures")
     bd = {"scene": [], "famous": [], "support": [], **(have or {})}
     looked = set(bd.get("looked") or [])
     formats = formats_of(get(cid))
@@ -496,7 +523,23 @@ def _missing(c: dict) -> str:
 
 # ------------------------------------------------------------------ transcribing
 
-def transcribe(video: Path, work: Path) -> list[dict]:
+WRITING_DOWN = "Writing down what is said in the clip…"
+
+
+def _heard(cid: str, x: dict) -> None:
+    """One progress line of the transcriber: how far into the clip it is, or that it is still getting ready."""
+    from . import clip_covers_progress as progress
+    if x.get("stage") == "download":
+        progress.hold(cid)
+        _update(cid, message="Downloading the speech model (about 1.6 GB, only the first time)…")
+    elif x.get("stage") == "listen":
+        if not x.get("done"):
+            _update(cid, message=WRITING_DOWN)
+        progress.heard(cid, x.get("done") or 0, x.get("total") or 0)
+
+
+def transcribe(video: Path, work: Path, heard=None) -> list[dict]:
+    """What is said in a clip, with times. heard gets each progress line of the transcriber as it comes."""
     from . import transcribe as tr
     with tr._lock:
         if any(j["status"] in ("waiting", "running") for j in tr._jobs.values()):
@@ -508,10 +551,32 @@ def transcribe(video: Path, work: Path) -> list[dict]:
     worker = os.environ.get("PB_TRANSCRIBE_WORKER") or str(tr.WORKER)
     cmd = [sys.executable, worker, "--media", str(video), "--out", str(out), "--engine", eng,
            "--model", tr.MODELS["fast"][eng], "--language", "hi", "--prompt", tr.STYLE_PROMPT]
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=3 * 3600)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+    errors: list[str] = []
+    reads = threading.Thread(target=lambda: errors.append(p.stderr.read()), daemon=True)
+    reads.start()
+    stuck = threading.Timer(3 * 3600, p.kill)
+    stuck.daemon = True
+    stuck.start()
+    why = ""
+    try:
+        for line in p.stdout:
+            try:
+                x = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(x, dict) and x.get("stage") == "error":
+                why = x.get("message") or ""
+            elif isinstance(x, dict) and heard:
+                heard(x)
+        p.wait()
+    finally:
+        stuck.cancel()
+        if p.poll() is None:
+            p.kill()
+    reads.join(10)
     if p.returncode != 0 or not out.exists():
-        tail = [json.loads(x).get("message") for x in p.stdout.splitlines() if x.startswith("{") and '"error"' in x]
-        raise CoverProblem("The clip couldn't be transcribed. " + (tail[-1] if tail and tail[-1] else (p.stderr or "")[-300:]))
+        raise CoverProblem("The clip couldn't be transcribed. " + (why or "".join(errors)[-300:]))
     segs = json.loads(out.read_text(encoding="utf-8")).get("segments") or []
     return [{"start": round(float(s["start"]), 2), "end": round(float(s["end"]), 2), "text": (s.get("text") or "").strip()}
             for s in segs if (s.get("text") or "").strip()]
@@ -2119,8 +2184,10 @@ def set_makes(cid: str, makes: str, *, background: bool = True) -> dict:
 
 
 def _other_format(cid: str) -> None:
+    from . import clip_covers_progress as progress
     c = get(cid)
     before = c.get("editing") or {"status": "ready", "message": ""}
+    progress.begin(cid, ["pictures", "draw"], "one more")
     bd = _find_pictures(cid, c["plan"], root() / "work" / cid, c.get("guest") or "", c.get("backdrop"))
     with _lock:
         st = load()
@@ -2134,6 +2201,7 @@ def _other_format(cid: str) -> None:
                 o["scene"] = (o["n"] - 1) % k
             o["famous"] = o.get("famous") or [0 if f["pictures"] else None for f in bd["famous"]]
         save(st)
+    _step(cid, "draw", "Drawing the covers…")
     for o in get(cid)["options"]:
         draw_option(cid, o["n"])
     _update(cid, status=before["status"], editing=None, message=(before["message"] + _missing(get(cid))).strip())
@@ -2543,6 +2611,7 @@ def install_cutouts(*, background: bool = True) -> dict:
 # ------------------------------------------------------------------ the page
 
 def status() -> dict:
+    from . import clip_covers_progress as progress
     from . import clip_covers_story
     from . import clip_covers_youtube as yt
     busy()
@@ -2558,6 +2627,7 @@ def status() -> dict:
         x = {k: v for k, v in c.items() if k != "transcript"}
         x["transcript_text"] = transcript_text(c) if c.get("transcript") else ""
         x["file_found"] = Path(c["file"]).is_file()
+        x["progress"] = progress.of(c["id"], st) if c["status"] == "working" else None
         x["pillar"] = pillar_of(c)
         for o in x.get("options") or []:
             o["host_photo_file"] = photos.get(o.get("host_photo") or "", {}).get("file")

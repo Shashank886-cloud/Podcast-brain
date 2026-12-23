@@ -59,12 +59,13 @@ def of(o: dict) -> str:
 
 
 def words_on(o: dict) -> tuple[str, str, bool]:
-    """(the words on this thumbnail, the main one, whether they stand in quote marks). What the editor typed is used as it is in
-    every template."""
+    """(the words on this thumbnail, the main one, whether they stand in quote marks). A quote has words of its own, so the headline of
+    the other designs stays what it is, typed by the editor or not. The marks say that the guest said it: without a quote the
+    headline stands there without them."""
     q = o.get("quote") or {}
-    if of(o) == "quote" and q.get("words") and not o.get("own_words"):
+    if of(o) == "quote" and q.get("words"):
         return q["words"], q.get("accent") or "", True
-    return o.get("hook") or "", o.get("accent") or "", of(o) == "quote" and bool(o.get("own_words"))
+    return o.get("hook") or "", o.get("accent") or "", False
 
 
 def for_clip(c: dict, st: dict | None = None) -> str:
@@ -116,6 +117,8 @@ FULL_ASK = """full_picture: {{"show": "...", "articles": ["..."], "search": ["..
          ("Rajasthani string puppets in a row" for "Who controls your life?").
        * A THING, never a place or an event: no wedding, stadium, temple, street or office. A real place behind them would say they
          were there. No people in it, no text.
+       * Built from the concrete things that are said, never a worn-out symbol: no chess piece, hourglass, clock, light bulb, crossroads
+         or road sign.
      Every option has a different one."""
 IDEAS_PROMPT = """YouTube thumbnails of a podcast clip are being drawn in the "{label}" design, and that needs something they don't have yet.
 Read transcript.txt in this folder: what is said in the clip, with times, often Hindi and English mixed. The host is {host}, the guest
@@ -161,6 +164,8 @@ def was_said(line: str, said: str) -> bool:
 def _quote_problem(q, said: str) -> str:
     """What is wrong with a quote, in words for Claude, or nothing."""
     q = q if isinstance(q, dict) else {}
+    if q.get("own"):                                   # typed by the editor, who knows what was said
+        return ""
     words = _bare(q.get("words"))
     bad = cc.hook_problem(words)
     if bad:
@@ -178,11 +183,18 @@ def quote_of(q, said: str) -> dict | None:
     """A quote in a known shape; None when it breaks a word rule or nobody says it in the clip."""
     if _quote_problem(q, said):
         return None
+    if q.get("own"):
+        return q
     words, accent = _bare(q["words"]), _bare(q.get("accent"))
     low = [w.lower().strip("?!.,") for w in words.split()]
     if not accent or any(w.lower().strip("?!.,") not in low for w in accent.split()):
         accent = words.split()[-1]
     return {"words": words, "accent": accent, "from": str(q["from"]).strip()[:300]}
+
+
+def typed_quote(words: str, accent: str) -> dict:
+    """A quote the editor typed. The bot never rewrites it."""
+    return {"words": _bare(words), "accent": _bare(accent) or _bare(words).split()[-1], "from": "", "own": True}
 
 
 def said_in(c: dict) -> str:
@@ -255,7 +267,7 @@ def change(cid: str, n: int, template: str, *, background: bool = True) -> dict:
             raise cc.CoverProblem("Templates are for YouTube thumbnails, and this clip is for a reel cover only.")
         if of(o) == template:
             return c
-        search = (not o.get("quote") and not o.get("own_words")) if template == "quote" else \
+        search = not o.get("quote") if template == "quote" else \
             not any(o.get(side) or story._found(c, n, side) for side in PICTURES[template])
         if search:
             if cc.busy():
@@ -290,7 +302,7 @@ def prepare(c: dict, o: dict, template: str) -> tuple[dict, list[str]]:
     from . import clip_covers_story as story
     cid, n, work = c["id"], o["n"], cc.root() / "work" / c["id"]
     new, notes, sides = {"template": template}, [], PICTURES[template]
-    if any(o.get(side) for side in sides) or template == "quote" and (o.get("quote") or o.get("own_words")):
+    if any(o.get(side) for side in sides) or template == "quote" and o.get("quote"):
         return new, notes
     found = {side: story._found(c, n, side) for side in sides}
     if any(found.values()):                            # pictures found before for this design come back
@@ -365,15 +377,13 @@ def two_lines(hook: str, accent: str) -> tuple[str, str]:
     if len(ws) < 2:
         return "", " ".join(ws)
     ways = [(" ".join(ws[:i]), " ".join(ws[i:])) for i in range(1, len(ws))]
-    main = cc._caps_text(accent).strip("?!.,").split()
-    whole = [w for w in ways if not main or not any(a and b for a, b in [_split_by(w, main)])] or ways       # never through the main words
-    return min(whole, key=lambda w: abs(_wide(w[0], "Inter", "Black") * FULL["line"] - _wide(w[1], "Inter", "Black") * FULL["cap"]))
+    main = [w.strip("?!.,") for w in cc._caps_text(accent).split()]
 
-
-def _split_by(way: tuple[str, str], main: list[str]) -> tuple[bool, bool]:
-    """Whether a break leaves some of the main words above it and some below."""
-    above, below = ([w.strip("?!.,") for w in x.split()] for x in way)
-    return len(main) > 1 and main[0] == above[-1], len(main) > 1 and main[-1] == below[0]
+    def cuts(way: tuple[str, str]) -> bool:
+        """Two main words that belong together ("₹50 crore") never end up on two lines."""
+        return [way[0].split()[-1].strip("?!.,"), way[1].split()[0].strip("?!.,")] == main
+    return min([w for w in ways if not cuts(w)] or ways,
+               key=lambda w: abs(_wide(w[0], "Inter", "Black") * FULL["line"] - _wide(w[1], "Inter", "Black") * FULL["cap"]))
 
 
 # ------------------------------------------------------------------ drawing
@@ -507,7 +517,6 @@ def _reach(p: dict, y0: float, y1: float) -> float | None:
 
 def draw_full(c: dict, o: dict, s: float, st: dict):
     """(the thumbnail, the checklist): one picture behind them both, the headline under it."""
-    import cv2  # noqa: PLC0415
     import numpy as np  # noqa: PLC0415
     w, h = round(W * s), round(H * s)
     mood = (c.get("plan") or {}).get("mood", "curious")
@@ -607,9 +616,8 @@ def _halo(p: dict, w: int, h: int):
     """Where a person stands, softly: worked out small, because it is only ever a blur."""
     import cv2  # noqa: PLC0415
     import numpy as np  # noqa: PLC0415
-    k = p["r"] / 4 * 4                                 # a quarter of the thumbnail's units, from a photo read at a quarter
     a = np.asarray(p["lay"]["a"].reduce(4), np.float32) / 255
-    m = np.float32([[k, 0, p["x0"] / 4], [0, k, p["y0"] / 4]])
+    m = np.float32([[p["r"], 0, p["x0"] / 4], [0, p["r"], p["y0"] / 4]])      # a quarter of the photo onto a quarter of the thumbnail
     small = cv2.warpAffine(a, m, (W // 4, H // 4), flags=cv2.INTER_AREA)
     return cv2.resize(cv2.GaussianBlur(small, (0, 0), 6.5), (w, h), interpolation=cv2.INTER_CUBIC).clip(0, 1)
 

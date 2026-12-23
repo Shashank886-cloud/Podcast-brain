@@ -492,9 +492,9 @@ def _make(cid: str):
                     f"Swap anything, then pick one.{unseen}{_missing(get(cid))}")
 
 
-def _find_pictures(cid: str, plan: dict, work: Path, guest: str, have: dict | None = None) -> dict:
-    """The pictures each format needs: the one behind the people on the reel cover, and what this clip's template shows on the
-    YouTube thumbnail. have: what was found before, when a clip now needs the other format too."""
+def _find_pictures(cid: str, plan: dict, work: Path, guest: str, have: dict | None = None, template: str | None = None) -> dict:
+    """The pictures each format needs: the one behind the people on the reel cover, and what the template (this clip's, unless another is
+    given) shows on the YouTube thumbnail. have: what was found before, when a clip now needs the other format too."""
     from . import clip_covers_progress as progress
     from . import clip_covers_story
     from . import clip_covers_templates as templates
@@ -507,7 +507,7 @@ def _find_pictures(cid: str, plan: dict, work: Path, guest: str, have: dict | No
             _update(cid, message="Making the picture behind the people on the reel cover…")
         bd.update(find_backdrop(plan, work))
     if "youtube" in formats and "youtube" not in looked:
-        sides = templates.PICTURES[templates.for_clip(get(cid))]
+        sides = templates.PICTURES[template or templates.for_clip(get(cid))]
         if sides:
             _update(cid, message="Finding the two pictures that tell the story…" if len(sides) == 2 else "Finding a strong picture to put behind them…")
         bd["notes"] = []
@@ -529,7 +529,7 @@ def _missing(c: dict) -> str:
             out += (f" Add your own photo of {', '.join(who)} to People Photos (a folder named after them): a freely "
                     "licensed stand-in is used until then.")
     if "youtube" in formats_of(c):
-        none = [str(o["n"]) for o in c["options"] if templates.of(o) == "quote" and not o.get("quote") and not o.get("own_words")]
+        none = [str(o["n"]) for o in c["options"] if templates.of(o) == "quote" and not o.get("quote")]
         if none:
             out += (f" No line of the guest's was short and strong enough for a quote on cover {_and(none)}, so the headline stands there. "
                     "Type a quote with Edit words.")
@@ -1013,7 +1013,7 @@ duniya lekin toh wala wali wale bhai yaar hum maine humne tune raha rahi rahe sa
 
 def hook_problem(hook: str) -> str | None:
     h = (hook or "").strip()
-    if not h:
+    if not words(h):
         return "The words are empty."
     if DEVA.search(h):
         return "The words must be in English, not Devanagari."
@@ -1135,10 +1135,19 @@ def _plan(cid: str, work: Path) -> dict:
                     "that option around them:\n" + "\n".join(f'- Option {n}: "{o["hook"]}" (payoff "{o.get("accent")}")'
                                                              for n, o in typed.items()) + "\n")
 
+    quotes = {o["n"]: o["quote"] for o in c.get("options") or [] if (o.get("quote") or {}).get("own")}
+    if quotes:
+        changes += ("\nThe editor wrote these quotes, and they stay. Give the other options other quotes:\n"
+                    + "\n".join(f'- Option {n}: "{q["words"]}"' for n, q in quotes.items()) + "\n")
+
     def with_typed(plan: dict) -> dict:
         for n, o in enumerate(plan.get("options") or [], 1):
             if n in typed:
                 o.update(hook=typed[n]["hook"], accent=typed[n].get("accent") or "", own_words=True)
+            if isinstance(o.get("quote"), dict):
+                o["quote"].pop("own", None)            # only the editor's are taken unchecked
+            if n in quotes:
+                o["quote"] = quotes[n]
         return plan
     hint = (f"The clip's file name is \"{c['name']}\", which may name the guest." if not c.get("guest")
             else f"The guest is {c['guest']}." if shown_guest(c)
@@ -1582,16 +1591,22 @@ def _fit_phones(cid: str, work: Path) -> None:
             draw_option(cid, n)
 
 
-def set_words(cid: str, n: int, hook: str, accent: str | None = None) -> dict:
+def set_words(cid: str, n: int, hook: str, accent: str | None = None, on: str = "") -> dict:
+    """The editor's own words. On a thumbnail with a quote they are its quote, and the headline stays; on="headline" changes the headline
+    (which is also the reel cover's) all the same."""
+    from . import clip_covers_templates as templates
     p = hook_problem(hook)
     if p:
         raise CoverProblem(p)
     with _lock:
         st, c = _editable(cid)
         o = _opt(c, n)
-        o["hook"], o["own_words"] = hook.strip(), True      # typed by the editor: the bot never rewrites these
-        if accent is not None:
-            o["accent"] = accent.strip()
+        if templates.of(o) == "quote" and "youtube" in formats_of(c) and on != "headline":
+            o["quote"] = templates.typed_quote(hook, accent or "")
+        else:
+            o["hook"], o["own_words"] = hook.strip(), True      # typed by the editor: the bot never rewrites these
+            if accent is not None:
+                o["accent"] = accent.strip()
         save(st)
     draw_option(cid, n)
     return get(cid)
@@ -2277,10 +2292,11 @@ def set_makes(cid: str, makes: str, *, background: bool = True) -> dict:
 def _other_format(cid: str) -> None:
     from . import clip_covers_progress as progress
     from . import clip_covers_story
+    from . import clip_covers_templates as templates
     c = get(cid)
     before = c.get("editing") or {"status": "ready", "message": ""}
     progress.begin(cid, ["pictures", "draw"], "one more")
-    bd = _find_pictures(cid, c["plan"], root() / "work" / cid, c.get("guest") or "", c.get("backdrop"))
+    bd = _find_pictures(cid, c["plan"], root() / "work" / cid, c.get("guest") or "", c.get("backdrop"), templates.of(c["options"][0]))
     with _lock:
         st = load()
         x = _clip(st, cid)

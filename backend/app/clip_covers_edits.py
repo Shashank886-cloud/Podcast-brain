@@ -35,7 +35,7 @@ What can change ("n" is the cover's number):
   {max_words} words, English only. accent is the payoff word, drawn huge, copied from the hook.
   On a cover in the "quote" template the words are the guest's own, in quote marks: unless the editor gives them, pick another line the
   guest really says and add "from": that line as it stands in transcript.txt, copied letter for letter, without the times. hook is
-  the line in English: word for word, or a faithful translation.
+  the line in English: word for word, or a faithful translation. For the words on that cover's reel cover instead, add "on": "reel".
 - {{"n": 1, "what": "template", "template": "..."}}: the design of the YouTube thumbnail, one of {templates}.
 - {{"n": 1, "what": "guest_photo", "photo": "<key>"}}, or "host_photo": another photo of the same person from photos.json,
   the one that best fits what was asked.
@@ -144,7 +144,9 @@ def _settings(c: dict, reply: dict, asked: str, only: int | None, d: Path) -> tu
     places, designs = [], {}
     for x in reply.get("changes") or []:
         if isinstance(x, dict) and x.get("what") == "template" and x.get("template") in templates.TEMPLATES:
-            designs[x.get("n") or only] = x["template"]
+            n = str(x.get("n") or only or "")
+            if n.isdigit():
+                designs[int(n)] = x["template"]
     for x in reply.get("changes") or []:
         if not isinstance(x, dict):
             continue
@@ -167,12 +169,14 @@ def _settings(c: dict, reply: dict, asked: str, only: int | None, d: Path) -> tu
                 cannot.append(f"The words \"{hook}\" on cover {n}: {bad}")
                 continue
             typed = cc.plain(hook) in cc.plain(asked)
-            if designs.get(n, templates.of(o)) == "quote" and not typed:       # in quote marks: only what the guest really says
-                quote = templates.quote_of({"words": hook, "accent": x.get("accent"), "from": x.get("from")}, templates.said_in(c))
+            if designs.get(n, templates.of(o)) == "quote" and "youtube" in cc.formats_of(c) and x.get("on") != "reel":
+                # in quote marks: what the editor typed, else only what the guest really says
+                quote = templates.typed_quote(hook, str(x.get("accent") or "")) if typed else \
+                    templates.quote_of({"words": hook, "accent": x.get("accent"), "from": x.get("from")}, templates.said_in(c))
                 if not quote:
                     cannot.append(f"\"{hook}\" isn't something the guest says in this clip, so it can't be the quote on cover {n}. Type your own with Edit words.")
                     continue
-                new = {"quote": quote, "own_words": False}
+                new = {"quote": quote}
             else:
                 new = {"hook": hook, "accent": str(x.get("accent") or "").strip(), "own_words": typed}
         elif what in ("guest_photo", "host_photo"):

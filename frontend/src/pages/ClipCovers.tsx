@@ -151,8 +151,7 @@ function Look({ d }: { d: R }) {
       <p className="mt-1 text-[14px] text-muted">
         Taken from Himeesh's book The Manifestation Blueprint: black, the book's yellow and clean tall capitals, with "{d.settings.brand}" at the
         top and the yellow band on every reel cover. On reel covers, only the highlight box behind the main words changes colour, by what the clip is
-        about. Claude picks the topic; you can change it on each clip. YouTube thumbnails follow the designer's master prompt instead: the
-        guest on the left, {d.host} on the right, both close up, a white headline with one huge word and deep red, and two photo prints at the bottom that tell the story.
+        about. Claude picks the topic; you can change it on each clip. YouTube thumbnails have templates of their own instead: choose one under Clips, below.
       </p>
       <div className="mt-3 grid gap-3 sm:grid-cols-4">
         {Object.entries(pillars).map(([key, p]) => (
@@ -206,6 +205,51 @@ function Fonts({ d }: { d: R }) {
       {act.busy ? <div className="mt-2"><Working text="Drawing every cover again in the new font…" /></div> : null}
       <div className="mt-2"><Problem text={act.err} /></div>
     </Card>
+  )
+}
+
+/** Which template new YouTube thumbnails get. Shashank, 2026-12-23: "in the menu where the user chooses the template before generation,
+ *  there should be stand ins for the guest and himeesh, like crash testing dummies and "TEXT GOES HERE" for text and a random stock image". */
+function Templates({ d }: { d: R }) {
+  const act = useAct()
+  // asked once per visit, so the stock picture doesn't change while someone is choosing
+  const menu = useQuery({ queryKey: ['clip-covers-templates'], queryFn: () => get<R>('/api/clip-covers/templates'), staleTime: Infinity, refetchOnWindowFocus: false })
+  const shown = menu.data as R | undefined
+  const current = d.settings.template as string
+  return (
+    <div className="mb-4 rounded-2xl border border-line bg-surface p-4" data-testid="templates">
+      <h3 className="text-[14.5px] font-semibold">Template for new YouTube thumbnails</h3>
+      <p className="mt-0.5 text-[13px] text-muted">Choose one before you press Make covers. The dummies, the words and the pictures are only stand-ins. You can still pick another template for one clip, or change it on a finished thumbnail.</p>
+      <div role="radiogroup" aria-label="Template for new YouTube thumbnails" className="mt-3 grid gap-3 md:grid-cols-3">
+        {Object.entries(d.templates as Record<string, R>).map(([key, t]) => {
+          const on = key === current
+          return (
+            <button key={key} type="button" role="radio" aria-checked={on} disabled={act.busy} onClick={() => !on && act.run('/api/clip-covers/settings', { template: key })}
+              className={`rounded-2xl border-2 p-2.5 text-left disabled:opacity-60 ${on ? 'border-accent bg-canvas' : 'border-line hover:border-accent'}`}>
+              {shown?.[key] ? <img src={fileUrl(shown[key].sample)} alt={`The ${t.label} template with stand-ins`} className="aspect-video w-full rounded-lg bg-black" />
+                : <div className={`aspect-video w-full rounded-lg bg-surface-2 ${menu.isLoading ? 'pb-pulse' : ''}`} />}
+              <div className="mt-2 flex items-center gap-2 text-[14.5px] font-semibold">
+                <span aria-hidden className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border-2 ${on ? 'border-accent bg-accent text-white' : 'border-line'}`}>{on && <Check size={12} strokeWidth={3} />}</span>
+                {t.label}{on ? <span className="text-[12.5px] font-normal text-muted">(chosen)</span> : null}
+              </div>
+              <div className="mt-0.5 text-[13px] text-muted">{t.about}</div>
+            </button>
+          )
+        })}
+      </div>
+      <div className="mt-2"><Problem text={act.err || (menu.error ? 'The pictures of the templates could not be drawn. Choosing one still works.' : null)} /></div>
+    </div>
+  )
+}
+
+/** The templates as a drop-down: for a clip's next covers, or to change one finished thumbnail. */
+function TemplatePick({ d, value, label, disabled, onPick }: { d: R; value: string; label: string; disabled?: boolean; onPick: (v: string) => void }) {
+  return (
+    <label className="inline-flex items-center gap-1.5 text-[12.5px] text-muted">{label}
+      <select value={value} disabled={disabled} onChange={(e) => onPick(e.target.value)} className="rounded-lg border border-line bg-canvas px-2 py-1 text-[12.5px] font-semibold text-ink disabled:opacity-60">
+        {Object.entries(d.templates as Record<string, R>).map(([k, t]) => <option key={k} value={k}>{t.label}</option>)}
+      </select>
+    </label>
   )
 }
 
@@ -295,16 +339,17 @@ function Photos({ who, person, c, o, d, base, act }: { who: 'guest' | 'host'; pe
   )
 }
 
-/** One of the two pictures at the bottom of the YouTube thumbnail. Changing it changes nothing else. */
-function Support({ side, o, base, act }: { side: 'left' | 'right'; o: R; base: string; act: ReturnType<typeof useAct> }) {
+/** One of the pictures on the YouTube thumbnail: the left or right print, or the one behind them both. Changing it changes nothing else. */
+function Support({ side, o, base, act }: { side: 'left' | 'right' | 'full'; o: R; base: string; act: ReturnType<typeof useAct> }) {
   const pic = o[side] as R | null
-  const label = side === 'left' ? 'Left picture' : 'Right picture'
+  const label = { left: 'Left picture', right: 'Right picture', full: 'Picture behind them' }[side]
+  const shape = side === 'full' ? 'aspect-video' : 'aspect-[246/172]'
   const found = (o[`${side}_found`] || 0) as number
   return (
     <div className="min-w-0 flex-1 rounded-xl border border-line p-2">
       <div className="text-[12.5px] font-semibold">{label}</div>
-      {pic ? <img src={fileUrl(pic.file, true)} alt={pic.show || label} className="mt-1 aspect-[246/172] w-full rounded object-cover" />
-        : <div className="mt-1 grid aspect-[246/172] w-full place-items-center rounded bg-surface-2 px-1 text-center text-[11.5px] text-muted">{o.wanted?.[side]?.show ? `None. Wanted: ${o.wanted[side].show}` : 'None'}</div>}
+      {pic ? <img src={fileUrl(pic.file, true)} alt={pic.show || label} className={`mt-1 ${shape} w-full rounded object-cover`} />
+        : <div className={`mt-1 grid ${shape} w-full place-items-center rounded bg-surface-2 px-1 text-center text-[11.5px] text-muted`}>{o.wanted?.[side]?.show ? `None. Wanted: ${o.wanted[side].show}` : 'None'}</div>}
       <div className="mt-1.5 flex flex-wrap gap-1.5">
         {found > 0 && <button className={btn} disabled={act.busy} onClick={() => act.run(`${base}/support`, { side })}><Shuffle size={13} aria-hidden />{found > 1 || !pic ? 'Next' : 'Take off'}</button>}
         <OwnPicture label="Use my own" disabled={act.busy} onFile={(f) => act.send(`${base}/support-file?side=${side}`, f)} />
@@ -315,9 +360,15 @@ function Support({ side, o, base, act }: { side: 'left' | 'right'; o: R; base: s
 
 function Option({ c, o, d }: { c: R; o: R; d: R }) {
   const act = useAct()
+  const reel = shows(c, 'reel'), tube = shows(c, 'youtube')
+  const template = tube ? (o.template as string) : ''
+  const says = (tube && o.says) || { words: o.hook, accent: o.accent }          // a quote has other words than the reel cover
   const [open, setOpen] = useState<'' | 'words' | 'host' | 'guest'>('')
-  const [hook, setHook] = useState<string>(o.hook)
-  const [accent, setAccent] = useState<string>(o.accent || '')
+  const [hook, setHook] = useState<string>(says.words)
+  const [accent, setAccent] = useState<string>(says.accent || '')
+  const [on, setOn] = useState<'' | 'headline'>('')                                // beside a quote: the quote, or the reel cover's headline
+  const twoWords = reel && template === 'quote'
+  const wordsOn = (v: '' | 'headline') => { setOn(v); setHook(v ? o.hook : says.words); setAccent((v ? o.accent : says.accent) || '') }
   const n = (hook.trim().match(/\S+/g) || []).filter((w) => /\w/.test(w)).length
   const [saving, setSaving] = useState(false)
   const saved = !!o.is_saved
@@ -327,25 +378,29 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
   }
   const bd = { scene: [], famous: [], ...(c.backdrop || {}) } as R
   const base = `/api/clip-covers/${c.id}/${o.n}`
-  const reel = shows(c, 'reel'), tube = shows(c, 'youtube')
   const toggle = (k: 'words' | 'host' | 'guest') => setOpen(open === k ? '' : k)
   return (
     <div className={`rounded-2xl border p-3 ${saved ? 'border-go ring-2 ring-go/30' : 'border-line'}`} data-testid={`cover-${c.number}-${o.n}`}>
       {tube && <>
-        <div className="text-[12px] font-semibold uppercase tracking-wide text-muted">YouTube thumbnail</div>
-        {o.youtube_draft ? <a href={fileUrl(o.youtube_draft)} target="_blank" rel="noreferrer"><img src={fileUrl(o.youtube_draft)} alt={`YouTube thumbnail ${o.n}: ${o.hook}`} className="mt-1 w-full rounded-lg bg-black" /></a> : <div className="mt-1 aspect-video rounded-lg bg-surface-2" />}
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <div className="text-[12px] font-semibold uppercase tracking-wide text-muted">YouTube thumbnail</div>
+          <TemplatePick d={d} label="Template" value={template} disabled={act.busy || c.status === 'working'} onPick={(v) => act.run(`${base}/template`, { template: v })} />
+        </div>
+        {o.youtube_draft ? <a href={fileUrl(o.youtube_draft)} target="_blank" rel="noreferrer"><img src={fileUrl(o.youtube_draft)} alt={`YouTube thumbnail ${o.n}: ${says.words}`} className="mt-1 w-full rounded-lg bg-black" /></a> : <div className="mt-1 aspect-video rounded-lg bg-surface-2" />}
       </>}
       {reel && <>
         <div className={`${tube ? 'mt-2 ' : ''}text-[12px] font-semibold uppercase tracking-wide text-muted`}>Reel cover</div>
         {o.draft ? <img src={fileUrl(o.draft)} alt={`Instagram cover ${o.n}: ${o.hook}`} className="mt-1 w-full rounded-lg bg-black" /> : <div className="mt-1 aspect-[9/16] rounded-lg bg-surface-2" />}
       </>}
-      <div className="mt-2 text-[14px] font-semibold">“{o.hook}”</div>
+      <div className="mt-2 text-[14px] font-semibold">“{says.words}”</div>
+      {template === 'quote' && says.quote && o.quote?.from && <div className="text-[12.5px] text-muted">Said in the clip: “{o.quote.from}”</div>}
+      {reel && says.words !== o.hook && <div className="text-[12.5px] text-muted">On the reel cover: “{o.hook}”</div>}
       {o.checks && <TextChecks checks={Object.fromEntries(Object.entries(o.checks as R).filter(([f]) => shows(c, f === 'instagram' ? 'reel' : 'youtube')))} />}
       {o.why && <div className="text-[12.5px] text-muted">{o.why}</div>}
       <div className="mt-2 flex flex-wrap gap-1.5">
         <button className={btn} aria-expanded={open === 'words'} onClick={() => toggle('words')}>Edit words</button>
         {c.guest && <button className={btn} aria-expanded={open === 'guest'} onClick={() => toggle('guest')}>{c.guest}'s photo</button>}
-        {(tube || o.layout !== 'solo') && <button className={btn} aria-expanded={open === 'host'} onClick={() => toggle('host')}>{d.host}'s photo</button>}
+        {((tube && template !== 'quote') || (reel && o.layout !== 'solo')) && <button className={btn} aria-expanded={open === 'host'} onClick={() => toggle('host')}>{d.host}'s photo</button>}
         {reel && (bd.scene as R[]).length > 0 && <button className={btn} disabled={act.busy} onClick={() => act.run(`${base}/backdrop`, { which: 'scene' })}><Shuffle size={13} aria-hidden />Reel scene{o.scene === null ? ' (off)' : ''}</button>}
         {reel && (bd.famous as R[]).map((f, i) => f.pictures.length > 0 && (
           <button key={i} className={btn} disabled={act.busy} onClick={() => act.run(`${base}/backdrop`, { which: `famous-${i}` })}><Shuffle size={13} aria-hidden />{f.name}{o.famous?.[i] === null ? ' (off)' : ''}</button>
@@ -360,18 +415,26 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
       </div>
       {open === 'words' && (
         <div className="mt-2 space-y-1.5">
+          {twoWords && (
+            <label className="flex items-center gap-1.5 text-[12.5px] text-muted">Words on
+              <select value={on} onChange={(e) => wordsOn(e.target.value as '' | 'headline')} className="rounded-lg border border-line bg-canvas px-2 py-1 text-[12.5px] font-semibold text-ink">
+                <option value="">the thumbnail</option><option value="headline">the reel cover</option>
+              </select>
+            </label>
+          )}
           <label className="text-[12.5px] font-semibold" htmlFor={`hook-${c.id}-${o.n}`}>Words ({n} of {d.max_words})</label>
           <input id={`hook-${c.id}-${o.n}`} value={hook} onChange={(e) => setHook(e.target.value)} className="w-full rounded-lg border border-line bg-canvas p-1.5 text-[13.5px]" />
-          <label className="text-[12.5px] font-semibold" htmlFor={`acc-${c.id}-${o.n}`}>The main word, drawn biggest</label>
+          <label className="text-[12.5px] font-semibold" htmlFor={`acc-${c.id}-${o.n}`}>{template === 'quote' && !on ? 'The main word, in yellow' : template === 'full' ? 'The main word' : 'The main word, drawn biggest'}</label>
           <input id={`acc-${c.id}-${o.n}`} value={accent} onChange={(e) => setAccent(e.target.value)} className="w-full rounded-lg border border-line bg-canvas p-1.5 text-[13.5px]" />
           {n > d.max_words && <p className="text-[12.5px] text-bad-fg">At most {d.max_words} words.</p>}
-          <p className="text-[12px] text-muted">Words you type are used exactly as they are, also when you make new covers.</p>
-          <button disabled={act.busy || n === 0 || n > d.max_words} onClick={async () => { if (await act.run(`${base}/words`, { hook, accent })) setOpen('') }} className={primary}>Save words</button>
+          <p className="text-[12px] text-muted">{template === 'quote' && !on ? 'They stand in quote marks with the guest\'s name, so type what the guest says. ' : ''}Words you type are used exactly as they are, also when you make new covers.</p>
+          <button disabled={act.busy || n === 0 || n > d.max_words} onClick={async () => { if (await act.run(`${base}/words`, { hook, accent, on })) setOpen('') }} className={primary}>Save words</button>
         </div>
       )}
       {open === 'guest' && c.guest && <Photos c={c} who="guest" person={c.guest} o={o} d={d} base={base} act={act} />}
       {open === 'host' && <Photos c={c} who="host" person={d.host} o={o} d={d} base={base} act={act} />}
-      {tube && (
+      {template === 'full' && <div className="mt-2"><Support side="full" o={o} base={base} act={act} /></div>}
+      {template === 'prints' && (
         <div className="mt-2">
           <div className="flex gap-2"><Support side="left" o={o} base={base} act={act} /><Support side="right" o={o} base={base} act={act} /></div>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px]">
@@ -500,6 +563,10 @@ function Clip({ c, d }: { c: R; d: R }) {
         <div className="flex shrink-0 flex-col items-start gap-2 md:items-end">
           <MakesToggle label={`What clip ${c.number}'s covers are for`} value={c.makes || 'both'} labels={d.makes} disabled={act.busy || working}
             onPick={(v) => act.run(`/api/clip-covers/${c.id}/makes`, { makes: v })} />
+          {shows(c, 'youtube') && (
+            <TemplatePick d={d} label={c.options?.length ? 'Template for new covers' : 'Template'} value={c.next_template} disabled={act.busy || working}
+              onPick={(v) => act.run(`/api/clip-covers/${c.id}/template`, { template: v })} />
+          )}
           {!working && c.status !== 'asking' && (
             <button disabled={act.busy || d.busy || !c.file_found} onClick={() => act.run(`/api/clip-covers/${c.id}/make`)} className={primary}>
               {c.options?.length ? <><RefreshCw size={15} aria-hidden />Make new covers</> : <><Wand2 size={15} aria-hidden />Make covers</>}
@@ -533,7 +600,7 @@ function Clip({ c, d }: { c: R; d: R }) {
         </div>
       )}
       {c.options?.length > 0 && (
-        <div className="mt-4 grid gap-3 md:grid-cols-3">{(c.options as R[]).map((o) => <Option key={`${o.n}-${o.hook}-${o.accent}`} c={c} o={o} d={d} />)}</div>
+        <div className="mt-4 grid gap-3 md:grid-cols-3">{(c.options as R[]).map((o) => <Option key={`${o.n}-${o.template}-${o.says?.words}-${o.says?.accent}-${o.hook}`} c={c} o={o} d={d} />)}</div>
       )}
       {!working && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -582,9 +649,9 @@ export default function ClipCovers() {
 
       <ol className="mb-6 grid gap-3 md:grid-cols-3" aria-label="How it works">
         {[
-          ['Add clips', 'Choose what they are for (reel cover, YouTube thumbnail or both), then paste a Google Drive link, or put clips in the clips folder and press Check for new clips.'],
+          ['Add clips', 'Choose what they are for (reel cover, YouTube thumbnail or both) and a template for the thumbnails. Then paste a Google Drive link, or put clips in the clips folder and press Check for new clips.'],
           ['Make covers', `Press Make covers. It writes down what is said, takes stills of ${d.host} and the guest from the clip, picks the mood and makes three covers. A few minutes per clip.`],
-          ['Download', 'Change a photo, a picture or the words, or ask for a change in your own words: only that changes. Then download one cover or all three, in 4K, ready to upload.'],
+          ['Download', 'Change a photo, a picture, the words or the template of a thumbnail, or ask for a change in your own words: only that changes. Then download one cover or all three, in 4K, ready to upload.'],
         ].map(([t, s], i) => (
           <li key={t} className="flex gap-3 rounded-2xl border border-line bg-surface p-4">
             <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent-soft font-display text-[14px] font-bold text-accent-strong">{i + 1}</span>
@@ -610,6 +677,7 @@ export default function ClipCovers() {
         </div>
       }>Clips</H2>
       <Problem text={act.err} />
+      {((d.settings?.makes || 'both') !== 'reel' || clips.some((c) => shows(c, 'youtube') && !c.options?.length)) && <Templates d={d} />}
       <DriveLink d={d} />
       {clips.length === 0 && <Empty title="No clips yet." next="Put clips in the clips folder, then press Check for new clips." />}
       <div className="grid gap-4">{clips.map((c) => <Clip key={c.id} c={c} d={d} />)}</div>

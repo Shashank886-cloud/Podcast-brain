@@ -185,3 +185,17 @@ def test_a_transcriber_that_fails_still_says_why(cc, pr, monkeypatch, tmp_path):
     monkeypatch.setenv("PB_TRANSCRIBE_WORKER", str(says))
     cc.make(cid, background=False)
     assert "FFmpeg could not read the sound" in cc.get(cid)["message"]
+
+
+def test_one_picture_for_each_cover_is_found_faster_than_two(cc, pr):
+    """The "Full picture" template: three pictures to find instead of six (58 seconds on the slow Mac)."""
+    pr.begin("a", ["pictures"], "youtube-full")
+    pr.step("a", "pictures")
+    full = _left(cc, pr)
+    pr.begin("a", ["pictures"], "youtube")
+    pr.step("a", "pictures")
+    assert full == 60 and _left(cc, pr) == pr.FIRST["pictures"] == 130
+    _pace(cc, pr, **{"pictures-youtube-full": [30]})                          # its own times count as soon as there are some
+    pr.begin("a", ["pictures"], "youtube-full")
+    pr.step("a", "pictures")
+    assert _left(cc, pr) == 30

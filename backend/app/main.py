@@ -790,7 +790,7 @@ def covers_make_all():
 @app.post("/api/clip-covers/settings")
 def covers_settings(body: dict = Body(...)):
     return _covers(clip_covers.set_settings, inbox_path=body.get("inbox"), style=body.get("style"), brand=body.get("brand"),
-                   typeface=body.get("typeface"), makes=body.get("makes"))
+                   typeface=body.get("typeface"), makes=body.get("makes"), template=body.get("template"))
 
 
 @app.post("/api/clip-covers/cutouts")
@@ -806,6 +806,13 @@ def covers_samples():
 @app.get("/api/clip-covers/font-samples")
 def covers_font_samples():
     return _covers(clip_covers.font_samples)
+
+
+@app.get("/api/clip-covers/templates")
+def covers_templates():
+    """The menu of YouTube thumbnail templates, each shown with stand-ins."""
+    from . import clip_covers_templates
+    return _covers(clip_covers_templates.samples)
 
 
 @app.get("/api/clip-covers/file")
@@ -842,6 +849,20 @@ def covers_host_face(cid: str, body: dict = Body(...)):
 @app.post("/api/clip-covers/{cid}/makes")
 def covers_makes(cid: str, body: dict = Body(...)):
     return _covers(clip_covers.set_makes, cid, str(body.get("makes") or ""))
+
+
+@app.post("/api/clip-covers/{cid}/template")
+def covers_template(cid: str, body: dict = Body(...)):
+    """The template for this clip's next covers."""
+    from . import clip_covers_templates
+    return _covers(clip_covers_templates.choose, cid, str(body.get("template") or ""))
+
+
+@app.post("/api/clip-covers/{cid}/{n}/template")
+def covers_change_template(cid: str, n: int, body: dict = Body(...)):
+    """Another design for one finished thumbnail."""
+    from . import clip_covers_templates
+    return _covers(clip_covers_templates.change, cid, n, str(body.get("template") or ""))
 
 
 @app.post("/api/clip-covers/{cid}/pillar")

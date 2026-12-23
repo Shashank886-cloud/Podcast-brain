@@ -157,6 +157,7 @@ def _state_path() -> Path:
 
 
 def load() -> dict:
+    from . import clip_covers_templates
     p = _state_path()
     st = {} if p.exists() else {"drawn": DRAW_VERSION}
     if p.exists():
@@ -171,6 +172,8 @@ def load() -> dict:
     st["settings"]["style"] = "Blueprint"
     if st["settings"].get("typeface") not in TYPEFACES:
         st["settings"]["typeface"] = DEFAULT_TYPEFACE
+    if st["settings"].get("template") not in clip_covers_templates.TEMPLATES:
+        st["settings"]["template"] = clip_covers_templates.DEFAULT
     if st["settings"].get("brand") in (None, host().upper()):   # the earlier default was the first name alone
         st["settings"]["brand"] = BRAND
     st.setdefault("clips", [])
@@ -236,10 +239,13 @@ def file_path(rel: str) -> Path:
 # ------------------------------------------------------------------ settings
 
 def set_settings(*, inbox_path: str | None = None, style: str | None = None, brand: str | None = None,
-                 typeface: str | None = None, makes: str | None = None) -> dict:
+                 typeface: str | None = None, makes: str | None = None, template: str | None = None) -> dict:
+    from . import clip_covers_templates as templates
     with _lock:
         st = load()
         s = st["settings"]
+        if template is not None:
+            s["template"] = templates.known(template)    # for every clip without a template of its own
         if makes is not None:
             if makes not in MAKES:
                 raise CoverProblem("Choose Reel cover, YouTube thumbnail or Both.")
@@ -347,6 +353,7 @@ def _plain_error(e: Exception) -> str:
 
 def make(cid: str, *, background: bool = True) -> dict:
     """Transcribe (if needed), tag new photos, plan three covers and draw them."""
+    from . import clip_covers_templates as templates
     with _lock:
         if busy():
             raise CoverProblem("Claude is already making covers. Wait for it to finish.")
@@ -355,7 +362,7 @@ def make(cid: str, *, background: bool = True) -> dict:
         if not Path(c["file"]).is_file():
             raise CoverProblem("The clip's file isn't in the folder any more.")
         _running.add(cid)
-        c.update(status="working", started_at=now(), message="Starting…")
+        c.update(status="working", started_at=now(), message="Starting…", template=templates.for_clip(c, st))   # as chosen now
         save(st)
     _start([cid], background)
     return get(cid)
@@ -370,13 +377,14 @@ def make_all_new(*, background: bool = True) -> dict:
 
 def make_these(todo: list[str], *, background: bool = True) -> dict:
     """Make covers for these clips, one after the other."""
+    from . import clip_covers_templates as templates
     with _lock:
         if busy():
             raise CoverProblem("Claude is already making covers. Wait for it to finish.")
         st = load()
         for c in st["clips"]:
             if c["id"] in todo:
-                c.update(status="working" if c["id"] == todo[0] else "new",
+                c.update(template=templates.for_clip(c, st), status="working" if c["id"] == todo[0] else "new",
                          message="Starting…" if c["id"] == todo[0] else "Waiting for the clips before it.")
         _running.update(todo)
         save(st)
@@ -432,11 +440,15 @@ def _make(cid: str):
     from . import clip_covers_progress as progress
     from . import clip_covers_stills
     from . import clip_covers_story
+    from . import clip_covers_templates as templates
     c = get(cid)
     work = root() / "work" / cid
     work.mkdir(parents=True, exist_ok=True)
+    template = templates.for_clip(c)
+    looks = "instagram" in formats_of(c) or templates.PICTURES[template]          # beside a quote there is no picture to find
     progress.begin(cid, ([] if c.get("transcript") else ["words"]) + ([] if c.get("stills") else ["stills", "look"])
-                   + ["plan", "pictures", "draw"], c.get("makes") or "both", seconds_of(Path(c["file"])))
+                   + ["plan", *(["pictures"] if looks else []), "draw"],
+                   (c.get("makes") or "both") + ("" if template == "prints" else f"-{template}"), seconds_of(Path(c["file"])))
     if not c.get("transcript"):
         _step(cid, "words", WRITING_DOWN)
         _update(cid, transcript=transcribe(Path(c["file"]), work, lambda x: _heard(cid, x)))
@@ -481,10 +493,11 @@ def _make(cid: str):
 
 
 def _find_pictures(cid: str, plan: dict, work: Path, guest: str, have: dict | None = None) -> dict:
-    """The pictures each format needs: the one behind the people on the reel cover, and the two at the bottom of the
+    """The pictures each format needs: the one behind the people on the reel cover, and what this clip's template shows on the
     YouTube thumbnail. have: what was found before, when a clip now needs the other format too."""
     from . import clip_covers_progress as progress
     from . import clip_covers_story
+    from . import clip_covers_templates as templates
     progress.step(cid, "pictures")
     bd = {"scene": [], "famous": [], "support": [], **(have or {})}
     looked = set(bd.get("looked") or [])
@@ -494,15 +507,18 @@ def _find_pictures(cid: str, plan: dict, work: Path, guest: str, have: dict | No
             _update(cid, message="Making the picture behind the people on the reel cover…")
         bd.update(find_backdrop(plan, work))
     if "youtube" in formats and "youtube" not in looked:
-        _update(cid, message="Finding the two pictures that tell the story…")
+        sides = templates.PICTURES[templates.for_clip(get(cid))]
+        if sides:
+            _update(cid, message="Finding the two pictures that tell the story…" if len(sides) == 2 else "Finding a strong picture to put behind them…")
         bd["notes"] = []
-        bd["support"] = clip_covers_story.find(plan, work / "backdrop", guest, notes=bd["notes"])
+        bd["support"] = clip_covers_story.find(plan, work / "backdrop", guest, notes=bd["notes"], sides=sides)
     bd["looked"] = sorted(looked | set(formats))
     return bd
 
 
 def _missing(c: dict) -> str:
     """What the editor can add for a better result, in plain words."""
+    from . import clip_covers_templates as templates
     out = ""
     if (c.get("guest") or "").startswith(UNKNOWN):
         out += " The guest's name wasn't in the clip: type it under Guest and it goes on the covers."
@@ -513,8 +529,12 @@ def _missing(c: dict) -> str:
             out += (f" Add your own photo of {', '.join(who)} to People Photos (a folder named after them): a freely "
                     "licensed stand-in is used until then.")
     if "youtube" in formats_of(c):
-        gone = {o["n"]: [side for side in ("left", "right") if (o.get("wanted") or {}).get(side) and not o.get(side)]
-                for o in c["options"]}
+        none = [str(o["n"]) for o in c["options"] if templates.of(o) == "quote" and not o.get("quote") and not o.get("own_words")]
+        if none:
+            out += (f" No line of the guest's was short and strong enough for a quote on cover {_and(none)}, so the headline stands there. "
+                    "Type a quote with Edit words.")
+        gone = {o["n"]: ["behind them" if side == "full" else side for side in templates.PICTURES[templates.of(o)]
+                         if (o.get("wanted") or {}).get(side) and not o.get(side)] for o in c["options"]}
         if any(gone.values()):
             where = ", ".join(f"cover {n} ({' and '.join(sides)})" for n, sides in gone.items() if sides)
             out += f" No good picture was found for {where}: put in your own with Use my own."
@@ -933,7 +953,8 @@ Work out:
          fine; NEVER a real or famous person, never the guest or {host}, and no text, lettering or numbers drawn in.
      Best idea first. [] only when the clip names nothing that can be shown.
    - scene_search: 2 to 4 plain English words to find a stock photo of the same scene if AI can't make it.
-5. options: exactly {n} different covers. Each has:
+5. options: exactly {n} different covers. This time the YouTube thumbnails are made in the "{template}" design, {focus}. Give the
+   other designs' parts too: the editor can switch a finished thumbnail to another design. Each option has:
    - layout: duo ({host} and the guest together), solo (the guest alone, large) or scene (the backdrop leads; people smaller)
    - hook: AT MOST {max_words} WORDS, in ENGLISH ONLY: no Hinglish and no Devanagari, even when the clip is in Hindi
      (translate the idea into natural English). It must make the viewer curious or feel they need to watch. A question is one way, not the only way.
@@ -953,29 +974,7 @@ Work out:
      Take photos with a large face (face_px of 400 or more is best), and never one with head_cut true while another fits.
      "from" says where a photo comes from: one "added by the editor" goes first when its expression fits, then the
      stills from "this clip" (its real reactions), then "another clip with this guest".
-   - story: the story the two photo prints at the BOTTOM of the YouTube thumbnail tell, one of: {stories}. Look for a
-     change first: where the guest, their family or the thing they talk about was, and where it is now. It makes the
-     strongest thumbnail: the left print is the "before", in black and white, and an arrow runs to the right one, the
-     "after". The clip must really tell it, in that order. Only when it tells none: "two sides", two concrete things the
-     clip is about.
-   - left_picture and right_picture: those two pictures, each {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}}.
-     Real photographs are used wherever one can be found. Each is an upright print, a little taller than wide.
-       * show: exactly what is in the picture: ONE clear subject that can be photographed and is understood when it is
-         2 cm wide (a place, an object, an event, an achievement). Together with the hook, the two must tell the story in
-         a second. Meaning before decoration: nothing generic, no symbols, no text in it. Name a thing or a place many
-         people have photographed, not a count, an arrangement or a staged moment ("a glass of whisky", not "three
-         glasses in a row"; "a city at night from above", not "a torn letter on a doorstep").
-       * articles: 3 to 5 exact titles of English Wikipedia articles whose own photos show it: the thing, the place or the
-         event itself, the closest one first (["Whisky", "Old fashioned glass", "Bar"]). Most pictures come from
-         there, so choose things that have a well-illustrated article.
-       * search: 2 searches for a photo library, each 1 or 2 plain English nouns ("whisky glass"); longer ones find nothing.
-       * who: the full name, only if it must be a real photo of a real person (never AI); else "", and then no
-         recognisable face belongs in it. When the guest is famous, put them in the story: a real photo of the guest at
-         another moment of their life is the strongest "after" (receiving an award, at a premiere, on stage). Then who is
-         the guest, their own article comes first in articles, and show says the occasion ("Taapsee Pannu at a film
-         award"). At most one of the two prints shows the guest, and never {host}.
-       * from: the exact words in the transcript it comes from.
-     The three options use different pictures.
+{ideas}
    - why: a few words on the psychology this option uses
    Make the three options genuinely different (a different hook angle, and a different layout or photo).
 {changes}
@@ -985,8 +984,19 @@ Answer with one JSON block and nothing after it:
   "backdrop": {{"famous": [], "scene_ideas": [{{"picture": "...", "from": "..."}}], "scene_search": ""}},
   "options": [{{"layout": "duo", "hook": "...", "accent": "...", "host_photo": "...", "guest_photo": "...",
     "story": "two sides", "left_picture": {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}},
-    "right_picture": {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}}, "why": "..."}}]}}
+    "right_picture": {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}},
+    "quote": {{"words": "...", "accent": "...", "from": "..."}},
+    "full_picture": {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}}, "why": "..."}}]}}
 ```"""
+
+
+def plain(s: str) -> str:
+    """Only the words, for comparing two texts."""
+    return " ".join(re.sub(r"[^\w₹%$]+", " ", s.lower()).split())
+
+
+def _and(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
 def words(hook: str) -> list[str]:
@@ -1037,8 +1047,11 @@ def accent_split(hook: str, accent: str) -> tuple[str, str]:
     return " ".join(ws[:len(ws) - n]), " ".join(ws[len(ws) - n:])
 
 
-def check_plan(p: dict, st: dict) -> list[str]:
+def check_plan(p: dict, st: dict, c: dict | None = None, *, parts: bool = True) -> list[str]:
+    """What is wrong with a plan, for this clip's template. parts: also the pictures or the quote that template needs."""
     from . import clip_covers_story
+    from . import clip_covers_templates as templates
+    template = templates.for_clip(c, st) if c else templates.DEFAULT
     probs = []
     if p.get("mood") not in MOODS:
         probs.append(f"mood must be one of {', '.join(MOODS)}.")
@@ -1063,7 +1076,8 @@ def check_plan(p: dict, st: dict) -> list[str]:
             elif k and st["photos"][k].get("expression") in WRONG_FOR.get(p.get("mood"), ()):
                 probs.append(f"Option {i}: {role} \"{k}\" is {st['photos'][k]['expression']}, which is the wrong emotion "
                              f"for a {p.get('mood')} clip.")
-        probs += clip_covers_story.problems(o, i)
+        if parts:
+            probs += clip_covers_story.problems(o, i) if template == "prints" else templates.problems(o, i, template, templates.said_in(c))
     return probs
 
 
@@ -1099,8 +1113,10 @@ def _fix_hooks(plan: dict, folder: Path, typed: dict) -> None:
 
 def _plan(cid: str, work: Path) -> dict:
     from . import clip_covers_story
+    from . import clip_covers_templates as templates
     c = get(cid)
     st = load()
+    template = templates.for_clip(c, st)
     folder = work / "plan"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "transcript.txt").write_text(f"# Clip: {c['name']}\n" + transcript_text(c) + "\n", encoding="utf-8")
@@ -1128,18 +1144,19 @@ def _plan(cid: str, work: Path) -> dict:
             else f"The guest is {c['guest']}." if shown_guest(c)
             else f"The guest's name isn't known: answer \"{c['guest']}\" as the guest, and never write that in a hook.")
     text = PLAN_PROMPT.format(host=host(), guests=", ".join(guests) or "(none yet)", guest_hint=hint, moods=", ".join(MOODS),
-                              n=OPTIONS, max_words=MAX_WORDS, changes=changes, stories=", ".join(clip_covers_story.STORIES),
+                              n=OPTIONS, max_words=MAX_WORDS, changes=changes, template=templates.TEMPLATES[template]["label"],
+                              focus=templates.FOCUS[template], ideas="\n".join(f"   - {templates.ask_for(k)}" for k in templates.TEMPLATES),
                               pillars="; ".join(f"{k} ({v['about']})" for k, v in PILLARS.items()))
     plan = with_typed(_json(_ask(folder, text)))
     for _ in range(MAX_FIX_TURNS):
-        probs = check_plan(plan, st)
+        probs = check_plan(plan, st, c)
         if not probs:
             break
         plan = with_typed(_json(_ask(folder, text + "\n\nYour last answer was:\n```json\n" + json.dumps(plan, ensure_ascii=False)
                                      + "\n```\nYour plan has these problems. Fix them and answer with the whole plan again as one JSON block:\n"
                                      + "\n".join(f"- {x}" for x in probs))))
     _fix_hooks(plan, folder, typed)
-    hard = [x for x in check_plan(plan, st) if "hook" in x or "layout" in x or "exactly" in x or x.startswith("mood")]
+    hard = [x for x in check_plan(plan, st, c, parts=False) if "hook" in x or "layout" in x or "exactly" in x or x.startswith("mood")]
     if plan.get("pillar") not in PILLARS:
         plan["pillar"] = "other"
     if hard:
@@ -1157,6 +1174,9 @@ def _plan(cid: str, work: Path) -> dict:
                         "scene_search": str(b.get("scene_search") or "").strip()[:60]}
     for o in plan["options"]:
         clip_covers_story.tidy(o)
+        templates.tidy(o, templates.said_in(c))
+    if template != "prints":                           # what this design can't do without is asked for once more, on its own
+        templates.fill(dict(enumerate(plan["options"], 1)), template, folder, c, plan.get("why") or "")
     return plan
 
 
@@ -1335,6 +1355,7 @@ def _fresh(person: str, mood: str, st: dict, role: str, want: str, used: set, c:
 
 
 def _option_from(o: dict, n: int, bd: dict, plan: dict, c: dict, st: dict, used: dict | None = None) -> dict:
+    from . import clip_covers_templates as templates
     mood, guest = plan["mood"], c.get("guest")
     used = used if used is not None else {"host": set(), "guest": set()}
     hp = o.get("host_photo") if o.get("host_photo") in st["photos"] else ""
@@ -1350,19 +1371,20 @@ def _option_from(o: dict, n: int, bd: dict, plan: dict, c: dict, st: dict, used:
     return {"n": n, "layout": lay, "hook": (o.get("hook") or "").strip(), "accent": (o.get("accent") or "").strip(),
             "own_words": bool(o.get("own_words")), "why": o.get("why") or "", "host_photo": hp, "guest_photo": gp,
             "scene": (n - 1) % k if k else None,      # each option its own picture idea
-            "famous": [0 if f["pictures"] else None for f in bd["famous"]], "draft": None, **_story_of(o, n, bd)}
+            "famous": [0 if f["pictures"] else None for f in bd["famous"]], "draft": None,
+            **_story_of(o, n, bd, templates.for_clip(c, st))}
 
 
-def _story_of(o: dict, n: int, bd: dict) -> dict:
-    """The YouTube side of an option: its two pictures at the bottom, the arrow and the word colours."""
+def _story_of(o: dict, n: int, bd: dict, template: str = "prints") -> dict:
+    """The YouTube side of an option: its template, the pictures and the quote for it, the arrow and the word colours."""
     from . import clip_covers_youtube as yt
     sup = bd.get("support") or []
     mine = sup[n - 1] if n <= len(sup) else {}
     story = o.get("story") if o.get("story") in yt.STORIES else "two sides"
-    return {"story": story, "arrow": yt.STORIES[story], "colours": yt.DEFAULT_COLOURS,
+    return {"template": template, "quote": o.get("quote"), "story": story, "arrow": yt.STORIES[story], "colours": yt.DEFAULT_COLOURS,
             "box": yt.box_for(o.get("hook") or "", o.get("accent") or "", n),
-            "wanted": {side: o.get(f"{side}_picture") for side in ("left", "right")},
-            **{side: (mine.get(side) or [None])[0] for side in ("left", "right")}}
+            "wanted": {side: o.get(f"{side}_picture") for side in ("left", "right", "full")},
+            **{side: (mine.get(side) or [None])[0] for side in ("left", "right", "full")}}
 
 
 # ------------------------------------------------------------------ editing an option
@@ -1518,8 +1540,9 @@ def _fit_phones(cid: str, work: Path) -> None:
     "Why foreigners never leave?" failed the phone test, and Shashank said "fix it", 2026-12-16). A new hook is kept
     only if it breaks no hook rule and reads on a phone; otherwise the old one stays and its check shows the failure. Words the
     editor typed are never changed: the check just shows that they are small."""
-    c = get(cid)
-    bad = [o for o in c["options"] if _fails_phone(o) and not o.get("own_words")]
+    from . import clip_covers_templates as templates
+    c = get(cid)                                       # a quote is never rewritten either: it is what the guest said
+    bad = [o for o in c["options"] if _fails_phone(o) and not o.get("own_words") and not templates.words_on(o)[2]]
     if not bad:
         return
     _update(cid, message="Making a hook shorter so it reads on a phone…")
@@ -1666,6 +1689,12 @@ def _in_a_name(text: str, most: int = 60) -> str:
     return " ".join(re.sub(r"[^\w\- ']+", " ", text or "").split())[:most].strip()
 
 
+def _says(o: dict, fmt: str) -> str:
+    """The words on a cover: a thumbnail with a quote has other words than the reel cover."""
+    from . import clip_covers_templates as templates
+    return templates.words_on(o)[0] if fmt == "youtube" else o.get("hook") or ""
+
+
 def is_saved(c: dict, o: dict) -> bool:
     """Whether this cover, exactly as it looks now, is in Final Covers for every format the clip is for."""
     s = o.get("saved") or {}
@@ -1690,7 +1719,7 @@ def save_covers(cid: str, numbers: list[int] | None = None) -> dict:
         # formats this clip is for.
         files = {}
         for fmt in formats_of(c):
-            dest = final_dir() / f"{clip} - {FILE_LABEL[fmt]} {o['n']} - {_in_a_name(o.get('hook') or '') or 'cover'} (4K).jpg"
+            dest = final_dir() / f"{clip} - {FILE_LABEL[fmt]} {o['n']} - {_in_a_name(_says(o, fmt)) or 'cover'} (4K).jpg"
             save_4k(render(c, o, scale=K4_SCALE[fmt], st=st, fmt=fmt), dest)
             files[fmt] = _rel(dest)
         new[o["n"]] = {"files": files, "look": [o.get("draft"), o.get("youtube_draft")]}
@@ -1725,7 +1754,7 @@ def _write_credits(c: dict, clip: str) -> str:
                 f" ({p['credit'].get('license') or 'own library'}) {p['credit'].get('url') or ''}".strip()
                 for p in used.values() if p.get("source") not in ("folder", "own")]
         if mine:
-            lines += [f"Cover {o['n']}, \"{o.get('hook')}\":", *mine, ""]
+            lines += [f"Cover {o['n']}, \"{_says(o, formats_of(c)[-1])}\":", *mine, ""]
         asked = asked or any(str(p["credit"].get("license") or "").startswith("CC BY") for p in used.values())
     f = final_dir() / f"{clip} - picture credits.txt"
     if lines:
@@ -2247,6 +2276,7 @@ def set_makes(cid: str, makes: str, *, background: bool = True) -> dict:
 
 def _other_format(cid: str) -> None:
     from . import clip_covers_progress as progress
+    from . import clip_covers_story
     c = get(cid)
     before = c.get("editing") or {"status": "ready", "message": ""}
     progress.begin(cid, ["pictures", "draw"], "one more")
@@ -2257,8 +2287,8 @@ def _other_format(cid: str) -> None:
         x["backdrop"] = bd
         k = len(bd["scene"])
         for o, planned in zip(x["options"], c["plan"]["options"]):
-            if not o.get("left") and not o.get("right"):
-                o.update({f: v for f, v in _story_of(planned, o["n"], bd).items() if f in ("left", "right")})
+            if not any(o.get(side) for side in clip_covers_story.PLACES):
+                o.update({f: v for f, v in _story_of(planned, o["n"], bd).items() if f in clip_covers_story.PLACES})
             if o.get("scene") is None and k:
                 o["scene"] = (o["n"] - 1) % k
             o["famous"] = o.get("famous") or [0 if f["pictures"] else None for f in bd["famous"]]
@@ -2691,6 +2721,7 @@ def install_cutouts(*, background: bool = True) -> dict:
 def status() -> dict:
     from . import clip_covers_progress as progress
     from . import clip_covers_story
+    from . import clip_covers_templates as templates
     from . import clip_covers_youtube as yt
     busy()
     st = load()
@@ -2707,19 +2738,22 @@ def status() -> dict:
         x["file_found"] = Path(c["file"]).is_file()
         x["progress"] = progress.of(c["id"], st) if c["status"] == "working" else None
         x["pillar"] = pillar_of(c)
+        x["next_template"] = templates.for_clip(c, st)
         for o in x.get("options") or []:
+            o["template"] = templates.of(o)
+            o["says"] = dict(zip(("words", "accent", "quote"), templates.words_on(o)))
             o["host_photo_file"] = photos.get(o.get("host_photo") or "", {}).get("file")
             o["guest_photo_file"] = photos.get(o.get("guest_photo") or "", {}).get("file")
             o["word_count"] = len(words(o.get("hook") or ""))
             o["pictures"] = _pictures_used(c, o, "instagram")
             o["is_saved"] = is_saved(c, o)
-            for side in ("left", "right"):
+            for side in clip_covers_story.PLACES:
                 o[f"{side}_found"] = len(clip_covers_story._found(c, o["n"], side))
         clips.append(x)
     return {"folder": str(root()), "inbox": str(inbox()), "inbox_custom": bool(st["settings"].get("inbox")),
             "photos_folder": str(photos_dir()), "final_folder": str(final_dir()), "host": host(),
             "settings": st["settings"], "styles": {k: v["about"] for k, v in STYLES.items()},
-            "makes": {k: v["label"] for k, v in MAKES.items()},
+            "makes": {k: v["label"] for k, v in MAKES.items()}, "templates": templates.TEMPLATES,
             "typefaces": {k: {"label": v["label"], "about": v["about"]} for k, v in TYPEFACES.items()},
             "pillars": {k: {"label": v["label"], "about": v["about"], "colour": "#%02x%02x%02x" % v["colour"]} for k, v in PILLARS.items()},
             "moods": list(MOODS), "layouts": list(LAYOUTS), "max_words": MAX_WORDS,

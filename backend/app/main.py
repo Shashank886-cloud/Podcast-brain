@@ -902,7 +902,7 @@ def covers_look(cid: str, n: int, body: dict = Body(...)):
     """The YouTube headline's colours, and the arrow between the two pictures."""
     from . import clip_covers_edits
     return _covers(clip_covers_edits.set_look, cid, n, colours=body.get("colours"),
-                   arrow=body["arrow"] is True if "arrow" in body else None)
+                   arrow=body["arrow"] is True if "arrow" in body else None, box=body.get("box"))
 
 
 @app.post("/api/clip-covers/{cid}/{n}/backdrop")
@@ -924,6 +924,23 @@ def covers_layout(cid: str, n: int, body: dict = Body(...)):
 @app.post("/api/clip-covers/{cid}/{n}/pick")
 def covers_pick(cid: str, n: int):
     return _covers(clip_covers.pick, cid, n)
+
+
+@app.post("/api/clip-covers/{cid}/save-all")
+def covers_save_all(cid: str):
+    """Every cover of the clip in 4K in Final Covers, ready to download."""
+    return _covers(clip_covers.save_covers, cid)
+
+
+@app.get("/api/clip-covers/{cid}/download")
+def covers_download(cid: str, n: int | None = None):
+    """The saved covers of a clip (or one of them): a picture, or a zip when there are more."""
+    from urllib.parse import quote
+    name, what = _covers(clip_covers.download, cid, n)
+    head = {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"}
+    if isinstance(what, bytes):
+        return Response(what, media_type="application/zip", headers=head)
+    return FileResponse(what, media_type="image/jpeg", headers=head)
 
 
 @app.get("/api/search")

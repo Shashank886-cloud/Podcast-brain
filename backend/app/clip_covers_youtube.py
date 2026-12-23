@@ -27,27 +27,40 @@ from . import clip_covers as cc
 W, H = 1280, 720
 DEEP_RED = (178, 18, 30)
 WHITE, BLACK = (250, 249, 246), (14, 14, 15)
-# The word colours the prompt allows: (the small lines, the payoff word, the block behind the payoff, a light panel
-# behind all the words). White + deep red is the default, on the dark studio.
+RED_INK = (214, 26, 40)       # the brush stroke and the arrow: the same red, a little lighter, so thin lines show
+# The word colours the prompt allows: the small lines, the payoff word, the box, the words in the box, the brush stroke, the arrow;
+# "wall" is a light wall behind them both instead of the dark studio. White + deep red is the default.
 COLOURS = {
-    "white-red": {"label": "White and deep red", "small": WHITE, "big": WHITE, "block": DEEP_RED, "panel": None},
-    "black-red": {"label": "Black and deep red", "small": BLACK, "big": DEEP_RED, "block": None, "panel": WHITE},
-    "black-white": {"label": "Black and white", "small": WHITE, "big": BLACK, "block": WHITE, "panel": None},
+    "white-red": {"label": "White and deep red", "small": WHITE, "big": WHITE, "box": DEEP_RED, "boxed": WHITE, "stroke": RED_INK,
+                  "arrow": RED_INK, "wall": None},
+    "black-red": {"label": "Black and deep red, on a light wall", "small": BLACK, "big": DEEP_RED, "box": DEEP_RED, "boxed": WHITE,
+                  "stroke": RED_INK, "arrow": RED_INK, "wall": (238, 234, 231)},
+    "black-white": {"label": "Black and white", "small": WHITE, "big": WHITE, "box": WHITE, "boxed": BLACK, "stroke": WHITE,
+                    "arrow": BLACK, "wall": None},
 }
 DEFAULT_COLOURS = "white-red"
+# Which words stand in the red box: the payoff word, or the first line with the payoff huge under it. The examples use both.
+BOXES = {"main": "the main word", "first": "the first line"}
 # The stories two supporting pictures can tell (section 7 of the prompt), and whether an arrow joins them.
 STORIES = {"failure to success": True, "old to new": True, "middle class to wealth": True, "rejection to success": True,
            "movie to real life": True, "two sides": False}
 
-FACE_H, FACE_TOP = 300, 150               # both faces, always the same size
-SPOTS = {"guest": 175, "host": 1110}      # face centres
-KEEP_CLEAR = {"guest": 304, "host": 976}  # heads and hands stay outside the words' column
-CX_LIMIT = {"guest": 124, "host": 1158}   # how far out a person may move for that, so the frame never cuts the face
+FACE_H, FACE_TOP = 330, 124               # both faces, always the same size: close, with the hair just inside the frame
+SPOTS = {"guest": 208, "host": 1118}      # face centres
+KEEP_CLEAR = {"guest": 338, "host": 982}  # heads and hands stay outside the words' column
+CX_LIMIT = {"guest": 176, "host": 1132}   # how far out a person may move for that, so the frame never cuts the face
+FACE_W = 0.80                             # half a face with its ear, as a share of FACE_H / 2: what the words must stay off
 ARM = 190      # an arm reaching further than this into the words' column shows between the words: 234 and up for a stretched
                # one, 150 at most for shoulders and hands at the chin (24 stills of Sharry's clip 8)
-WORDS = {"cx": 640, "y0": 40, "y1": 418, "maxw": 640}
-PAYOFF = 235                  # the biggest a short payoff word gets ("HIT"), so its block keeps clear of the shoulders
-CARDS = {"y": 446, "w": 246, "h": 172, "gap": 34, "arrow_gap": 62, "one": (326, 178)}
+WORDS = {"cx": 660, "y0": 30, "y1": 366, "maxw": 640}
+CAPS = {"line": 66, "payoff": 168}        # the tallest the capitals of a small line and of the payoff word get
+SQUEEZE = 0.72                            # how narrow a long payoff word may be drawn, so it stays tall ("MANIFESTATION")
+UNDER = 38                                # room for the brush stroke under the words
+# The two prints: middle, size and tilt in degrees (they lean away from each other). One on its own is wider.
+PRINTS = {"left": (503, 551, 232, 262, 7.5), "right": (798, 551, 256, 280, -6.5), "one": (655, 552, 322, 262, -3.5)}
+EDGE = 7                                  # their white edge
+HEAVIER = 0.012                           # the letters are drawn this much of their size wider on both sides
+GAP = 1.15                                # and this share of that further apart, so they never touch
 LIGHT = 1.2                               # how much of the studio's own light is left behind them
 LAYER_VERSION = 1                         # bump when the cut-out below changes, so it is made again
 
@@ -168,28 +181,41 @@ def _place(st: dict, key: str, who: str) -> dict | None:
     a = np.asarray(lay["a"].reduce(4), np.uint8) > 128
     fcx, fy = (x + w / 2) * iw, y * ih
 
-    def reach(from_y: float, to_y: float, share: float) -> float | None:
-        """How far the person comes towards the middle between two heights, measured from the centre of their face."""
-        rows = a[max(0, int((fy + (from_y - FACE_TOP) / r) / 4)):max(0, int((fy + (to_y - FACE_TOP) / r) / 4)) + 1]
+    def reach(from_y: float, to_y: float, share: float, of=None) -> float | None:
+        """How far the person (or the given part of them) comes towards the middle between two heights, measured from the centre
+        of their face."""
+        rows = (a if of is None else of)[max(0, int((fy + (from_y - FACE_TOP) / r) / 4)):max(0, int((fy + (to_y - FACE_TOP) / r) / 4)) + 1]
         rows = rows[rows.any(axis=1)] if rows.size else rows
         if not rows.size:
             return None
         rows = rows[:, ::-1] if who == "guest" else rows
         edge = np.percentile(np.argmax(rows, axis=1), 100 - share) * 4       # from the side nearest the middle
         return (iw - edge - fcx if who == "guest" else fcx - edge) * r
-    # the head stays clear of the words; a hand at the chin nearly; the slope of a shoulder may run under them
-    head = reach(WORDS["y0"], FACE_TOP + 0.62 * FACE_H, 97)
+    # the face stays clear of the words and a hand at the chin nearly; hair and the slope of a shoulder may run under them
+    head = FACE_W * FACE_H / 2
     low = reach(FACE_TOP + 0.62 * FACE_H, WORDS["y1"], 50)
-    most = max([v for v in (head, low - 25 if low is not None else None) if v is not None] or [0.0])
+    most = max(head, low - 45 if low is not None else 0.0)
     cx = (max(CX_LIMIT[who], min(SPOTS[who], KEEP_CLEAR[who] - most)) if who == "guest"
           else min(CX_LIMIT[who], max(SPOTS[who], KEEP_CLEAR[who] + most)))
-    far = reach(WORDS["y0"], WORDS["y1"] + 25, 98) or 0.0
+    light = np.asarray(lay["pre"].reduce(4).convert("L"), np.uint8) > 112      # dark hair behind the words is fine, a hand isn't
+    far = reach(WORDS["y0"], WORDS["y1"] + 25, 98, a & light[: a.shape[0], : a.shape[1]]) or 0.0
     arm = cx + far - KEEP_CLEAR[who] if who == "guest" else KEEP_CLEAR[who] - (cx - far)
     top = FACE_TOP
     if a[:2].any() and fy * r < FACE_TOP:               # the photo cuts the head off
         top = max(60, fy * r)
     return {"who": who, "lay": lay, "r": r, "x0": cx - fcx * r, "y0": top - fy * r, "cx": cx, "top": top,
-            "edge": cx + (head or 0) if who == "guest" else cx - (head or 0), "arm": bool(arm > ARM)}
+            "edge": cx + head if who == "guest" else cx - head, "arm": bool(arm > ARM)}
+
+
+def _light_wall(colour: tuple, w: int, h: int):
+    """A light plaster wall: brightest behind the words, a little shade at the sides, and just enough unevenness to look real."""
+    import cv2  # noqa: PLC0415
+    import numpy as np  # noqa: PLC0415
+    xs, ys = np.linspace(0, W, w, dtype=np.float32)[None, :], np.linspace(0, H, h, dtype=np.float32)[:, None]
+    shade = 1.02 - 0.10 * ((xs - WORDS["cx"]) / 640) ** 2 - 0.05 * (ys / H)
+    rough = np.random.default_rng(3).normal(0, 1, (90, 160)).astype(np.float32)
+    rough = cv2.resize(cv2.GaussianBlur(rough, (0, 0), 2.2), (w, h), interpolation=cv2.INTER_CUBIC)
+    return np.clip(np.float32(colour) * (shade + 0.02 * rough)[..., None], 0, 255).astype(np.float32)
 
 
 def _wall(people: list[dict], w: int, h: int, s: float):
@@ -252,145 +278,233 @@ def _add_person(canvas, p: dict, s: float) -> None:
 
 # ------------------------------------------------------------------ the words
 
-def _headline(canvas: Image.Image, hook: str, accent: str, colours: str, s: float) -> tuple[dict, tuple]:
-    """The words in up to three lines, the payoff word huge, by the text checklist (leading, alignment, contrast,
-    hierarchy, tracking). No shadow, outline or glow. They keep their place when the pictures below change or are taken off.
+def box_for(hook: str, accent: str, n: int) -> str:
+    """Which words get the box on a new cover: covers take turns, so three of them don't look the same. The first line only when
+    the payoff comes last, as in the examples."""
+    top, _, bottom = cc.three_lines(hook, accent)
+    return "first" if n % 2 and top and not bottom and top.upper() not in ("A", "AN") else "main"
+
+
+def _headline(canvas: Image.Image, hook: str, accent: str, colours: str, s: float, boxed: str = "main") -> tuple[dict, tuple]:
+    """The words in up to three lines, the payoff word huge, by the text checklist (leading, alignment, contrast, hierarchy,
+    tracking). No shadow, outline or glow. They keep their place when the pictures below change or are taken off.
     Returns the checklist and the box the words take."""
     import numpy as np  # noqa: PLC0415
     top, big, bottom = (cc._caps_text(t) for t in cc.three_lines(hook, accent))
     if top in ("A", "AN"):                             # never a lone "A" on a line of its own
         top, big = "", f"{top} {big}"
     look = COLOURS.get(colours) or COLOURS[DEFAULT_COLOURS]
-    tf = cc.TYPEFACES["oswald"]
-    fam, wt = tf["file"], tf["weight"]
+    bar = boxed == "first" and bool(top)               # the box is behind the first line, else behind the payoff word
+    block = not bar
     d = ImageDraw.Draw(canvas)
-    margin = 24 if look["panel"] else 0
-    cx, maxw = WORDS["cx"] * s, (WORDS["maxw"] - 2 * margin) * s
-    y0, y1 = (WORDS["y0"] + margin) * s, (WORDS["y1"] - margin) * s
-    block = look["block"] is not None
-    # 0.89: with the red block's own margin (up to 34 units a side) it still ends inside the words' column
-    size_b = cc._fit_size(d, big, wt, round(maxw * (0.89 if block else 1)), round(PAYOFF * s), round(60 * s), 0, fam) if big else 0
-    track = 0.02
+    cx, maxw = WORDS["cx"] * s, WORDS["maxw"] * s
+    y0, y1 = WORDS["y0"] * s, WORDS["y1"] * s
 
-    def small(text: str, most: float) -> int:
-        if not text:
-            return 0
-        z = min(round(most * s), round(size_b / 1.7))
-        return cc._fit_size(d, text, wt, round(maxw * 0.96), z, round(30 * s), z * track, fam)
-    for _ in range(8):             # a short payoff ("3?") could grow taller than the words' place: smaller until it fits
-        size_t, size_u = small(top, 104), small(bottom, 120)
-        f_b, f_t, f_u = (cc.font(fam, z, wt) if z else None for z in (size_b, size_t, size_u))
-        cap_b, cap_t, cap_u = (cc._cap(f) if f else 0 for f in (f_b, f_t, f_u))
-        pad = round(cap_b * 0.13) if block else 0
-        caps = [c for c in (cap_t, cap_u) if c]
-        gap = round(0.30 * min(caps)) if caps else 0
-        total = cap_b + 2 * pad + sum(c + gap for c in caps)
-        if total <= y1 - y0 or not big:
+    def fit(text: str, cap: float, width: float, narrow: float = 1.0) -> tuple:
+        """(font, how much heavier it is drawn, its capitals' height, its width, how narrow) for a line this tall at most."""
+        z = round(cap * s / 0.81)
+        while True:
+            f = cc.font("Oswald", z, "Bold")
+            q = 1.0
+            for _ in range(3):                         # narrower letters are drawn heavier, so their stems stay as strong
+                k = max(1, round(z * (HEAVIER + 0.05 * (1 - q))))
+                wide = d.textlength(text, font=f) + 2 * k + GAP * 2 * k * (len(text) - 1)
+                q = max(narrow, min(1.0, width / wide))
+            if wide * q <= width + 1 or z <= 12:
+                return f, k, cc._cap(f), wide * q, q
+            z = min(z - 1, int(z * width / (wide * q)))
+    scale = 1.0
+    for _ in range(12):
+        B = fit(big, CAPS["payoff"] * scale, maxw * (0.93 if block else 1), SQUEEZE) if big else None
+        small = min(CAPS["line"] * scale, (B[2] / s / 1.75) if B else 999)
+        T, U = (fit(x, small, maxw * (0.93 if x is top and bar else 0.96)) if x else None for x in (top, bottom))
+        pad_b, pad_t = round(B[2] * 0.13) if block and B else 0, round(T[2] * 0.24) if bar and T else 0
+        caps = [x[2] for x in (T, U) if x]
+        gap = round(0.24 * min(caps)) if caps else 0
+        total = (B[2] + 2 * pad_b if B else 0) + sum(c + gap for c in caps) + 2 * pad_t
+        if total <= y1 - y0:
             break
-        size_b = max(1, int(size_b * (y1 - y0) / total) - 1)
+        scale *= max(0.8, (y1 - y0) / total) * 0.995
     y = y0 + max(0.0, (y1 - y0 - total) / 2)
-    y_top = y
-    widths = [d.textlength(big, font=f_b) if big else 0]
-    for text, f, z in ((top, f_t, size_t), (bottom, f_u, size_u)):
-        widths.append(d.textlength(text, font=f) + z * track * (len(text) - 1) if text else 0)
-    side = round(cap_b * 0.14)
-    half = max(widths[0] / 2 + (side if block else 0), widths[1] / 2, widths[2] / 2)
-    box = (cx - half, y_top, cx + half, y_top + total)
-    if look["panel"]:
-        box = (box[0] - margin * s, box[1] - margin * s, box[2] + margin * s, box[3] + margin * s)
-        d.rectangle(box, fill=look["panel"])
-    behind = np.asarray(canvas.crop(tuple(round(v) for v in box)).convert("RGB"), np.float32).reshape(-1, 3)
-    ground = tuple(float(v) for v in np.percentile(behind, 95 if sum(look["small"]) > 380 else 5, axis=0))
-    centres = []
+    side_b, side_t = round(B[2] * 0.15) if block and B else 0, round(T[2] * 0.42) if bar and T else 0
+    half = max((x[3] / 2 + e for x, e in ((T, side_t), (B, side_b), (U, 0)) if x), default=0)
+    box = (cx - half, y, cx + half, y + total)
+    centres, reads = [], []
 
-    def line(text, f, z, col, tr):
-        cc._spaced(d, cx, y, text, f, col, z * tr)
-        m = f.getbbox(text)
-        centres.append(cx + ((m[0] + m[2]) / 2 - d.textlength(text, font=f) / 2) * (1 if tr == 0 else 0))
-    if top:
-        y += cap_t
-        line(top, f_t, size_t, look["small"], track)
-        y += gap
-    if big:
+    def line(text: str, x: tuple, y: float, colour) -> None:
+        """One line of capitals, drawn a little heavier than the font: wider, not rounder, so its corners stay crisp."""
+        import cv2  # noqa: PLC0415
+        f, k, cap, _, q = x
+        m = f.getbbox(text, anchor="ls")
+        ink = Image.new("L", (m[2] - m[0] + round(2 * k * (1 + GAP * len(text))) + 4, m[3] - m[1] + 2), 0)
+        pen = ImageDraw.Draw(ink)
+        for i, ch in enumerate(text):                  # each letter a little further on, so the heavier ones never touch
+            at = f.getlength(text[: i + 1]) - f.getlength(ch) + i * GAP * 2 * k
+            pen.text((1 + k - m[0] + at, 1 - m[1]), ch, font=f, fill=255, anchor="ls")
+        ink = Image.fromarray(cv2.dilate(np.asarray(ink), np.ones((1, 2 * k + 1), np.uint8)))
+        ink = ink.crop((ink.getbbox()[0], 0, ink.getbbox()[2], ink.height)) if ink.getbbox() else ink      # centred by its ink
+        if q < 1:
+            ink = ink.resize((max(1, round(ink.width * q)), ink.height), Image.LANCZOS)
+        left = round(cx - ink.width / 2)
+        behind = np.asarray(canvas.crop((left, round(y), left + ink.width, round(y + cap))).convert("RGB"), np.float32).reshape(-1, 3)
+        ground = np.percentile(behind, 92 if cc._lum(colour) > 0.3 else 8, axis=0)      # the part of it that is hardest to read on
+        reads.append(cc._ratio(cc._lum(colour), cc._lum(tuple(float(v) for v in ground))))
+        canvas.paste(colour, (left, round(y + cap) + m[1] - 1), ink)
+        centres.append(left + ink.width / 2)
+    if T:
+        if bar:
+            d.rectangle((cx - T[3] / 2 - side_t, y, cx + T[3] / 2 + side_t, y + T[2] + 2 * pad_t), fill=look["box"])
+        line(top, T, y + pad_t, look["boxed"] if bar else look["small"])
+        y += T[2] + 2 * pad_t + gap
+    if B:
         if block:
-            d.rectangle((cx - widths[0] / 2 - side, y, cx + widths[0] / 2 + side, y + cap_b + 2 * pad), fill=look["block"])
-        y += pad + cap_b
-        line(big, f_b, size_b, look["big"], 0)
-        y += pad
-    if bottom:
-        y += gap + cap_u
-        line(bottom, f_u, size_u, look["small"], track)
-    big_on = cc._ratio(cc._lum(look["big"]), cc._lum(look["block"] or look["panel"] or ground))
-    small_on = cc._ratio(cc._lum(look["small"]), cc._lum(ground)) if caps else 99.0
+            d.rectangle((cx - B[3] / 2 - side_b, y, cx + B[3] / 2 + side_b, y + B[2] + 2 * pad_b), fill=look["box"])
+        line(big, B, y + pad_b, look["boxed"] if block else look["big"])
+        y += B[2] + 2 * pad_b
+    if U:
+        line(bottom, U, y + gap, look["small"])
+    big_on = reads[1 if T else 0] if B else 99.0
+    small_on = min([r for i, r in enumerate(reads) if not B or i != (1 if T else 0)], default=99.0)
     worst = min(big_on, small_on)
     off = max(centres) - min(centres) if len(centres) > 1 else 0
-    others = [z for z in (size_t, size_u) if z]
     rep = {
-        "hierarchy": {"ok": not others or size_b >= 1.5 * max(others) - 1,
-                      "note": f"payoff {size_b} px, other lines {', '.join(str(z) for z in others) or 'none'} px"},
-        "tracking": {"ok": True, "note": f"{tf['label']}: small lines {track:.0%} of their size, payoff 0%"},
-        "leading": {"ok": not caps or 0.15 * min(caps) <= gap <= 0.45 * min(caps), "note": f"{gap} px between the lines"},
+        "hierarchy": {"ok": not caps or not B or B[2] >= 1.5 * max(caps) - 1,
+                      "note": f"payoff {round(B[2]) if B else 0} px tall, other lines {', '.join(str(round(z)) for z in caps) or 'none'} px"},
+        "tracking": {"ok": True, "note": "Oswald, drawn a little heavier, letters evenly close"},
+        "leading": {"ok": not caps or 0.12 * min(caps) <= gap <= 0.45 * min(caps), "note": f"{gap} px between the lines"},
         "alignment": {"ok": off <= max(2, canvas.width * 0.01),
                       "note": "all lines centred" if off <= max(2, canvas.width * 0.01) else f"lines {off:.0f} px apart"},
         "contrast": {"ok": worst >= cc.MIN_CONTRAST, "note": f"payoff {big_on:.1f} to 1"
-                     + (f", other lines {small_on:.1f} to 1" if caps else "")},
-        "_caps": (min(caps) if caps else 0, cap_b),
+                     + (f", other lines {small_on:.1f} to 1" if caps else "")
+                     + (": put the box behind the main word" if bar and big_on < cc.MIN_CONTRAST else "")},
+        "_caps": (min(caps) if caps else 0, B[2] if B else 0),
     }
     return rep, tuple(v / s for v in box)
 
 
+def _ink(canvas: Image.Image, shapes: list, box: tuple, colour, s: float, edge: float = 0) -> None:
+    """Hand-drawn shapes (polygons, in 1280 x 720 units) in one colour, with a thin white edge around them if asked."""
+    k = 4
+    x0, y0, x1, y1 = (round(v * s) for v in box)
+    m = Image.new("L", ((x1 - x0) * k, (y1 - y0) * k), 0)
+    d = ImageDraw.Draw(m)
+    for pts in shapes:
+        d.polygon([((x * s - x0) * k, (y * s - y0) * k) for x, y in pts], fill=255)
+    m = m.resize((x1 - x0, y1 - y0), Image.LANCZOS)
+    if edge:
+        r = max(1, round(edge * s))
+        canvas.paste(WHITE, (x0, y0), m.filter(ImageFilter.MaxFilter(2 * r + 1)).filter(ImageFilter.GaussianBlur(max(0.6, 0.5 * s))))
+    canvas.paste(colour, (x0, y0), m)
+
+
+def _brush(points: list, widths: list) -> list:
+    """The outline of a brush line through these points, as wide at each as given."""
+    import math  # noqa: PLC0415
+    left, right = [], []
+    for i, ((x, y), w) in enumerate(zip(points, widths)):
+        (ax, ay), (bx, by) = points[max(0, i - 1)], points[min(len(points) - 1, i + 1)]
+        n = math.hypot(bx - ax, by - ay) or 1.0
+        nx, ny = -(by - ay) / n, (bx - ax) / n
+        left.append((x + nx * w / 2, y + ny * w / 2))
+        right.append((x - nx * w / 2, y - ny * w / 2))
+    return left + right[::-1]
+
+
+def _curve(a: tuple, b: tuple, c: tuple, n: int = 60) -> list:
+    """Points on the curve from a to c, pulled towards b."""
+    return [((1 - u) ** 2 * a[0] + 2 * u * (1 - u) * b[0] + u * u * c[0], (1 - u) ** 2 * a[1] + 2 * u * (1 - u) * b[1] + u * u * c[1])
+            for u in (i / n for i in range(n + 1))]
+
+
+def _stroke(canvas: Image.Image, box: tuple, colour, s: float) -> None:
+    """One brush stroke under the words, thick where the brush lands and running out to a point."""
+    x, w = WORDS["cx"], max(270.0, min(480.0, (box[2] - box[0]) * 0.72))
+    y = box[3] + 21
+    pts = _curve((x - w / 2, y + 13), (x - w * 0.02, y - 13), (x + w / 2, y + 3))
+    n = len(pts) - 1
+    widths = [12.5 * min(1.0, (i / n) / 0.12) ** 0.5 * (1 - 0.92 * max(0.0, (i / n - 0.30) / 0.70) ** 1.5) for i in range(n + 1)]
+    _ink(canvas, [_brush(pts, widths)], (x - w / 2 - 12, y - 16, x + w / 2 + 12, y + 28), colour, s)
+
+
 # ------------------------------------------------------------------ the supporting pictures
 
-def card_boxes(count: int, arrow: bool) -> list[tuple]:
-    """Where the supporting pictures go, in 1280 x 720 units."""
-    y = CARDS["y"]
-    if count == 1:
-        w, h = CARDS["one"]
-        return [(W / 2 - w / 2, y, W / 2 + w / 2, y + h)]
-    w, h, g = CARDS["w"], CARDS["h"], CARDS["arrow_gap" if arrow else "gap"]
-    x = W / 2 - w - g / 2
-    return [(x, y, x + w, y + h), (x + w + g, y, x + 2 * w + g, y + h)]
+def card_boxes(count: int, arrow: bool = False) -> list[tuple]:
+    """Where the prints go, in 1280 x 720 units: the box around each, tilted as it is."""
+    import math  # noqa: PLC0415
+    out = []
+    for name in (("one",) if count == 1 else ("left", "right")):
+        x, y, w, h, turn = PRINTS[name]
+        a = math.radians(abs(turn))
+        bw, bh = w * math.cos(a) + h * math.sin(a), h * math.cos(a) + w * math.sin(a)
+        out.append((x - bw / 2, y - bh / 2, x + bw / 2, y + bh / 2))
+    return out
+
+
+def print_size(name: str = "right") -> tuple[int, int]:
+    """How large the picture inside a print is, in 1280 x 720 units."""
+    _, _, w, h, _ = PRINTS[name]
+    return w - 2 * EDGE, h - 2 * EDGE
 
 
 def card_crop(file: Path, w: int, h: int) -> Image.Image:
-    """A supporting picture cropped to its place, otherwise as it is."""
+    """A supporting picture cropped to its place, otherwise as it is. When someone's face is in it, the crop goes round them."""
     im = ImageOps.exif_transpose(Image.open(file)).convert("RGB")
-    return cc._fit(im, w, h, (0.5, 0.35 if im.height > im.width else 0.5))
+    fx, fy = 0.5, 0.35 if im.height > im.width else 0.5
+    face = cc._face_landmarks(im)
+    if face and face[3] > 0.07:
+        r = max(w / im.width, h / im.height)
+        # as large as 1.9 times enlarged on a 4K thumbnail, whatever size this one is drawn at, so a draft and its 4K are the same
+        close = min(1.7, 0.27 * h / (face[3] * im.height * r), 1.9 / 3 / max(print_size()[0] / im.width, print_size()[1] / im.height))
+        if close > 1.05:                               # someone small in their photo: closer, as long as it stays sharp
+            cw, ch = w / r / close, h / r / close
+            x = min(max(0.0, (face[0] + face[2] / 2) * im.width - cw / 2), im.width - cw)
+            y = min(max(0.0, (face[1] - 0.75 * face[3]) * im.height), im.height - ch)
+            return im.crop((round(x), round(y), round(x + cw), round(y + ch))).resize((w, h), Image.LANCZOS)
+        more_w, more_h = im.width * r - w, im.height * r - h
+        if more_w > 1:
+            fx = min(1.0, max(0.0, ((face[0] + face[2] / 2) * im.width * r - w / 2) / more_w))
+        if more_h > 1:
+            fy = min(1.0, max(0.0, ((face[1] - 0.8 * face[3]) * im.height * r) / more_h))
+    return cc._fit(im, w, h, (fx, fy))
 
 
-def _card(canvas: Image.Image, file: Path, box: tuple, s: float) -> bool:
-    """One supporting picture, as it is (never redrawn or recoloured), cropped to its place with a thin white edge and a
-    soft natural shadow on the people behind it."""
-    x0, y0, x1, y1 = (round(v * s) for v in box)
-    b = round(5 * s)
+def _card(canvas: Image.Image, file: Path, name: str, s: float, before: bool = False) -> bool:
+    """One supporting picture as a tilted photo print: a white edge and a soft natural shadow, the picture itself as it is (never
+    redrawn). before: the "before" of a change is shown in black and white, so the eye reads old, then new."""
+    x, y, w, h, turn = PRINTS[name]
+    pw, ph, b = round(w * s), round(h * s), max(2, round(EDGE * s))
     try:
-        im = card_crop(file, x1 - x0 - 2 * b, y1 - y0 - 2 * b)
+        im = card_crop(file, pw - 2 * b, ph - 2 * b)
     except OSError:
         return False
-    m = round(30 * s)
-    shade = Image.new("L", (x1 - x0 + 2 * m, y1 - y0 + 2 * m), 0)
-    ImageDraw.Draw(shade).rectangle((m, m + round(6 * s), m + x1 - x0, m + y1 - y0 + round(6 * s)), fill=165)
-    canvas.paste((0, 0, 0), (x0 - m, y0 - m), shade.filter(ImageFilter.GaussianBlur(9 * s)))
-    ImageDraw.Draw(canvas).rectangle((x0, y0, x1 - 1, y1 - 1), fill=WHITE)
-    canvas.paste(im, (x0 + b, y0 + b))
+    if before:
+        im = ImageOps.grayscale(im).convert("RGB")
+    m = round(40 * s)
+    sheet = Image.new("RGBA", (pw + 2 * m, ph + 2 * m), (*WHITE, 0))
+    ImageDraw.Draw(sheet).rectangle((m, m, m + pw - 1, m + ph - 1), fill=(*WHITE, 255))
+    sheet.paste(im, (m + b, m + b))
+    sheet = sheet.rotate(turn, Image.BICUBIC, expand=True)
+    at = (round(x * s - sheet.width / 2), round(y * s - sheet.height / 2))
+    a = sheet.getchannel("A")
+    shade = a.point(lambda v: v * 150 // 255).filter(ImageFilter.GaussianBlur(11 * s))
+    canvas.paste((0, 0, 0), (at[0] + round(4 * s), at[1] + round(9 * s)), shade)
+    canvas.paste(sheet.convert("RGB"), at, a)
     return True
 
 
-def _arrow(canvas: Image.Image, x0: float, x1: float, y: float, s: float) -> None:
-    """A thin curved arrow from the first picture to the second, like the main channel's "MANIFEST" thumbnail."""
+def _arrow(canvas: Image.Image, colour, s: float) -> None:
+    """A hand-drawn arrow from the first print to the second: thin where it starts, thick at its head, with a thin white edge so it
+    shows on any picture."""
     import math  # noqa: PLC0415
-    k, m = 4, 24
-    bw, bh = round((x1 - x0 + 2 * m) * s), round(90 * s)
-    mask = Image.new("L", (bw * k, bh * k), 0)
-    d = ImageDraw.Draw(mask)
-    u = s * k
-    pts = [((m + (x1 - x0) * t / 40) * u, (60 - 21 * 4 * (t / 40) * (1 - t / 40)) * u) for t in range(41)]
-    d.line(pts, fill=255, width=round(5 * u), joint="curve")
-    (ax, ay), (qx, qy) = pts[-1], pts[-6]
-    a = math.atan2(ay - qy, ax - qx)
-    d.polygon([(ax + 4 * u * math.cos(a), ay + 4 * u * math.sin(a))]
-              + [(ax - 17 * u * math.cos(a + t), ay - 17 * u * math.sin(a + t)) for t in (-0.55, 0.55)], fill=255)
-    canvas.paste(WHITE, (round((x0 - m) * s), round((y - 60) * s)), mask.resize((bw, bh), Image.LANCZOS))
+    tip = (681, 446)
+    pts = _curve((556, 521), (579, 436), tip)
+    n = len(pts) - 1
+    cut = pts[: n - 7]                                 # the head starts a little before the tip
+    line = _brush(cut, [3 + 9.5 * (i / n) ** 0.9 for i in range(len(cut))])
+    (qx, qy) = pts[n - 12]
+    a = math.atan2(tip[1] - qy, tip[0] - qx)
+    head = [tip] + [(tip[0] - r * math.cos(a + t), tip[1] - r * math.sin(a + t)) for r, t in ((42, -0.56), (28, 0.0), (42, 0.56))]
+    _ink(canvas, [line, head], (535, 400, 705, 540), colour, s, edge=2.4)
 
 
 # ------------------------------------------------------------------ the thumbnail
@@ -410,7 +524,8 @@ def render(c: dict, o: dict, s: float, st: dict):
     # always both on YouTube: a reel cover with the guest alone borrows Himeesh's best photo for the mood
     host_key = o.get("host_photo") or (cc.ordered_photos(cc.host(), mood, st, "host", c) or [""])[0]
     people = [p for p in (_place(st, host_key, "host"), _place(st, o.get("guest_photo") or "", "guest")) if p]
-    arr = _wall(people, w, h, s)
+    look = COLOURS.get(o.get("colours")) or COLOURS[DEFAULT_COLOURS]
+    arr = _light_wall(look["wall"], w, h) if look["wall"] else _wall(people, w, h, s)
     for p in people:                                   # Himeesh first, so the guest is in front if they ever meet
         _add_person(arr, p, s)
     ys = np.arange(h, dtype=np.float32)[:, None, None] / s
@@ -419,24 +534,30 @@ def render(c: dict, o: dict, s: float, st: dict):
     canvas = Image.fromarray(np.clip(arr, 0, 255).astype("uint8"), "RGB")
     del arr
 
-    rep, box = _headline(canvas, o.get("hook") or "", o.get("accent") or "", o.get("colours") or DEFAULT_COLOURS, s)
+    rep, box = _headline(canvas, o.get("hook") or "", o.get("accent") or "", o.get("colours") or DEFAULT_COLOURS, s, o.get("box") or "main")
+    _stroke(canvas, box, look["stroke"], s)
     pics = [p for p in pictures(c, o) if (cc.root() / p["file"]).is_file()]
     arrow = bool(o.get("arrow")) and len(pics) == 2
-    spots = card_boxes(len(pics), arrow) if pics else []
-    drawn = [_card(canvas, cc.root() / p["file"], b, s) for p, b in zip(pics, spots)]
+    drawn = [_card(canvas, cc.root() / p["file"], where, s, before=arrow and where == "left")
+             for p, where in zip(pics, ("one",) if len(pics) == 1 else ("left", "right"))]
     if arrow and all(drawn):
-        _arrow(canvas, spots[0][2] + 8, spots[1][0] - 9, (spots[0][1] + spots[0][3]) / 2 + 8, s)
+        _arrow(canvas, look["arrow"], s)
 
     pal = cc.STYLES["Blueprint"]
     d = ImageDraw.Draw(canvas)
     guest = cc.shown_guest(c)
-    if guest:                                          # "Ft. <guest>", small, bottom left, on a thin yellow line
-        f = cc.font("Oswald", round(30 * s), "SemiBold")
-        d.text((round(46 * s), round(638 * s)), f"Ft. {guest}", font=f, fill=WHITE)
-        d.line((round(46 * s), round(683 * s), round(46 * s) + d.textlength(f"Ft. {guest}", font=f), round(683 * s)),
-               fill=pal["band"], width=max(1, round(3 * s)))
-    logo = cc.hm_mark(round(28 * s), WHITE)
-    canvas.paste(logo, (round(w / 2 - logo.width / 2), round(653 * s)), logo)
+    x, y = 34, 667                                     # bottom left: the HM logo, a short bar, "FT. <GUEST>"
+    logo = cc.hm_mark(round(25 * s), WHITE)
+    canvas.paste(logo, (round(x * s), round((y - 12.5) * s)), logo)
+    if guest:
+        x += logo.width / s + 13
+        d.rectangle((round(x * s), round((y - 17) * s), round((x + 5) * s), round((y + 17) * s)), fill=pal["band"])
+        words = f"FT. {guest.upper()}"
+        z = 31
+        while z > 18 and d.textlength(words, font=cc.font("Oswald", round(z * s), "SemiBold")) > (PRINTS["left"][0] - 135 - x - 16) * s:
+            z -= 1
+        f = cc.font("Oswald", round(z * s), "SemiBold")
+        d.text((round((x + 15) * s), round(y * s + cc._cap(f) / 2)), words, font=f, fill=WHITE, anchor="ls")
     m = round(9 * s)
     d.rectangle((m, m, w - m - 1, h - m - 1), outline=pal["band"], width=max(2, round(4 * s)))
 

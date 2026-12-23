@@ -26,7 +26,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageOps
 
 from . import clip_covers as cc
-from .clip_covers_youtube import STORIES, card_crop
+from . import clip_covers_stills
+from .clip_covers_youtube import STORIES, card_crop, print_size
 
 SIDES = ("left", "right")
 PER_PLACE = 12                # pictures Claude looks at for one place
@@ -34,13 +35,14 @@ ENOUGH = 4                    # with this many already found, the slow search is
 SEARCHES = 3                  # different words tried for one picture
 ARTICLES = 5                  # Wikipedia articles looked in for one picture (all in one question, so more costs nothing)
 WIKIPEDIA = "https://en.wikipedia.org/w/api.php"
+COMMONS = "https://commons.wikimedia.org/w/api.php"
 PAUSE = 1.0                   # seconds between two questions to the free picture library
 NOT_PHOTOS = " -drawing -illustration -engraving -painting -poster -diagram -map -logo -stamp"
 # categories about the file, not about what is in the photo
 HOUSEKEEPING = re.compile(r"taken with|files |media |flickr|self-published|licen|gfdl|pd-|cc-|images |photographs |uploaded|assumed", re.I)
 MIN_SIDE = 500                # px: smaller pictures would be enlarged on a 4K thumbnail and look soft
 MAX_UPLOAD = 40 << 20
-CELL = (708, 486)             # one picture on a 4K thumbnail: Claude checks it cropped and at the size it is used
+CELL = tuple(3 * v for v in print_size())      # one print on a 4K thumbnail: Claude checks it cropped and at the size it is used
 
 
 # ------------------------------------------------------------------ what Claude planned
@@ -170,6 +172,35 @@ class _Free:
             return []
         except (OSError, ValueError):
             return []
+        return self._usable(pages, wanted, lead)
+
+    def of_person(self, name: str, wanted: str) -> list[dict]:
+        """Photos of a well-known person from the library's own album of them (a category; no search needed). It is often sorted
+        by year, so a print can show them then and now: the first year's photos and the latest ones, with the year in their title."""
+        def album(title: str) -> tuple[list[dict], list[str]]:
+            d = self._ask(COMMONS + "?" + urllib.parse.urlencode({
+                "action": "query", "format": "json", "formatversion": "2", "generator": "categorymembers", "gcmtitle": title,
+                "gcmtype": "file|subcat", "gcmlimit": "100", "prop": "imageinfo", "iiurlwidth": "1280",
+                "iiprop": "url|size|mime|extmetadata"}))
+            pages = (d.get("query") or {}).get("pages") or []
+            return [{**x, "album": title.split(":", 1)[-1]} for x in pages if x.get("imageinfo")], \
+                   sorted(x["title"] for x in pages if x.get("ns") == 14)
+        try:
+            pages, inside = album(f"Category:{name}")
+            for x in [x for x in inside if x.lower().endswith("by year")][:1]:
+                years = [y for y in album(x)[1] if re.search(r"\b(19|20)\d\d$", y)]
+                for y in dict.fromkeys(years[:1] + years[-2:]):
+                    pages += album(y)[0]
+        except _Busy:
+            self.busy = True
+            return []
+        except (OSError, ValueError):
+            return []
+        return self._usable(pages, wanted)
+
+    def _usable(self, pages: list[dict], wanted: str, lead: set | tuple = ()) -> list[dict]:
+        """The photographs among these that are large enough and free to use, the ones whose description fits best first."""
+        from . import reel_broll
         out = []
         for pg in pages:
             info = (pg.get("imageinfo") or [{}])[0]
@@ -183,7 +214,7 @@ class _Free:
             filed = " ".join(x for x in filed.split("|") if not HOUSEKEEPING.match(x))
             fits = len(_stems(f"{pg['title']} {meta.get('ImageDescription', '')} {filed}") & _stems(wanted)) + 0.5 * (pg["title"] in lead)
             out.append((fits, {"source": "wikipedia", "url": info.get("thumburl") or info.get("url"), "type": "image",
-                               "credit": {"title": re.sub(r"^File:|\.\w+$", "", pg["title"]), "author": meta.get("Artist") or "unknown",
+                               "credit": {"title": re.sub(r"^File:|\.\w+$", "", pg["title"]) + (f" (album: {pg['album']})" if pg.get("album") else ""), "author": meta.get("Artist") or "unknown",
                                           "license": meta["LicenseShortName"], "url": info.get("descriptionurl") or ""}}))
         return [x for _, x in sorted(out, key=lambda r: -r[0])][:PER_PLACE]
 
@@ -269,6 +300,8 @@ def _photographs(p: dict, d: Path, lib: _Free) -> list[dict]:
     who, words = [p["who"]] if p.get("who") else [], searches(p.get("search"))
     rows = [[x for x in reel_broll.from_library(q) if x["type"] == "image"] + reel_broll.from_tools(q, "image", None)
             for q in who + words]
+    if who:
+        rows.append(lib.of_person(p["who"], p["show"]))
     rows.append(lib.in_articles((who + searches(p.get("articles"), ARTICLES))[:ARTICLES], f"{p['show']} {' '.join(words)}"))
     for q in who + words or [p["show"][:60]]:
         if sum(map(len, rows)) >= ENOUGH:
@@ -276,6 +309,7 @@ def _photographs(p: dict, d: Path, lib: _Free) -> list[dict]:
         rows.append(lib.by_search(q))
     turns = [row[k] for k in range(max(map(len, rows))) for row in rows if k < len(row)]
     out, seen, tag = [], set(), uuid.uuid4().hex[:4]
+    is_them = clip_covers_stills.shows(p["who"]) if who else None
     for x in turns:
         key = x.get("file") or (x.get("credit") or {}).get("url") or x.get("url")
         if key in seen or len(out) >= PER_PLACE:
@@ -286,7 +320,7 @@ def _photographs(p: dict, d: Path, lib: _Free) -> list[dict]:
         if not cc._save_picture(None if own else x.get("url"), Path(x["file"]) if own else None, dest):
             continue
         dest = dest if dest.exists() else dest.with_suffix(".png")
-        if not _big(dest):
+        if not _big(dest) or is_them and not is_them(dest):       # the title says it is them; the face has to agree
             dest.unlink(missing_ok=True)
             continue
         out.append({"file": cc._rel(dest), "credit": x.get("credit") or {}, "source": x["source"], "show": p["show"]})
@@ -333,7 +367,7 @@ Approve a picture ONLY if all of these are true:
    symbols, nudity or brand names, and no large readable text (the small print of a newspaper is fine). No holy book,
    shrine or symbol of a faith unless the place asks for exactly that one: a Bible is not "an open book".
 5. People: where a place names a real person, it must be a real photo of that person; go by its title, not by the
-   face. Anywhere else there are no recognisable faces (from behind, far away or out of focus is fine): a stranger's face
+   face. Large and clear on their own is best; the sponsors' wall behind them at an event is fine. Anywhere else there are no recognisable faces (from behind, far away or out of focus is fine): a stranger's face
    must never stand for the story.
 
 Within each place, put the best picture first.

@@ -4,6 +4,7 @@ was asked (clip_covers_edits.py). Same tiny workspace and canned Claude as test_
 import io
 import json
 import time
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -100,8 +101,8 @@ def test_new_words_change_only_the_words(cc, ready):
     b = cc.render(c, {**o, "hook": "I became a star", "accent": "star"}, 1.0, fmt="youtube")
     x0, y0, x1, y1 = _changed(a, b)
     half = yt.WORDS["maxw"] / 2
-    assert x0 >= yt.WORDS["cx"] - half - 1 and x1 <= yt.WORDS["cx"] + half + 1
-    assert y0 >= yt.WORDS["y0"] - 1 and y1 <= yt.WORDS["y1"] + 1
+    assert x0 >= yt.WORDS["cx"] - half - 2 and x1 <= yt.WORDS["cx"] + half + 2
+    assert y0 >= yt.WORDS["y0"] - 1 and y1 <= yt.WORDS["y1"] + yt.UNDER             # the words and the stroke under them
 
 
 def test_the_words_never_leave_their_own_place(cc):
@@ -110,12 +111,14 @@ def test_the_words_never_leave_their_own_place(cc):
     w = yt.WORDS
     for hook, accent in (("World War 3?", "3?"), ("Why?", "Why?"), ("I became a star", "star"), ("Is it ok now?", "ok"),
                          ("Unbelievable transformations", "transformations"), ("He finally said everything", "everything")):
-        for colours in yt.COLOURS:
-            rep, box = yt._headline(Image.new("RGB", (1280, 720), (30, 30, 32)), hook, accent, colours, 1.0)
-            assert box[0] >= w["cx"] - w["maxw"] / 2 - 1 and box[2] <= w["cx"] + w["maxw"] / 2 + 1, (hook, colours, box)
-            assert box[1] >= w["y0"] - 1 and box[3] <= w["y1"] + 1, (hook, colours, box)
-            assert all(rep[k]["ok"] for k in ("leading", "alignment", "contrast", "hierarchy")), (hook, colours, rep)
-            json.dumps(rep)          # it is saved with the cover: plain numbers only (black words once broke this)
+        for colours, look in yt.COLOURS.items():
+            for boxed in yt.BOXES:
+                im = Image.new("RGB", (1280, 720), look["wall"] or (30, 30, 32))
+                rep, box = yt._headline(im, hook, accent, colours, 1.0, boxed)
+                assert box[0] >= w["cx"] - w["maxw"] / 2 - 2 and box[2] <= w["cx"] + w["maxw"] / 2 + 2, (hook, colours, boxed, box)
+                assert box[1] >= w["y0"] - 1 and box[3] <= w["y1"] + 1, (hook, colours, boxed, box)
+                assert all(rep[k]["ok"] for k in ("leading", "alignment", "contrast", "hierarchy")), (hook, colours, boxed, rep)
+                json.dumps(rep)      # it is saved with the cover: plain numbers only (black words once broke this)
 
 
 def test_a_lone_a_joins_the_payoff_and_a_short_payoff_stays_in_proportion(cc):
@@ -129,21 +132,29 @@ def test_a_lone_a_joins_the_payoff_and_a_short_payoff_stays_in_proportion(cc):
     (_, plain), b = words("A pizza shop song?", "A pizza")
     assert joined == plain and a.tobytes() == b.tobytes()
     rep, box = words("Rejected, then a hit", "hit")[0]
-    assert rep["hierarchy"]["note"].startswith(f"payoff {yt.PAYOFF} px") and box[3] - box[1] < 350
+    tall = int(rep["hierarchy"]["note"].split()[1])
+    assert yt.CAPS["payoff"] * 0.9 < tall <= yt.CAPS["payoff"] * 1.02 and box[3] - box[1] < yt.WORDS["y1"] - yt.WORDS["y0"] + 2
+    # a long payoff is drawn narrower rather than smaller, so it stays large ("MANIFESTATION" in Shashank's example)
+    long = int(words("The real power of manifestation", "manifestation")[0][0]["hierarchy"]["note"].split()[1])
+    assert long > 90
 
 
 def test_a_new_bottom_picture_changes_only_its_own_place(cc, ready):
     from app import clip_covers_youtube as yt
     c = cc.get(ready)
-    o = _with_pictures(cc, c["options"][0], arrow=True)
+    o = _with_pictures(cc, c["options"][0], arrow=False)
     other = _pic(cc.root() / "work" / "t" / "l2.jpg", (200, 60, 30))
     a = cc.render(c, o, 1.0, fmt="youtube")
-    b = cc.render(c, {**o, "left": {"file": cc._rel(other), "credit": {}, "source": "own"}}, 1.0, fmt="youtube")
-    box, place = _changed(a, b), yt.card_boxes(2, True)[0]
-    assert box[0] >= place[0] and box[1] >= place[1] and box[2] <= place[2] and box[3] <= place[3]
+    new = {**o, "left": {"file": cc._rel(other), "credit": {}, "source": "own"}}
+    b = cc.render(c, new, 1.0, fmt="youtube")
+    box, place = _changed(a, b), yt.card_boxes(2)[0]
+    assert box[0] >= place[0] - 1 and box[1] >= place[1] - 1 and box[2] <= place[2] + 1 and box[3] <= place[3] + 1
     # the picture itself is not recoloured or redrawn
     mid = tuple(round(v) for v in ((place[0] + place[2]) / 2, (place[1] + place[3]) / 2))
     assert all(abs(p - q) <= 4 for p, q in zip(b.getpixel(mid), (200, 60, 30)))
+    # with an arrow it is the "before" of a change: the same picture in black and white
+    r, g, bl = cc.render(c, {**new, "arrow": True}, 1.0, fmt="youtube").getpixel(mid)
+    assert abs(r - g) <= 2 and abs(g - bl) <= 2 and 60 < r < 140
 
 
 def test_the_three_colour_choices_are_the_prompts_and_all_read(cc, ready):
@@ -154,7 +165,7 @@ def test_the_three_colour_choices_are_the_prompts_and_all_read(cc, ready):
     for name in yt.COLOURS:
         im, rep = cc.render_checked(c, {**o, "colours": name}, 1.0, fmt="youtube")
         assert all(v["ok"] for v in rep.values()), (name, rep)
-        middle = list(im.crop((400, 60, 880, 410)).getdata())
+        middle = list(im.crop((400, 40, 900, 400)).getdata())
         reds = sum(1 for r, g, b in middle if r > 140 and g < 50 and b < 60)
         assert (reds > 3000) == ("red" in name), (name, reds)
     # the reel cover keeps its topic colour whatever the YouTube words use
@@ -169,9 +180,10 @@ def test_the_frame_the_name_and_the_logo_stay(cc, ready):
     assert im.size == (1280, 720)
     r, g, b = im.getpixel((11, 360))
     assert r > 200 and g > 150 and b < 90                             # the thin yellow frame
-    name = im.crop((46, 636, 250, 690)).convert("L")
-    assert max(name.getdata()) > 200                                  # "Ft. <guest>", small, bottom left
-    assert max(im.crop((600, 650, 680, 684)).convert("L").getdata()) > 200    # the HM logo, bottom centre
+    assert max(im.crop((34, 652, 74, 682)).convert("L").getdata()) > 200      # the HM logo, bottom left
+    bar = im.getpixel((round(34 + cc.hm_mark(25).width + 13 + 2), 667))
+    assert bar[0] > 200 and bar[1] > 150 and bar[2] < 90                       # a short yellow bar
+    assert max(im.crop((100, 650, 300, 684)).convert("L").getdata()) > 200    # "FT. <GUEST>"
     logo = cc.hm_mark(60)
     assert logo.mode == "RGBA" and logo.height == 60 and 90 < logo.width < 120 and logo.getbbox()
     assert cc.three_lines("I became a star by accident", "star") == ("I became a", "star", "by accident")
@@ -307,14 +319,21 @@ def test_claude_gets_a_second_go_with_better_words(cc, monkeypatch, tmp_path):
     assert got[0]["show"] == "three glasses of whisky" and "very same picture" in fake.asked[0] and "ANOTHER" not in fake.asked[0]
 
 
-def _wikipedia(articles: dict, lead: str = "", at_once: int = 50):
+def _wikipedia(articles: dict, lead: str = "", at_once: int = 50, albums: dict | None = None):
     """A Wikipedia with these articles: {title: [(file title, description, more), ...]}. It answers for at_once pictures at a
-    time, like the real one."""
+    time, like the real one. albums: the photo library's, {name: [file titles, or names of the albums in it]}."""
     import urllib.parse
     asked = []
 
     def web(url):
         q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(url).query).items()}
+        if "gcmtitle" in q:
+            asked.append({**q, "redirects": "1"})
+            inside = (albums or {}).get(q["gcmtitle"].removeprefix("Category:"), [])
+            return {"query": {"pages": [{"title": "File:" + f, "ns": 6, "imageinfo": [{
+                "mime": "image/jpeg", "width": 1200, "height": 1800, "url": f"https://x/{f}", "descriptionurl": f"https://x/page/{f}",
+                "extmetadata": {"LicenseShortName": {"value": "CC BY 3.0"}, "Artist": {"value": "A. Person"}}}]}
+                if f.endswith(".jpg") else {"title": "Category:" + f, "ns": 14} for f in inside]}}
         asked.append(q)
         if q["prop"] == "pageimages":
             return {"query": {"pages": [{"title": x, "pageimage": lead.replace(" ", "_")} for x in q["titles"].split("|")]}}
@@ -464,7 +483,7 @@ def pictured(cc, monkeypatch, tmp_path, tmp_path_factory):
     return prepared(cc, tmp_path, tmp_path_factory, "pictured", make)
 
 
-def test_each_cover_gets_its_own_two_pictures(cc, pictured):
+def test_each_cover_gets_its_own_two_pictures(cc, pictured, monkeypatch):
     c = cc.get(pictured)
     files = [o[s]["file"] for o in c["options"] for s in ("left", "right")]
     assert len(set(files)) == 6 and all((cc.root() / f).is_file() for f in files)
@@ -472,7 +491,13 @@ def test_each_cover_gets_its_own_two_pictures(cc, pictured):
     assert c["backdrop"]["looked"] == ["youtube"] and c["backdrop"]["scene"] == []    # no reel cover: no reel picture made
     c = cc.pick(pictured, 1)
     text = next(cc.final_dir().glob("*credits.txt")).read_text()
-    assert text.count("A. Person") == 2 and "CC BY 4.0" in text
+    assert text.count("A. Person") == 2 and "CC BY 4.0" in text and f'Cover 1, "{c["options"][0]["hook"]}":' in text
+    assert cc.download(pictured) == (cc.download(pictured, 1)[0], cc.root() / c["options"][0]["saved"]["files"]["youtube"])
+    monkeypatch.setitem(cc.K4_SCALE, "youtube", 0.25)                                 # all of them: the credits come along
+    cc.save_covers(pictured)
+    inside = zipfile.ZipFile(io.BytesIO(cc.download(pictured)[1]))
+    credits = inside.read(next(x for x in inside.namelist() if x.endswith("picture credits.txt"))).decode()
+    assert len(inside.namelist()) == 4 and all(f"Cover {n}, " in credits for n in (1, 2, 3))
     assert "copy the lines" in c["message"]                                           # these licences ask for a credit
 
 
@@ -497,7 +522,7 @@ def test_the_editors_own_picture_goes_in_as_it_is(cc, pictured):
     o = c["options"][1]
     assert o["right"]["source"] == "own" and o["left"] == before[2]["left"]
     assert c["options"][0]["youtube_draft"] == before[1]["youtube_draft"]             # the other covers aren't redrawn
-    place = yt.card_boxes(2, False)[1]
+    place = yt.card_boxes(2)[1]
     im = Image.open(cc.root() / o["youtube_draft"])
     px = im.getpixel((round((place[0] + place[2]) / 2), round((place[1] + place[3]) / 2)))
     assert px[1] > 170 and px[0] < 60
@@ -666,7 +691,7 @@ def test_a_change_that_fails_leaves_the_covers_as_they_were(cc, pictured, monkey
     monkeypatch.setattr(cc, "_ask", broken)
     cc.ask_for_changes(pictured, "make it more serious", background=False)
     c = cc.get(pictured)
-    assert c["status"] == "picked" and c["picked"] == 1 and c["options"] == before["options"] and not c.get("editing")
+    assert c["status"] == "picked" and cc.is_saved(c, c["options"][0]) and c["options"] == before["options"] and not c.get("editing")
     assert "wasn't finished" in c["message"] and "signed in" in c["message"]
 
 
@@ -744,3 +769,142 @@ def test_the_pages_new_buttons(cc, pictured, monkeypatch, tmp_path):
             break
         time.sleep(0.05)
     assert cc.get(pictured)["options"][0]["arrow"] is True and cc.get(pictured)["status"] == "ready"
+
+
+# ------------------------------------------------------------------ the theme of Shashank's four examples (2026-12-23)
+
+def test_the_theme_has_a_place_for_everything(cc):
+    """"We need to build our thumbnails in this theme": close faces, words, a stroke, two tilted prints, all clear of each other."""
+    from app import clip_covers_youtube as yt
+    left, right = yt.card_boxes(2)
+    w = yt.WORDS
+    assert 0.44 < yt.FACE_H / yt.H < 0.50 and yt.FACE_TOP > 0.34 * yt.FACE_H                # close, and the hair still inside
+    for x0, y0, x1, y1 in (left, right, *yt.card_boxes(1)):
+        assert y0 >= w["y1"] + yt.UNDER - 14 and y1 <= 708 and x0 > 340 and x1 < 960         # under the words, inside the frame
+    assert yt.PRINTS["left"][4] > 5 and yt.PRINTS["right"][4] < -5                          # they lean away from each other
+    assert right[0] - left[2] < 30 and right[3] - right[1] > left[3] - left[1]              # close together, the "after" larger
+    assert yt.SPOTS["guest"] - yt.FACE_W * yt.FACE_H / 2 > 60 and yt.CX_LIMIT["guest"] - yt.FACE_W * yt.FACE_H / 2 > 40     # whole faces
+
+
+def test_the_red_box_takes_turns_and_can_be_moved(cc, ready):
+    from app import clip_covers_edits as edits, clip_covers_youtube as yt
+    assert [yt.box_for("My parents just survived", "survived", n) for n in (1, 2, 3)] == ["first", "main", "first"]
+    assert yt.box_for("Who decides for me?", "decides", 1) == "main"                        # the payoff isn't last
+    assert yt.box_for("Why?", "Why?", 1) == yt.box_for("A star", "star", 3) == "main"       # no first line to put it on
+    assert all(o["box"] in yt.BOXES for o in cc.get(ready)["options"])
+    im = {}
+    for boxed in yt.BOXES:
+        im[boxed] = Image.new("RGB", (1280, 720), (30, 30, 32))
+        yt._headline(im[boxed], "My parents just survived", "survived", "white-red", 1.0, boxed)
+    red = {b: [y for y in range(20, 380) if sum(1 for x in range(330, 990, 4) if im[b].getpixel((x, y)) == yt.DEEP_RED) > 20] for b in im}
+    assert max(red["first"]) < min(red["main"]) + 40 and len(red["main"]) > len(red["first"])
+    c = edits.set_look(ready, 1, box="main")
+    assert c["options"][0]["box"] == "main" and c["options"][0]["hook"] == "World War 3?"
+    with pytest.raises(cc.CoverProblem, match="main word or the first line"):
+        edits.set_look(ready, 1, box="everywhere")
+
+
+def test_dark_hair_may_run_behind_the_words_but_a_hand_may_not(cc, monkeypatch):
+    """Taapsee's curls reach far under the words. That reads well; a raised hand between the letters doesn't."""
+    from app import clip_covers_youtube as yt
+
+    def person(colour):
+        a = Image.new("L", (1920, 1080), 0)
+        d = ImageDraw.Draw(a)
+        d.ellipse((480, 180, 760, 560), fill=255)
+        d.rectangle((700, 200, 1250, 480), fill=255)                       # reaches far to the middle, beside the face
+        pre = Image.new("RGB", a.size, (0, 0, 0))
+        pre.paste((170, 130, 110), (480, 180, 760, 560))
+        pre.paste(colour, (761, 200, 1250, 480))
+        return {"pre": pre, "a": a, "room": None}
+    (cc.photos_dir() / "Himeesh" / "h.jpg").write_bytes(b"x")
+    st = {"photos": {"k": {"person": "Taapsee", "file": "People Photos/Himeesh/h.jpg", "facing": "picture-right",
+                           "face": (500 / 1920, 200 / 1080, 240 / 1920, 320 / 1080)}}}
+    for colour, arm in (((48, 34, 28), False), ((196, 150, 128), True)):
+        monkeypatch.setattr(yt, "layers", lambda src, colour=colour: person(colour))
+        p = yt._place(st, "k", "guest")
+        assert p["arm"] is arm and p["cx"] >= yt.CX_LIMIT["guest"], colour
+
+
+def test_a_print_is_cropped_around_the_face_in_it(cc, monkeypatch, tmp_path):
+    from app import clip_covers_youtube as yt
+    im = Image.new("RGB", (2400, 900), (20, 20, 20))
+    ImageDraw.Draw(im).rectangle((1700, 200, 1900, 440), fill=(250, 200, 170))
+    im.save(tmp_path / "award.png")
+    w, h = yt.print_size()
+    monkeypatch.setattr(cc, "_face_landmarks", lambda im: None)
+    assert max(yt.card_crop(tmp_path / "award.png", w, h).convert("L").getdata()) < 60          # the middle: nobody there
+    monkeypatch.setattr(cc, "_face_landmarks", lambda im: (1700 / 2400, 200 / 900, 200 / 2400, 240 / 900))
+    crop = yt.card_crop(tmp_path / "award.png", w, h).convert("L")
+    box = crop.point(lambda v: 255 * (v > 128)).getbbox()
+    assert crop.size == (w, h) and abs((box[0] + box[2]) / 2 - w / 2) < 6 and box[2] - box[0] > 40
+
+
+def test_a_famous_guest_is_found_then_and_now_and_the_face_has_to_agree(cc, monkeypatch, tmp_path):
+    from app import clip_covers_stills as stills, clip_covers_story as story
+    _online(monkeypatch, tmp_path)
+    albums = {"Taapsee Pannu": ["Taapsee Pannu by year"],
+              "Taapsee Pannu by year": ["Taapsee Pannu in 2013", "Taapsee Pannu in 2016", "Taapsee Pannu in 2022", "Taapsee Pannu in 2024"],
+              "Taapsee Pannu in 2013": ["At a screening.jpg"], "Taapsee Pannu in 2016": ["Not needed.jpg"],
+              "Taapsee Pannu in 2022": ["At the Grazia awards.jpg", "With a friend.jpg"], "Taapsee Pannu in 2024": ["At a match.jpg"]}
+    web = _wikipedia({}, albums=albums)
+    monkeypatch.setattr(story, "_web", web)
+    got = [x["credit"]["title"] for x in story._Free().of_person("Taapsee Pannu", "Taapsee Pannu at the awards")]
+    assert got[0] == "At the Grazia awards (album: Taapsee Pannu in 2022)" and "At a screening (album: Taapsee Pannu in 2013)" in got
+    assert len(got) == 4 and len(web.asked) == 5                         # the first year and the last two, not every one
+    # someone else's face never goes on the guest's thumbnail, whatever the title says
+    seen = []
+    monkeypatch.setattr(stills, "shows", lambda name: lambda f: seen.append(f) or len(seen) != 2)
+    cc._ask = fake = FakeClaude(cc, [])
+    want = {"id": "1-right-aa", "show": "Taapsee Pannu at the awards", "articles": [], "search": [], "who": "Taapsee Pannu", "from": ""}
+    found = story.look([want], cc.root() / "work" / "t", ("Taapsee Pannu", "Himeesh"))["1-right-aa"]
+    assert len(seen) == 4 and len(found) == 3 and "sponsors' wall" in fake.asked[0]
+    # nobody it doesn't know by face is turned away
+    monkeypatch.undo()
+    monkeypatch.setenv("PB_WORKSPACE", str(tmp_path / "ws"))
+    assert stills.shows("Somebody New") is None
+
+
+def test_the_editor_can_ask_for_the_box_in_words(cc, ready):
+    from app import clip_covers_edits as edits
+    cc._ask = fake = Says(cc, {"changes": [{"n": 1, "what": "box", "on": "first"}], "new_covers": False, "cannot": []})
+    was = cc.get(ready)["options"]
+    edits.start(ready, "put the red box on the first line", 1, background=False)
+    now = cc.get(ready)["options"]
+    assert now[0]["box"] == "first" and "main (the main word)" in fake.asked[0]
+    assert [{k: v for k, v in o.items() if k not in ("box", "youtube_draft", "draft", "checks")} for o in now] == \
+           [{k: v for k, v in o.items() if k not in ("box", "youtube_draft", "draft", "checks")} for o in was]
+
+
+def test_a_draft_and_its_4k_show_the_same_crop(cc, monkeypatch, tmp_path):
+    from PIL import ImageStat
+    from app import clip_covers_youtube as yt
+    im = Image.new("RGB", (600, 880), (40, 60, 90))
+    d = ImageDraw.Draw(im)
+    for y in range(0, 880, 40):
+        d.rectangle((0, y, 600, y + 14), fill=(200, 180, 90))
+    d.ellipse((250, 90, 350, 220), fill=(230, 190, 160))
+    im.save(tmp_path / "full length.png")
+    monkeypatch.setattr(cc, "_face_landmarks", lambda im: (250 / 600, 90 / 880, 100 / 600, 130 / 880))
+    w, h = yt.print_size()
+    small, large = yt.card_crop(tmp_path / "full length.png", w, h), yt.card_crop(tmp_path / "full length.png", 3 * w, 3 * h)
+    assert max(ImageStat.Stat(ImageChops.difference(small, large.resize((w, h), Image.LANCZOS))).mean) < 4
+    plain = cc._fit(im, w, h, (0.5, 0.35))
+    skin = lambda x: sum(1 for p in x.getdata() if p[0] > 220 and p[2] > 140)  # noqa: E731
+    assert skin(small) > 1.4 * skin(plain)                    # someone small in their photo comes closer
+
+
+def test_covers_made_before_an_update_are_drawn_again_once(cc, ready, monkeypatch):
+    drawn = []
+    monkeypatch.setattr(cc, "draw_option", lambda cid, n: drawn.append(n))
+    cc._refresh_drafts()
+    assert drawn == []                                        # these were made with this version
+    st = cc.load()
+    st["drawn"] = cc.DRAW_VERSION - 1
+    for o in st["clips"][0]["options"]:
+        del o["box"]
+    cc.save(st)
+    cc._refresh_drafts()
+    cc._refresh_drafts()
+    assert drawn == [1, 2, 3] and cc.load()["drawn"] == cc.DRAW_VERSION
+    assert {o["box"] for o in cc.get(ready)["options"]} <= {"main", "first"}

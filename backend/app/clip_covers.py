@@ -42,6 +42,7 @@ import threading
 import time
 import traceback
 import urllib.request
+import zipfile
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -157,7 +158,7 @@ def _state_path() -> Path:
 
 def load() -> dict:
     p = _state_path()
-    st = {}
+    st = {} if p.exists() else {"drawn": DRAW_VERSION}
     if p.exists():
         try:
             st = json.loads(p.read_text(encoding="utf-8"))
@@ -175,6 +176,7 @@ def load() -> dict:
     st.setdefault("clips", [])
     st.setdefault("photos", {})
     st.setdefault("cutouts", {"status": "off", "message": ""})
+    st.setdefault("pace", {})          # how long each step takes on this computer (clip_covers_progress.py)
     return st
 
 
@@ -290,7 +292,7 @@ def check_inbox() -> dict:
             st["clips"].insert(0, {"id": f"clip-{n}", "number": n, "name": p.stem, "file": str(p.resolve()), "sha": sha,
                                    "added_at": now(), "status": "new", "message": "Waiting for you to press Make covers.",
                                    "transcript": None, "guest": "", "plan": None, "options": [], "backdrop": None,
-                                   "changes": [], "final": None, "makes": st["settings"]["makes"]})
+                                   "changes": [], "makes": st["settings"]["makes"]})
             known.add(sha)
             added += 1
         save(st)
@@ -332,6 +334,7 @@ def recover():
     """At start-up: a job this console was doing when it closed stopped with it."""
     if _state_path().exists():
         busy()
+        threading.Thread(target=_refresh_drafts, daemon=True).start()
 
 
 def _plain_error(e: Exception) -> str:
@@ -383,11 +386,14 @@ def make_these(todo: list[str], *, background: bool = True) -> dict:
 
 def _start(ids: list[str], background: bool, job=None):
     """Run a job (making the covers, unless another is given) for these clips, one after the other."""
+    from . import clip_covers_progress as progress
+
     def go():
         for cid in ids:
             try:
                 _update(cid, status="working", message="Starting…")
                 (job or _make)(cid)
+                progress.end(cid, finished=True)
             except Exception as e:  # noqa: BLE001 - a job never dies without saying why
                 was = get(cid).get("editing")
                 if was:                        # a change to finished covers: they stay as they were
@@ -395,6 +401,7 @@ def _start(ids: list[str], background: bool, job=None):
                 else:
                     _update(cid, status="failed", message=_plain_error(e))
             finally:
+                progress.end(cid)
                 with _lock:
                     _running.discard(cid)
     if background:
@@ -405,20 +412,40 @@ def _start(ids: list[str], background: bool, job=None):
         go()
 
 
+def _step(cid: str, name: str, message: str) -> None:
+    """A job's next step: what the page says it is doing, and the time left."""
+    from . import clip_covers_progress as progress
+    progress.step(cid, name)
+    _update(cid, message=message)
+
+
+def seconds_of(video: Path) -> float:
+    """How long a clip is, or 0 when it can't be read."""
+    try:
+        return float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(video)],
+                                    capture_output=True, text=True).stdout.strip())
+    except (OSError, ValueError):
+        return 0.0
+
+
 def _make(cid: str):
+    from . import clip_covers_progress as progress
     from . import clip_covers_stills
     from . import clip_covers_story
     c = get(cid)
     work = root() / "work" / cid
     work.mkdir(parents=True, exist_ok=True)
+    progress.begin(cid, ([] if c.get("transcript") else ["words"]) + ([] if c.get("stills") else ["stills", "look"])
+                   + ["plan", "pictures", "draw"], c.get("makes") or "both", seconds_of(Path(c["file"])))
     if not c.get("transcript"):
-        _update(cid, message="Writing down what is said in the clip (on this computer, a few minutes)…")
-        _update(cid, transcript=transcribe(Path(c["file"]), work))
+        _step(cid, "words", WRITING_DOWN)
+        _update(cid, transcript=transcribe(Path(c["file"]), work, lambda x: _heard(cid, x)))
     if not c.get("stills"):
-        _update(cid, message=f"Taking stills of {host()} and the guest from the clip…")
+        _step(cid, "stills", f"Taking stills of {host()} and the guest from the clip…")
     try:
         unseen = clip_covers_stills.take(cid, work)
     except clip_covers_stills.AskWho as e:
+        progress.end(cid)
         _update(cid, status="asking", faces=[f["file"] for f in e.faces],
                 message=f"Which one is {host()}? Click once: the face is remembered from then on, and the covers are made.")
         return
@@ -428,13 +455,13 @@ def _make(cid: str):
             raise CoverProblem("No stills could be taken from this clip. Add photos to People Photos and press Make covers again.")
         unseen = " No stills could be taken from this clip, so only the photos that were already there are used."
     c = get(cid)
-    _update(cid, message=f"Claude is looking at the photos of {host()} and the guest…")
+    _step(cid, "look", f"Claude is looking at the photos of {host()} and the guest…")
     tag_photos(work)
-    _update(cid, message="Claude is reading the clip and planning three covers…")
+    _step(cid, "plan", "Claude is reading the clip and planning three covers…")
     plan = _plan(cid, work)
     guest = plan.get("guest") or c.get("guest") or ""
     bd = _find_pictures(cid, plan, work, guest)
-    _update(cid, message="Drawing the covers…")
+    _step(cid, "draw", "Drawing the covers…")
     with _lock:
         st = load()
         c = _clip(st, cid)
@@ -442,7 +469,6 @@ def _make(cid: str):
         c["pillar"] = plan["pillar"]
         used = {"host": set(), "guest": set()}
         c["options"] = [_option_from(o, i + 1, bd, plan, c, st, used) for i, o in enumerate(plan["options"])]
-        c["final"] = c["final_youtube"] = None
         save(st)
     for o in get(cid)["options"]:
         draw_option(cid, o["n"])
@@ -457,7 +483,9 @@ def _make(cid: str):
 def _find_pictures(cid: str, plan: dict, work: Path, guest: str, have: dict | None = None) -> dict:
     """The pictures each format needs: the one behind the people on the reel cover, and the two at the bottom of the
     YouTube thumbnail. have: what was found before, when a clip now needs the other format too."""
+    from . import clip_covers_progress as progress
     from . import clip_covers_story
+    progress.step(cid, "pictures")
     bd = {"scene": [], "famous": [], "support": [], **(have or {})}
     looked = set(bd.get("looked") or [])
     formats = formats_of(get(cid))
@@ -496,7 +524,23 @@ def _missing(c: dict) -> str:
 
 # ------------------------------------------------------------------ transcribing
 
-def transcribe(video: Path, work: Path) -> list[dict]:
+WRITING_DOWN = "Writing down what is said in the clip…"
+
+
+def _heard(cid: str, x: dict) -> None:
+    """One progress line of the transcriber: how far into the clip it is, or that it is still getting ready."""
+    from . import clip_covers_progress as progress
+    if x.get("stage") == "download":
+        progress.hold(cid)
+        _update(cid, message="Downloading the speech model (about 1.6 GB, only the first time)…")
+    elif x.get("stage") == "listen":
+        if not x.get("done"):
+            _update(cid, message=WRITING_DOWN)
+        progress.heard(cid, x.get("done") or 0, x.get("total") or 0)
+
+
+def transcribe(video: Path, work: Path, heard=None) -> list[dict]:
+    """What is said in a clip, with times. heard gets each progress line of the transcriber as it comes."""
     from . import transcribe as tr
     with tr._lock:
         if any(j["status"] in ("waiting", "running") for j in tr._jobs.values()):
@@ -508,10 +552,32 @@ def transcribe(video: Path, work: Path) -> list[dict]:
     worker = os.environ.get("PB_TRANSCRIBE_WORKER") or str(tr.WORKER)
     cmd = [sys.executable, worker, "--media", str(video), "--out", str(out), "--engine", eng,
            "--model", tr.MODELS["fast"][eng], "--language", "hi", "--prompt", tr.STYLE_PROMPT]
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=3 * 3600)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+    errors: list[str] = []
+    reads = threading.Thread(target=lambda: errors.append(p.stderr.read()), daemon=True)
+    reads.start()
+    stuck = threading.Timer(3 * 3600, p.kill)
+    stuck.daemon = True
+    stuck.start()
+    why = ""
+    try:
+        for line in p.stdout:
+            try:
+                x = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(x, dict) and x.get("stage") == "error":
+                why = x.get("message") or ""
+            elif isinstance(x, dict) and heard:
+                heard(x)
+        p.wait()
+    finally:
+        stuck.cancel()
+        if p.poll() is None:
+            p.kill()
+    reads.join(10)
     if p.returncode != 0 or not out.exists():
-        tail = [json.loads(x).get("message") for x in p.stdout.splitlines() if x.startswith("{") and '"error"' in x]
-        raise CoverProblem("The clip couldn't be transcribed. " + (tail[-1] if tail and tail[-1] else (p.stderr or "")[-300:]))
+        raise CoverProblem("The clip couldn't be transcribed. " + (why or "".join(errors)[-300:]))
     segs = json.loads(out.read_text(encoding="utf-8")).get("segments") or []
     return [{"start": round(float(s["start"]), 2), "end": round(float(s["end"]), 2), "text": (s.get("text") or "").strip()}
             for s in segs if (s.get("text") or "").strip()]
@@ -887,11 +953,13 @@ Work out:
      Take photos with a large face (face_px of 400 or more is best), and never one with head_cut true while another fits.
      "from" says where a photo comes from: one "added by the editor" goes first when its expression fits, then the
      stills from "this clip" (its real reactions), then "another clip with this guest".
-   - story: the story the two pictures at the BOTTOM of the YouTube thumbnail tell, one of: {stories}. Use a "... to ..."
-     story only when the clip really tells that change, in that order: an arrow then runs from the left picture to the
-     right one. Otherwise "two sides": two concrete things the clip is about.
+   - story: the story the two photo prints at the BOTTOM of the YouTube thumbnail tell, one of: {stories}. Look for a
+     change first: where the guest, their family or the thing they talk about was, and where it is now. It makes the
+     strongest thumbnail: the left print is the "before", in black and white, and an arrow runs to the right one, the
+     "after". The clip must really tell it, in that order. Only when it tells none: "two sides", two concrete things the
+     clip is about.
    - left_picture and right_picture: those two pictures, each {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}}.
-     Real photographs are used wherever one can be found.
+     Real photographs are used wherever one can be found. Each is an upright print, a little taller than wide.
        * show: exactly what is in the picture: ONE clear subject that can be photographed and is understood when it is
          2 cm wide (a place, an object, an event, an achievement). Together with the hook, the two must tell the story in
          a second. Meaning before decoration: nothing generic, no symbols, no text in it. Name a thing or a place many
@@ -902,7 +970,10 @@ Work out:
          there, so choose things that have a well-illustrated article.
        * search: 2 searches for a photo library, each 1 or 2 plain English nouns ("whisky glass"); longer ones find nothing.
        * who: the full name, only if it must be a real photo of a real person (never AI); else "", and then no
-         recognisable face belongs in it.
+         recognisable face belongs in it. When the guest is famous, put them in the story: a real photo of the guest at
+         another moment of their life is the strongest "after" (receiving an award, at a premiere, on stage). Then who is
+         the guest, their own article comes first in articles, and show says the occasion ("Taapsee Pannu at a film
+         award"). At most one of the two prints shows the guest, and never {host}.
        * from: the exact words in the transcript it comes from.
      The three options use different pictures.
    - why: a few words on the psychology this option uses
@@ -1289,6 +1360,7 @@ def _story_of(o: dict, n: int, bd: dict) -> dict:
     mine = sup[n - 1] if n <= len(sup) else {}
     story = o.get("story") if o.get("story") in yt.STORIES else "two sides"
     return {"story": story, "arrow": yt.STORIES[story], "colours": yt.DEFAULT_COLOURS,
+            "box": yt.box_for(o.get("hook") or "", o.get("accent") or "", n),
             "wanted": {side: o.get(f"{side}_picture") for side in ("left", "right")},
             **{side: (mine.get(side) or [None])[0] for side in ("left", "right")}}
 
@@ -1586,45 +1658,100 @@ def _pictures_used(c: dict, o: dict, fmt: str | None = None) -> list[dict]:
     return out
 
 
-def pick(cid: str, n: int) -> dict:
-    """The full-size cover, saved in Final Covers with the credits for its pictures."""
+FILE_LABEL = {"instagram": "Reel cover", "youtube": "YouTube thumbnail"}
+
+
+def _in_a_name(text: str, most: int = 60) -> str:
+    """Words as part of a file's name."""
+    return " ".join(re.sub(r"[^\w\- ']+", " ", text or "").split())[:most].strip()
+
+
+def is_saved(c: dict, o: dict) -> bool:
+    """Whether this cover, exactly as it looks now, is in Final Covers for every format the clip is for."""
+    s = o.get("saved") or {}
+    files = s.get("files") or {}
+    return (s.get("look") == [o.get("draft"), o.get("youtube_draft")] and set(files) == set(formats_of(c))
+            and all((root() / f).is_file() for f in files.values()))
+
+
+def save_covers(cid: str, numbers: list[int] | None = None) -> dict:
+    """These covers (all of them when none are named) in 4K in Final Covers, each in a file of its own. They used to share one
+    name, so the second one picked replaced the first (Shashank, 2026-12-23: "i am only able to pick one thumbnail at a time but
+    i need to download all three"). A cover that is saved as it looks now isn't drawn again."""
     with _lock:
         st, c = _editable(cid)
-        o = _opt(c, n)
-    name = re.sub(r"[^\w\- ]+", "", c["name"]).strip() or c["id"]
-    # Every saved cover is 4K (Shashank, 2026-12-16: "make it rule that all images should be in 4K"), drawn at 4K
-    # rather than enlarged, so the words, band and logo are sharp; the people and pictures are only as sharp as their
-    # sources. A 4K thumbnail is well under YouTube's 2 MB limit (about 0.8 MB at quality 95).
-    # Only the formats this clip is for (Shashank, 2026-12-16: a toggle "for reel cover and yt thumbnail which i can
-    # choose before uploading").
-    dest = yt = None
-    if "instagram" in formats_of(c):
-        dest = final_dir() / f"{name} - Instagram cover 4K.jpg"
-        save_4k(render(c, o, scale=K4_SCALE["instagram"], st=st), dest)
-    if "youtube" in formats_of(c):
-        yt = final_dir() / f"{name} - YouTube thumbnail 4K.jpg"
-        save_4k(render(c, o, scale=K4_SCALE["youtube"], st=st, fmt="youtube"), yt)
-    for old in (final_dir() / f"{name} - Instagram cover.png", final_dir() / f"{name} - YouTube thumbnail.jpg"):
-        old.unlink(missing_ok=True)                           # the smaller copies an earlier version saved
-    used = {p["file"]: p for fmt in formats_of(c) for p in _pictures_used(c, o, fmt)}
-    credits = [f"{(p['credit'].get('title') + ' by ') if p['credit'].get('title') else 'By '}{p['credit'].get('author') or 'unknown'}"
-               f" ({p['credit'].get('license') or 'own library'}) {p['credit'].get('url') or ''}".strip()
-               for p in used.values() if p.get("source") not in ("folder", "own")]
-    cred = final_dir() / f"{name} - credits.txt"
-    if credits:
-        cred.write_text("Pictures used on this cover:\n" + "\n".join(credits) + "\n", encoding="utf-8")
-    else:
-        cred.unlink(missing_ok=True)
+        opts = [_opt(c, n) for n in numbers] if numbers else list(c["options"])
+    clip, new = _in_a_name(c["name"]) or c["id"], {}
+    for o in opts:
+        if is_saved(c, o):
+            continue
+        # Every saved cover is 4K (Shashank, 2026-12-16: "make it rule that all images should be in 4K"), drawn at 4K rather than
+        # enlarged, so the words, band and logo are sharp; the people and pictures are only as sharp as their sources. Only the
+        # formats this clip is for.
+        files = {}
+        for fmt in formats_of(c):
+            dest = final_dir() / f"{clip} - {FILE_LABEL[fmt]} {o['n']} - {_in_a_name(o.get('hook') or '') or 'cover'} (4K).jpg"
+            save_4k(render(c, o, scale=K4_SCALE[fmt], st=st, fmt=fmt), dest)
+            files[fmt] = _rel(dest)
+        new[o["n"]] = {"files": files, "look": [o.get("draft"), o.get("youtube_draft")]}
     with _lock:
         st = load()
         c = _clip(st, cid)
-        saved = [f'"{x.name}"' for x in (dest, yt) if x]
-        note = (f" Its pictures need a credit: copy the lines in \"{cred.name}\" into the post's description."
-                if any(str(p["credit"].get("license") or "").startswith("CC BY") for p in used.values()) else "")
-        c.update(final=_rel(dest) if dest else None, final_youtube=_rel(yt) if yt else None, picked=n, status="picked",
-                 picked_at=now(), message=f"Cover {n} is saved in Clip Covers/Final Covers as {' and '.join(saved)}.{note}")
+        for o in c["options"]:
+            if o["n"] in new:
+                o["saved"] = new[o["n"]]
+        credit = _write_credits(c, clip)
+        if c["status"] != "working":
+            ns = [o["n"] for o in opts]
+            what = (f"Cover {ns[0]} is" if len(ns) == 1 else "All three covers are" if len(ns) == OPTIONS
+                    else f"Covers {' and '.join(map(str, ns))} are")
+            c.update(status="picked", picked_at=now(), message=f"{what} saved in 4K in Clip Covers/Final Covers."
+                     + (f" Some pictures need a credit: copy the lines in \"{credit}\" into the post's description." if credit else ""))
         save(st)
     return get(cid)
+
+
+def pick(cid: str, n: int) -> dict:
+    """One cover in 4K in Final Covers."""
+    return save_covers(cid, [n])
+
+
+def _write_credits(c: dict, clip: str) -> str:
+    """The credits for the pictures on this clip's saved covers, in one file beside them. Its name, when a licence asks for them."""
+    lines, asked = [], False
+    for o in c["options"]:
+        used = {p["file"]: p for fmt in formats_of(c) for p in _pictures_used(c, o, fmt)} if o.get("saved") else {}
+        mine = [f"{(p['credit'].get('title') + ' by ') if p['credit'].get('title') else 'By '}{p['credit'].get('author') or 'unknown'}"
+                f" ({p['credit'].get('license') or 'own library'}) {p['credit'].get('url') or ''}".strip()
+                for p in used.values() if p.get("source") not in ("folder", "own")]
+        if mine:
+            lines += [f"Cover {o['n']}, \"{o.get('hook')}\":", *mine, ""]
+        asked = asked or any(str(p["credit"].get("license") or "").startswith("CC BY") for p in used.values())
+    f = final_dir() / f"{clip} - picture credits.txt"
+    if lines:
+        f.write_text("Pictures used on these covers\n\n" + "\n".join(lines), encoding="utf-8")
+    else:
+        f.unlink(missing_ok=True)
+    return f.name if asked else ""
+
+
+def download(cid: str, n: int | None = None) -> tuple[str, Path | bytes]:
+    """(name, file) of what is saved of a clip's covers, or of one: the picture itself when it is one, else a zip with all of them
+    and the credits."""
+    c = get(cid)
+    files = [file_path(f) for o in c.get("options") or [] if n in (None, o["n"]) and is_saved(c, o) for f in o["saved"]["files"].values()]
+    if not files:
+        raise CoverProblem("These covers aren't saved yet. Press Download again.")
+    if len(files) == 1:
+        return files[0].name, files[0]
+    clip = _in_a_name(c["name"]) or c["id"]
+    credits = final_dir() / f"{clip} - picture credits.txt"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+        for f in files + [credits] * credits.is_file():
+            z.write(f, f.name)
+    what = "covers" if len(formats_of(c)) > 1 else f"{FILE_LABEL[formats_of(c)[0]]}s"
+    return f"{clip} - {what}{f' {n}' if n else ''} (4K).zip", buf.getvalue()
 
 
 # ------------------------------------------------------------------ drawing
@@ -2119,8 +2246,10 @@ def set_makes(cid: str, makes: str, *, background: bool = True) -> dict:
 
 
 def _other_format(cid: str) -> None:
+    from . import clip_covers_progress as progress
     c = get(cid)
     before = c.get("editing") or {"status": "ready", "message": ""}
+    progress.begin(cid, ["pictures", "draw"], "one more")
     bd = _find_pictures(cid, c["plan"], root() / "work" / cid, c.get("guest") or "", c.get("backdrop"))
     with _lock:
         st = load()
@@ -2134,6 +2263,7 @@ def _other_format(cid: str) -> None:
                 o["scene"] = (o["n"] - 1) % k
             o["famous"] = o.get("famous") or [0 if f["pictures"] else None for f in bd["famous"]]
         save(st)
+    _step(cid, "draw", "Drawing the covers…")
     for o in get(cid)["options"]:
         draw_option(cid, o["n"])
     _update(cid, status=before["status"], editing=None, message=(before["message"] + _missing(get(cid))).strip())
@@ -2417,7 +2547,23 @@ def draw_option(cid: str, n: int, new: dict | None = None) -> None:
         save(st)
 
 
-DRAW_VERSION = 16   # bump when the drawing changes, so old drafts are drawn again
+DRAW_VERSION = 17   # bump when the drawing changes, so old drafts are drawn again
+
+
+def _refresh_drafts() -> None:
+    """After an update that changes how covers look: the ones already made are drawn again in it, once. The files in Final Covers
+    stay as they were picked."""
+    from . import clip_covers_youtube as yt
+    with _lock:
+        st = load()
+        if st.get("drawn") == DRAW_VERSION:
+            return
+        for c in st["clips"]:
+            for o in c.get("options") or []:
+                o.setdefault("box", yt.box_for(o.get("hook") or "", o.get("accent") or "", o["n"]))
+        st["drawn"] = DRAW_VERSION
+        save(st)
+    redraw_all()
 
 
 def redraw_all():
@@ -2543,6 +2689,7 @@ def install_cutouts(*, background: bool = True) -> dict:
 # ------------------------------------------------------------------ the page
 
 def status() -> dict:
+    from . import clip_covers_progress as progress
     from . import clip_covers_story
     from . import clip_covers_youtube as yt
     busy()
@@ -2558,12 +2705,14 @@ def status() -> dict:
         x = {k: v for k, v in c.items() if k != "transcript"}
         x["transcript_text"] = transcript_text(c) if c.get("transcript") else ""
         x["file_found"] = Path(c["file"]).is_file()
+        x["progress"] = progress.of(c["id"], st) if c["status"] == "working" else None
         x["pillar"] = pillar_of(c)
         for o in x.get("options") or []:
             o["host_photo_file"] = photos.get(o.get("host_photo") or "", {}).get("file")
             o["guest_photo_file"] = photos.get(o.get("guest_photo") or "", {}).get("file")
             o["word_count"] = len(words(o.get("hook") or ""))
             o["pictures"] = _pictures_used(c, o, "instagram")
+            o["is_saved"] = is_saved(c, o)
             for side in ("left", "right"):
                 o[f"{side}_found"] = len(clip_covers_story._found(c, o["n"], side))
         clips.append(x)
@@ -2574,7 +2723,7 @@ def status() -> dict:
             "typefaces": {k: {"label": v["label"], "about": v["about"]} for k, v in TYPEFACES.items()},
             "pillars": {k: {"label": v["label"], "about": v["about"], "colour": "#%02x%02x%02x" % v["colour"]} for k, v in PILLARS.items()},
             "moods": list(MOODS), "layouts": list(LAYOUTS), "max_words": MAX_WORDS,
-            "word_colours": {k: v["label"] for k, v in yt.COLOURS.items()}, "photos": photo_list(st),
+            "word_colours": {k: v["label"] for k, v in yt.COLOURS.items()}, "boxes": yt.BOXES, "photos": photo_list(st),
             "people": people(), "clips": clips, "busy": bool(busy()), "cutouts": {**cut, "size": SEG_SIZE},
             "drive": _drive_state()}
 

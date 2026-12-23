@@ -306,16 +306,53 @@ def test_swaps_words_and_layout(cc, ready):
         cc.swap_backdrop(ready, 1, "scene")   # there is no scene picture for this clip
 
 
-def test_pick_saves_the_instagram_cover_and_the_youtube_thumbnail(cc, ready):
+def test_a_cover_is_saved_in_4k_as_a_reel_cover_and_a_thumbnail(cc, ready):
     c = cc.pick(ready, 2)
-    assert c["status"] == "picked" and c["picked"] == 2
-    f, yt = cc.root() / c["final"], cc.root() / c["final_youtube"]
+    assert c["status"] == "picked" and [cc.is_saved(c, o) for o in c["options"]] == [False, True, False]
+    f, yt = (cc.root() / c["options"][1]["saved"]["files"][k] for k in ("instagram", "youtube"))
     # every saved cover is 4K (Shashank, 2026-12-16), and the thumbnail stays under YouTube's 2 MB limit
-    assert f.parent.name == "Final Covers" and Image.open(f).size == (2160, 3840) and f.name.endswith("Instagram cover 4K.jpg")
-    assert Image.open(yt).size == (3840, 2160) and yt.name.endswith("YouTube thumbnail 4K.jpg")
+    assert f.parent.name == "Final Covers" and Image.open(f).size == (2160, 3840)
+    assert f.name == "Dean on money fears - Reel cover 2 - Putin's real plan (4K).jpg"
+    assert Image.open(yt).size == (3840, 2160) and yt.name == "Dean on money fears - YouTube thumbnail 2 - Putin's real plan (4K).jpg"
     assert yt.stat().st_size < 2_000_000
     # Putin came from our own folder: no credits file is needed
     assert not list(f.parent.glob("*credits.txt"))
+
+
+def test_all_three_can_be_saved_and_downloaded(cc, ready, monkeypatch):
+    """Shashank, 2026-12-23: "i am only able to pick one thumbnail at a time but i need to download all three". They shared one file
+    name, so the second one replaced the first."""
+    import io
+    import zipfile
+    from fastapi.testclient import TestClient
+    from app.main import app
+    for k in cc.K4_SCALE:
+        monkeypatch.setitem(cc.K4_SCALE, k, 0.25)                # small and quick: the size has its own test
+    drawn, real = [], cc.render
+    monkeypatch.setattr(cc, "render", lambda c, o, *a, **k: drawn.append((o["n"], k.get("fmt"))) or real(c, o, *a, **k))
+    web = TestClient(app)
+    url = f"/api/clip-covers/{ready}"
+    assert web.get(f"{url}/download").status_code == 400                                       # nothing saved yet
+    for n in (1, 3):                                                                           # one after the other: both stay
+        assert web.post(f"{url}/{n}/pick").status_code == 200
+    thumbs = lambda: sorted(p.name for p in cc.final_dir().glob("*YouTube thumbnail*.jpg"))    # noqa: E731
+    assert [x.split(" - ")[1] for x in thumbs()] == ["YouTube thumbnail 1", "YouTube thumbnail 3"]
+    drawn.clear()
+    c = web.post(f"{url}/save-all").json()
+    assert {n for n, _ in drawn} == {2} and len(thumbs()) == 3                                 # only the one that was missing
+    assert "All three covers are saved in 4K" in c["message"] and all(o["is_saved"] for o in web.get("/api/clip-covers").json()["clips"][0]["options"])
+    r = web.get(f"{url}/download")
+    names = zipfile.ZipFile(io.BytesIO(r.content)).namelist()
+    assert r.headers["content-type"] == "application/zip" and "Dean%20on%20money%20fears%20-%20covers%20%284K%29.zip" in r.headers["content-disposition"]
+    assert len(names) == 6 and set(thumbs()) < set(names)
+    # for YouTube only, one cover is one picture, not a zip
+    cc.set_makes(ready, "youtube")
+    web.post(f"{url}/2/pick")
+    r = web.get(f"{url}/download?n=2")
+    assert r.headers["content-type"] == "image/jpeg" and "thumbnail%202" in r.headers["content-disposition"] and r.content[:2] == b"\xff\xd8"
+    # a cover that changed after it was saved isn't handed out in its old look
+    cc.set_words(ready, 2, "A new headline", "headline")
+    assert not cc.is_saved(cc.get(ready), cc.get(ready)["options"][1]) and web.get(f"{url}/download?n=2").status_code == 400
 
 
 def test_the_guest_can_be_changed(cc, ready):
@@ -756,8 +793,8 @@ def test_a_clip_makes_only_the_format_it_is_for(cc, ready, tmp_path):
     o = cc.get(ready)["options"][0]
     assert o["youtube_draft"] and not o["draft"] and set(o["checks"]) == {"youtube"}
     c = cc.pick(ready, 1)
-    assert c["final_youtube"] and not c["final"]
-    assert not list(cc.final_dir().glob("*Instagram*"))
+    assert set(c["options"][0]["saved"]["files"]) == {"youtube"}
+    assert not list(cc.final_dir().glob("*Reel cover*"))
     cc.set_makes(ready, "reel")
     o = cc.get(ready)["options"][0]
     assert o["draft"] and not o["youtube_draft"] and set(o["checks"]) == {"instagram"}

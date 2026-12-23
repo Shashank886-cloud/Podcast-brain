@@ -35,6 +35,7 @@ SIDE = 960         # px: the frames are looked at this small; the stills are sav
 # How alike two signatures are (1 is the same). Himeesh in three episodes, with other glasses, clothes and light: 0.57 and
 # up. Everyone else: under 0.4. In between it isn't sure.
 SAME, OTHER = 0.5, 0.4
+ELSEWHERE = 0.33   # and in a photo from another day that names them: other make-up, light and age
 DRESSED = 0.68     # how alike the clothes are: 0.84 and up in one conversation, whatever the camera
 MIN_PX = 150       # a face shorter than this at full size is too soft for a cover
 KEEP = 80          # signatures of one person that someone confirmed, at most
@@ -199,16 +200,30 @@ def _like(faces: list[dict], known) -> float:
     return float(s.mean())
 
 
+def shows(name: str):
+    """A check for photos found of someone whose face the bot remembers: does this one show them? None for anyone else: their name
+    in the photo's title has to do."""
+    known = _memory().get(name)
+    if known is None or not works():
+        return None
+    eyes = _Eyes()
+
+    def check(file: Path) -> bool:
+        try:
+            with Image.open(file) as im:
+                return any(_like([f], known) >= ELSEWHERE for f in eyes.faces(ImageOps.exif_transpose(im)))
+        except OSError:
+            return False
+    return check
+
+
 # ------------------------------------------------------------------ the people in a clip
 
 def _frames(video: Path, d: Path) -> list[tuple[float, Path]]:
     """(time, small picture) through the clip. Key frames are stored best and can be read without the rest of the video."""
     d.mkdir(parents=True, exist_ok=True)
-    p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(video)],
-                       capture_output=True, text=True)
-    try:
-        length = float(p.stdout.strip())
-    except ValueError:
+    length = cc.seconds_of(video)
+    if not length:
         raise cc.CoverProblem("The clip's video can't be read.")
     got = _pull(video, d, length / LOOKS, True)
     return got if len(got) >= FEW else _pull(video, d, max(0.4, length / LOOKS), False)

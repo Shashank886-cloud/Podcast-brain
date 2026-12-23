@@ -219,7 +219,7 @@ function Templates({ d }: { d: R }) {
   return (
     <div className="mb-4 rounded-2xl border border-line bg-surface p-4" data-testid="templates">
       <h3 className="text-[14.5px] font-semibold">Template for new YouTube thumbnails</h3>
-      <p className="mt-0.5 text-[13px] text-muted">Choose one before you press Make covers. The dummies, the words and the pictures are only stand-ins. You can still pick another template for one clip, or change it on a finished thumbnail.</p>
+      <p className="mt-0.5 text-[13px] text-muted">Choose one before you press Make covers. The dummies, the words and the pictures are only stand-ins. You can still pick another template for one clip, or change it on a finished thumbnail: its text stays the same.</p>
       <div role="radiogroup" aria-label="Template for new YouTube thumbnails" className="mt-3 grid gap-3 md:grid-cols-3">
         {Object.entries(d.templates as Record<string, R>).map(([key, t]) => {
           const on = key === current
@@ -362,13 +362,9 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
   const act = useAct()
   const reel = shows(c, 'reel'), tube = shows(c, 'youtube')
   const template = tube ? (o.template as string) : ''
-  const says = (tube && o.says) || { words: o.hook, accent: o.accent }          // a quote has other words than the reel cover
   const [open, setOpen] = useState<'' | 'words' | 'host' | 'guest'>('')
-  const [hook, setHook] = useState<string>(says.words)
-  const [accent, setAccent] = useState<string>(says.accent || '')
-  const [on, setOn] = useState<'' | 'headline'>('')                                // beside a quote: the quote, or the reel cover's headline
-  const twoWords = reel && template === 'quote'
-  const wordsOn = (v: '' | 'headline') => { setOn(v); setHook(v ? o.hook : says.words); setAccent((v ? o.accent : says.accent) || '') }
+  const [hook, setHook] = useState<string>(o.hook)
+  const [accent, setAccent] = useState<string>(o.accent || '')
   const n = (hook.trim().match(/\S+/g) || []).filter((w) => /\w/.test(w)).length
   const [saving, setSaving] = useState(false)
   const saved = !!o.is_saved
@@ -386,15 +382,15 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
           <div className="text-[12px] font-semibold uppercase tracking-wide text-muted">YouTube thumbnail</div>
           <TemplatePick d={d} label="Template" value={template} disabled={act.busy || c.status === 'working'} onPick={(v) => act.run(`${base}/template`, { template: v })} />
         </div>
-        {o.youtube_draft ? <a href={fileUrl(o.youtube_draft)} target="_blank" rel="noreferrer"><img src={fileUrl(o.youtube_draft)} alt={`YouTube thumbnail ${o.n}: ${says.words}`} className="mt-1 w-full rounded-lg bg-black" /></a> : <div className="mt-1 aspect-video rounded-lg bg-surface-2" />}
+        {o.youtube_draft ? <a href={fileUrl(o.youtube_draft)} target="_blank" rel="noreferrer"><img src={fileUrl(o.youtube_draft)} alt={`YouTube thumbnail ${o.n}: ${o.hook}`} className="mt-1 w-full rounded-lg bg-black" /></a> : <div className="mt-1 aspect-video rounded-lg bg-surface-2" />}
       </>}
       {reel && <>
         <div className={`${tube ? 'mt-2 ' : ''}text-[12px] font-semibold uppercase tracking-wide text-muted`}>Reel cover</div>
         {o.draft ? <img src={fileUrl(o.draft)} alt={`Instagram cover ${o.n}: ${o.hook}`} className="mt-1 w-full rounded-lg bg-black" /> : <div className="mt-1 aspect-[9/16] rounded-lg bg-surface-2" />}
       </>}
-      <div className="mt-2 text-[14px] font-semibold">“{says.words}”</div>
-      {template === 'quote' && says.quote && o.quote?.from && <div className="text-[12.5px] text-muted">Said in the clip: “{o.quote.from}”</div>}
-      {reel && says.words !== o.hook && <div className="text-[12.5px] text-muted">On the reel cover: “{o.hook}”</div>}
+      <div className="mt-2 text-[14px] font-semibold">“{o.hook}”</div>
+      {template === 'quote' && o.says?.from && <div className="text-[12.5px] text-muted">Said in the clip: “{o.says.from}”</div>}
+      {template === 'quote' && o.says?.checked && !o.says.quote && <div className="text-[12.5px] text-muted">No quote marks, because {c.guest || 'the guest'} doesn't say this in the clip.</div>}
       {o.checks && <TextChecks checks={Object.fromEntries(Object.entries(o.checks as R).filter(([f]) => shows(c, f === 'instagram' ? 'reel' : 'youtube')))} />}
       {o.why && <div className="text-[12.5px] text-muted">{o.why}</div>}
       <div className="mt-2 flex flex-wrap gap-1.5">
@@ -415,20 +411,13 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
       </div>
       {open === 'words' && (
         <div className="mt-2 space-y-1.5">
-          {twoWords && (
-            <label className="flex items-center gap-1.5 text-[12.5px] text-muted">Words on
-              <select value={on} onChange={(e) => wordsOn(e.target.value as '' | 'headline')} className="rounded-lg border border-line bg-canvas px-2 py-1 text-[12.5px] font-semibold text-ink">
-                <option value="">the thumbnail</option><option value="headline">the reel cover</option>
-              </select>
-            </label>
-          )}
           <label className="text-[12.5px] font-semibold" htmlFor={`hook-${c.id}-${o.n}`}>Words ({n} of {d.max_words})</label>
           <input id={`hook-${c.id}-${o.n}`} value={hook} onChange={(e) => setHook(e.target.value)} className="w-full rounded-lg border border-line bg-canvas p-1.5 text-[13.5px]" />
-          <label className="text-[12.5px] font-semibold" htmlFor={`acc-${c.id}-${o.n}`}>{template === 'quote' && !on ? 'The main word, in yellow' : template === 'full' ? 'The main word' : 'The main word, drawn biggest'}</label>
+          <label className="text-[12.5px] font-semibold" htmlFor={`acc-${c.id}-${o.n}`}>{template === 'quote' ? 'The main word, in yellow' : template === 'full' ? 'The main word' : 'The main word, drawn biggest'}</label>
           <input id={`acc-${c.id}-${o.n}`} value={accent} onChange={(e) => setAccent(e.target.value)} className="w-full rounded-lg border border-line bg-canvas p-1.5 text-[13.5px]" />
           {n > d.max_words && <p className="text-[12.5px] text-bad-fg">At most {d.max_words} words.</p>}
-          <p className="text-[12px] text-muted">{template === 'quote' && !on ? 'They stand in quote marks with the guest\'s name, so type what the guest says. ' : ''}Words you type are used exactly as they are, also when you make new covers.</p>
-          <button disabled={act.busy || n === 0 || n > d.max_words} onClick={async () => { if (await act.run(`${base}/words`, { hook, accent, on })) setOpen('') }} className={primary}>Save words</button>
+          <p className="text-[12px] text-muted">{template === 'quote' ? 'They stand in quote marks with the guest\'s name, so type what the guest says. ' : ''}Words you type are used exactly as they are, in every template and also when you make new covers.</p>
+          <button disabled={act.busy || n === 0 || n > d.max_words} onClick={async () => { if (await act.run(`${base}/words`, { hook, accent })) setOpen('') }} className={primary}>Save words</button>
         </div>
       )}
       {open === 'guest' && c.guest && <Photos c={c} who="guest" person={c.guest} o={o} d={d} base={base} act={act} />}
@@ -600,7 +589,7 @@ function Clip({ c, d }: { c: R; d: R }) {
         </div>
       )}
       {c.options?.length > 0 && (
-        <div className="mt-4 grid gap-3 md:grid-cols-3">{(c.options as R[]).map((o) => <Option key={`${o.n}-${o.template}-${o.says?.words}-${o.says?.accent}-${o.hook}`} c={c} o={o} d={d} />)}</div>
+        <div className="mt-4 grid gap-3 md:grid-cols-3">{(c.options as R[]).map((o) => <Option key={`${o.n}-${o.hook}-${o.accent}`} c={c} o={o} d={d} />)}</div>
       )}
       {!working && (
         <div className="mt-3 flex flex-wrap items-center gap-2">

@@ -16,6 +16,9 @@ The show: a podcast whose host is always **Himeesh Madaan**; the guest changes p
 kept whole in `backend/app/clip_covers_master_prompt.md`, Claude reads it with every plan and every change, and the YouTube
 thumbnail was rebuilt to it. The section "The designer's master prompt" below says how each part is done.
 
+**Since 2026-12-23** a YouTube thumbnail has one of three **templates** (`clip_covers_templates.py`): the one from the master prompt, "One
+quote" and "Full picture". See "The templates" below.
+
 ## What it does, step by step
 
 `clip_covers.make(cid)` runs these in order (one clip at a time, in a background thread). While it works, the page shows how
@@ -45,19 +48,21 @@ list and a first guess in `FIRST`.
    listening. Cached in the state file by the photo's fingerprint.
 4. **Plan** (`_plan`, prompt `PLAN_PROMPT`, guide `clip_covers_guide.md`, `clip_covers_master_prompt.md`): Claude reads
    the transcript and returns the mood, the topic ("pillar"), the line that carries the clip, 3 picture ideas for the reel
-   cover, and 3 options (hook, payoff word, photos, and for YouTube the story and its two pictures). `check_plan` checks it;
-   problems go back to Claude once.
+   cover, and 3 options (hook, payoff word, photos, and for YouTube what each template needs: the story and its two pictures, a
+   quote, a full picture). `check_plan` checks it for the template the clip is made in; problems go back to Claude once, and a
+   quote or full picture that is still missing is asked for once more on its own (`clip_covers_templates.fill`).
 5. **Pictures** (`_find_pictures`), only for the formats the clip is for:
    - reel cover (`find_backdrop` → `_scene_pictures` → `_vet`): one AI picture per idea (Cloudflare, then the backups);
      Claude checks each (`VET_PROMPT`) and anything that fails is deleted. Each idea gets a second try.
-   - YouTube (`clip_covers_story.find`): two pictures per option. Real photographs first (a named person's own folder, the
+   - YouTube (`clip_covers_story.find`): only what the clip's template shows: two pictures per option, one wide one, or none
+     beside a quote. Real photographs first (a named person's own folder, the
      show's library, stock tools that are switched on, the free photos in the Wikipedia articles Claude names, and a search
      of Wikimedia Commons to top up); Claude looks at all of them in one go
      (`CHECK_PROMPT`), up to 12 for each place, with their titles, and for a place where nothing passes it names another
      picture that tells the same thing, once; AI only for what is still missing, never for a real person. The titles are
      there for a reason: without them a trail in Finland stood for Canada, a 2008 phone for a recent live video, and a
      Bible for "an open book".
-6. **Draw** (`render`: `clip_covers_youtube.py` for YouTube, `_render_instagram` for the reel) and **check**
+6. **Draw** (`render`: `clip_covers_youtube.py` and `clip_covers_templates.py` for YouTube, `_render_instagram` for the reel) and **check**
    (`render_checked`: the text checklist and the phone test). A hook too small to read on a phone is rewritten shorter by
    Claude once (`_fit_phones`, `SHORTEN_PROMPT`); the new words are kept only if they pass, and words the editor typed are
    never touched. **Download in 4K** on a cover, or **Download all three** (`save_covers`,
@@ -114,11 +119,37 @@ remembers (`clip_covers_stills.shows`), so somebody else never ends up on their 
 What the prompt asks that the bot can't do alone: film stills, old photos of the guest and achievements that only exist in
 someone's phone have to be put in with **Use my own**; and a face is only as sharp as the photo in People Photos.
 
+## The templates (Shashank, 2026-12-23)
+
+He saw five drawn examples of templates that work for other podcasts and chose two: "along with our previous template which we are
+using right now, I want you to build these templates in podcast brain as well, there should be a toggle ... where the user can
+choose a template before the images are generated and once the images are generated, there should be a drop down menu in individual
+thumbnails where the user can change the design".
+
+| Template | What it is | Rules of its own |
+|---|---|---|
+| **Two photos** (`prints`, the default) | The master prompt's thumbnail in the theme above | Unchanged: covers from before there were templates count as this one, and it draws the same pixels |
+| **One quote** (`quote`) | The guest alone, close up on the right, beside their own words, the main one in yellow, their name below | The words are **really said** by the guest: `was_said` looks the line up in the transcript, and a quote that isn't there never reaches a thumbnail. Hindi may be translated, faithfully. When no line is good enough the headline stands there **without quote marks** |
+| **Full picture** (`full`) | One picture behind them both, the headline at the bottom, its end on yellow | The picture is a **thing, never a place or an event**: a wedding behind them would say they were there. Claude judges it with what the heads and words cover greyed out (`covered`). A grainy photo is calmed (`_calmed`), and faces in it never make the bot zoom in |
+
+- **Before making:** the menu on the page sets it for every clip that has no template of its own (`settings.template`); the drop-down on a
+  clip sets it for that clip (`choose`). What counts is what was chosen when Make covers was pressed.
+- **Afterwards:** the drop-down on each thumbnail (`change`) or a request in words. Words, photos and pictures stay with the cover, so
+  changing back brings back exactly what was there. A quote or picture it doesn't have yet is found first (under a minute).
+- **Words:** `words_on` says what stands on a thumbnail. A quote has words of its own (`quote`), so typing a quote never changes the
+  headline of the other designs, or the reel cover's, and the other way round. What the editor types is never rewritten.
+- **The menu's pictures** (`samples`) are drawn by the same code as the real thumbnails, so they always show the true design. Shashank asked
+  for "crash testing dummies", "TEXT GOES HERE" and "a random stock image"; they are in `backend/app/stand_ins`, with where they
+  come from in `CREDITS.md`. Bump `SAMPLE_VERSION` when a template's drawing changes.
+- **A fourth template:** a name in `TEMPLATES`, a drawing in `DRAW`, its picture places in `PICTURES`, what Claude is asked for in `ask_for`, and
+  its labels in `labels`. The page shows it by itself. The three other examples he saw (a yellow-framed picture, side by side, a big
+  number) are on his Mac in `Clip Cover Bot/Console preview/Template ideas (2026-12-23)`.
+
 ## The rules (Shashank's decisions so far; the editor can change them)
 
 | Rule | Why / where it's enforced |
 |---|---|
-| Guest always on the **left**, Himeesh always on the **right**, on both formats | His rule. `_people`, `LAYOUT_SPOTS`; YouTube: `SPOTS` |
+| Guest always on the **left**, Himeesh always on the **right**, on both formats | His rule. `_people`, `LAYOUT_SPOTS`; YouTube: `SPOTS`. Only "One quote" shows the guest alone, on the right |
 | **Faces the same size** | "kabhi koi bada chotaa nahi hona chahiye". Measured eyes-to-mouth with the bundled YuNet face finder (`face_box`), not loose face boxes |
 | They **look at each other**; guest mid-sentence, Himeesh listening | "must feel like they are talking". Tag `facing` + `talking`; a photo facing the wrong way is mirrored |
 | **Expressions match the emotion**; no smiles on serious, emotional, shocking or controversial clips | `WRONG_FOR`; a smiling pick on such a clip is sent back |
@@ -193,8 +224,8 @@ Mac. On the new one:
   `PB_WORKSPACE=<scratch>/ws PB_SETTINGS=<scratch>/settings.json PB_TOOLS=<scratch>/tools.json`, and a different port
   for a test console. Don't run anything that triggers `crossep.recover()` against the live workspace.
 - **No tests, restarts or heavy jobs while a compilation cut (ffmpeg) is running** on the machine; check first.
-- Run only the relevant test files: `.venv/bin/python -m pytest backend/tests/test_clip_covers.py
-  backend/tests/test_clip_covers_youtube.py backend/tests/test_clip_drive.py backend/tests/test_tools.py -q` (about 100 tests). The full suite is slow on low-power machines.
+- Run only the relevant test files: `.venv/bin/python -m pytest backend/tests/test_clip_covers*.py
+  backend/tests/test_clip_drive.py backend/tests/test_tools.py -q` (about 200 tests). The full suite is slow on low-power machines.
 - After changing `ClipCovers.tsx`, run `npx tsc -b` and `npm run build` in `frontend/`.
 - Keys are pasted by a person in Settings; never write keys into code, logs or commits.
 - Two things stay fixed whoever is deciding, because they protect people rather than the design: never put AI-made

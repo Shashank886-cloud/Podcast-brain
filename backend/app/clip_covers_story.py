@@ -30,6 +30,30 @@ from . import clip_covers_stills
 from .clip_covers_youtube import STORIES, card_crop, print_size
 
 SIDES = ("left", "right")
+PLACES = (*SIDES, "full")     # "full": the one picture behind them both, in the "Full picture" template
+ASK = """story: the story the two photo prints at the BOTTOM of the YouTube thumbnail tell, one of: {stories}. Look for a
+     change first: where the guest, their family or the thing they talk about was, and where it is now. It makes the
+     strongest thumbnail: the left print is the "before", in black and white, and an arrow runs to the right one, the
+     "after". The clip must really tell it, in that order. Only when it tells none: "two sides", two concrete things the
+     clip is about.
+   - left_picture and right_picture: those two pictures, each {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}}.
+     Real photographs are used wherever one can be found. Each is an upright print, a little taller than wide.
+       * show: exactly what is in the picture: ONE clear subject that can be photographed and is understood when it is
+         2 cm wide (a place, an object, an event, an achievement). Together with the hook, the two must tell the story in
+         a second. Meaning before decoration: nothing generic, no symbols, no text in it. Name a thing or a place many
+         people have photographed, not a count, an arrangement or a staged moment ("a glass of whisky", not "three
+         glasses in a row"; "a city at night from above", not "a torn letter on a doorstep").
+       * articles: 3 to 5 exact titles of English Wikipedia articles whose own photos show it: the thing, the place or the
+         event itself, the closest one first (["Whisky", "Old fashioned glass", "Bar"]). Most pictures come from
+         there, so choose things that have a well-illustrated article.
+       * search: 2 searches for a photo library, each 1 or 2 plain English nouns ("whisky glass"); longer ones find nothing.
+       * who: the full name, only if it must be a real photo of a real person (never AI); else "", and then no
+         recognisable face belongs in it. When the guest is famous, put them in the story: a real photo of the guest at
+         another moment of their life is the strongest "after" (receiving an award, at a premiere, on stage). Then who is
+         the guest, their own article comes first in articles, and show says the occasion ("Taapsee Pannu at a film
+         award"). At most one of the two prints shows the guest, and never {host}.
+       * from: the exact words in the transcript it comes from.
+     The three options use different pictures."""
 PER_PLACE = 12                # pictures Claude looks at for one place
 ENOUGH = 4                    # with this many already found, the slow search isn't asked
 SEARCHES = 3                  # different words tried for one picture
@@ -41,8 +65,10 @@ NOT_PHOTOS = " -drawing -illustration -engraving -painting -poster -diagram -map
 # categories about the file, not about what is in the photo
 HOUSEKEEPING = re.compile(r"taken with|files |media |flickr|self-published|licen|gfdl|pd-|cc-|images |photographs |uploaded|assumed", re.I)
 MIN_SIDE = 500                # px: smaller pictures would be enlarged on a 4K thumbnail and look soft
+MIN_WIDE = 1000               # px across for the one that fills the whole thumbnail, which has to be a wide photo
 MAX_UPLOAD = 40 << 20
 CELL = tuple(3 * v for v in print_size())      # one print on a 4K thumbnail: Claude checks it cropped and at the size it is used
+WIDE_CELL = (960, 540)
 
 
 # ------------------------------------------------------------------ what Claude planned
@@ -83,13 +109,13 @@ def problems(o: dict, i: int) -> list[str]:
 
 # ------------------------------------------------------------------ finding them
 
-def find(plan: dict, d: Path, guest: str = "", fetch=None, notes: list | None = None) -> list[dict]:
-    """For each planned cover, the pictures found for its left and right place, best first."""
-    ids = {(i, side): place_id(i, side) for i in range(1, len(plan["options"]) + 1) for side in SIDES}
-    places = [{"id": ids[i, side], "hook": o.get("hook") or "", **o[f"{side}_picture"]}
-              for i, o in enumerate(plan["options"], 1) for side in SIDES if o.get(f"{side}_picture")]
-    got = look(places, d, (guest, cc.host()), fetch, notes=notes)
-    return [{side: got.get(ids[i, side]) or [] for side in SIDES} for i in range(1, len(plan["options"]) + 1)]
+def find(plan: dict, d: Path, guest: str = "", fetch=None, notes: list | None = None, sides: tuple = SIDES) -> list[dict]:
+    """For each planned cover, the pictures found for its places (left and right, or the one behind them both), best first."""
+    ids = {(i, side): place_id(i, side) for i in range(1, len(plan["options"]) + 1) for side in sides}
+    places = [{"id": ids[i, side], "hook": o.get("hook") or "", "wide": side == "full", **o[f"{side}_picture"]}
+              for i, o in enumerate(plan["options"], 1) for side in sides if o.get(f"{side}_picture")]
+    got = look(places, d, (guest, cc.host()), fetch, notes=notes) if places else {}
+    return [{side: got.get(ids[i, side]) or [] for side in sides} for i in range(1, len(plan["options"]) + 1)]
 
 
 def place_id(n: int, side: str) -> str:
@@ -100,8 +126,8 @@ def place_id(n: int, side: str) -> str:
 
 def clear_old(c: dict) -> None:
     """After new covers are made: the pictures of the covers they replaced go. The editor's own pictures stay."""
-    keep = {Path(x["file"]).name for sup in (c.get("backdrop") or {}).get("support") or [] for side in SIDES for x in sup.get(side) or []}
-    keep |= {Path(o[side]["file"]).name for o in c.get("options") or [] for side in SIDES if o.get(side)}
+    keep = {Path(x["file"]).name for sup in (c.get("backdrop") or {}).get("support") or [] for side in PLACES for x in sup.get(side) or []}
+    keep |= {Path(o[side]["file"]).name for o in c.get("options") or [] for side in PLACES if o.get(side)}
     for f in (cc.root() / "work" / c["id"] / "backdrop").glob("s*-*"):
         if f.name.startswith(("story-", "sheet-")) and "-mine-" not in f.name and f.name not in keep:
             f.unlink(missing_ok=True)
@@ -120,7 +146,7 @@ def look(places: list[dict], d: Path, here: tuple = (), fetch=None, *, exact: bo
             break
         with concurrent.futures.ThreadPoolExecutor(3) as pool:
             found = dict(zip([p["id"] for p in need], pool.map(lambda p: _photographs(p, d, lib), need)))
-        ok, other = _check(need, found, d, suggest="" if again else SAME if exact else ANOTHER)
+        ok, other = _check(need, found, d, suggest="" if again else SAME if exact else ANOTHER_THING if all(p.get("wide") for p in need) else ANOTHER)
         got.update({k: v for k, v in ok.items() if v})
         need = [{**p, **{f: v for f, v in other[p["id"]].items() if f != "show" or not exact}} for p in need
                 if not got.get(p["id"]) and p["id"] in other]
@@ -157,22 +183,22 @@ class _Free:
         self.busy = False                        # something went unanswered, so more may be found later
         self.searching = True
 
-    def in_articles(self, titles: list[str], wanted: str) -> list[dict]:
-        """The photographs in these articles, the ones whose description fits best first."""
+    def in_articles(self, titles: list[str], wanted: str, wide: bool = False) -> list[dict]:
+        """The photographs in these articles, the ones whose description fits best first. wide: only wide ones, and larger."""
         from . import reel_broll
         if not titles:
             return []
         try:
             lead = {"File:" + p["pageimage"].replace("_", " ") for p in self._pages(titles, prop="pageimages", piprop="name")
                     if p.get("pageimage")}
-            pages = self._pages(titles, generator="images", gimlimit="max", prop="imageinfo", iiurlwidth="1280",
+            pages = self._pages(titles, generator="images", gimlimit="max", prop="imageinfo", iiurlwidth="1920" if wide else "1280",
                                 iiprop="url|size|mime|extmetadata")
         except _Busy:
             self.busy = True
             return []
         except (OSError, ValueError):
             return []
-        return self._usable(pages, wanted, lead)
+        return self._usable(pages, wanted, lead, wide)
 
     def of_person(self, name: str, wanted: str) -> list[dict]:
         """Photos of a well-known person from the library's own album of them (a category; no search needed). It is often sorted
@@ -198,7 +224,7 @@ class _Free:
             return []
         return self._usable(pages, wanted)
 
-    def _usable(self, pages: list[dict], wanted: str, lead: set | tuple = ()) -> list[dict]:
+    def _usable(self, pages: list[dict], wanted: str, lead: set | tuple = (), wide: bool = False) -> list[dict]:
         """The photographs among these that are large enough and free to use, the ones whose description fits best first."""
         from . import reel_broll
         out = []
@@ -206,7 +232,8 @@ class _Free:
             info = (pg.get("imageinfo") or [{}])[0]
             meta = {k: reel_broll._plain((v or {}).get("value", "")) for k, v in (info.get("extmetadata") or {}).items()
                     if isinstance((v or {}).get("value"), str)}
-            if (info.get("mime") != "image/jpeg" or min(int(info.get("width") or 0), int(info.get("height") or 0)) < MIN_SIDE
+            size = int(info.get("width") or 0), int(info.get("height") or 0)
+            if (info.get("mime") != "image/jpeg" or min(size) < MIN_SIDE or wide and (size[0] < MIN_WIDE or size[0] < size[1])
                     or not reel_broll.FREE.match(meta.get("LicenseShortName", ""))):
                 continue                                         # drawings, maps and logos are almost never JPEGs
             # what people filed it under says what is in it, even when the description doesn't ("Handy record of the sunset")
@@ -302,7 +329,8 @@ def _photographs(p: dict, d: Path, lib: _Free) -> list[dict]:
             for q in who + words]
     if who:
         rows.append(lib.of_person(p["who"], p["show"]))
-    rows.append(lib.in_articles((who + searches(p.get("articles"), ARTICLES))[:ARTICLES], f"{p['show']} {' '.join(words)}"))
+    wide = bool(p.get("wide"))
+    rows.append(lib.in_articles((who + searches(p.get("articles"), ARTICLES))[:ARTICLES], f"{p['show']} {' '.join(words)}", wide))
     for q in who + words or [p["show"][:60]]:
         if sum(map(len, rows)) >= ENOUGH:
             break
@@ -320,7 +348,7 @@ def _photographs(p: dict, d: Path, lib: _Free) -> list[dict]:
         if not cc._save_picture(None if own else x.get("url"), Path(x["file"]) if own else None, dest):
             continue
         dest = dest if dest.exists() else dest.with_suffix(".png")
-        if not _big(dest) or is_them and not is_them(dest):       # the title says it is them; the face has to agree
+        if not _big(dest, wide) or is_them and not is_them(dest):       # the title says it is them; the face has to agree
             dest.unlink(missing_ok=True)
             continue
         out.append({"file": cc._rel(dest), "credit": x.get("credit") or {}, "source": x["source"], "show": p["show"]})
@@ -332,25 +360,28 @@ def _made(p: dict, d: Path, tag: str) -> list[dict]:
     from . import tools
     for tid in tools.switched_on("ai_image"):
         dest = d / f"story-{p['id']}-{tag}.png"
-        got = tools.make_image(tid, p["show"], dest, "4:3")
-        if got and _big(dest):
+        got = tools.make_image(tid, p["show"], dest, "16:9" if p.get("wide") else "4:3")
+        if got and _big(dest, bool(p.get("wide"))):
             return [{"file": cc._rel(dest), "source": "ai", "show": p["show"],
                      "credit": {"title": p["show"][:80], "author": tools.one(tid)["name"], "license": f"AI-made, about ${got['cost']:.2f}"}}]
         dest.unlink(missing_ok=True)
     return []
 
 
-def _big(f: Path) -> bool:
+def _big(f: Path, wide: bool = False) -> bool:
     try:
         with Image.open(f) as im:
-            return min(im.size) >= MIN_SIDE
+            return min(im.size) >= MIN_SIDE and (not wide or im.width >= MIN_WIDE and im.width >= im.height)
     except OSError:
         return False
 
 
-CHECK_PROMPT = """You check pictures before they go on a YouTube thumbnail of a podcast clip. They sit small at the bottom, between
-the guest and the host, and tell the clip's story. Open each sheet below with Read: it shows the pictures found for one
-place, cropped as they would be on the thumbnail, each above its file name.
+SMALL = "They sit small at the bottom, between the guest and the host, and tell the clip's story."
+LARGE = """A picture for a "full" place fills the whole thumbnail behind the guest and the host and tells the clip's story with the
+headline. On its sheet, what their heads and the words will cover is grey: judge only the rest, which must show the thing large and
+clearly. It has to be a thing, never a real place or an event: that would say the two of them were there."""
+CHECK_PROMPT = """You check pictures before they go on a YouTube thumbnail of a podcast clip. {where} Open each sheet below with Read: it
+shows the pictures found for one place, cropped as they would be on the thumbnail, each above its file name.
 
 {places}
 
@@ -383,6 +414,10 @@ ANOTHER = """That picture is
 not there, so choose ANOTHER one that tells the same part of the story and surely has good free photos: a plain object,
 place or scene with a well-illustrated article of its own. Counts, arrangements, words on paper and rare moments can't be
 found. Say in "show" what is in it."""
+ANOTHER_THING = """That picture is
+not there, so choose ANOTHER thing that tells the same part of the story and surely has good free photos: an object, or a row of the
+same object, large and colourful, with a well-illustrated article of its own. Never a place, a building or an event, and no people. Say
+in "show" what is in it."""
 SAME = """It must stay the
 very same picture: the editor asked for it."""
 
@@ -400,14 +435,16 @@ def _check(places: list[dict], found: dict, d: Path, suggest: str = "") -> tuple
         if found.get(p["id"]):
             who += " Titles: " + "; ".join(f"{Path(x['file']).name} = {(x['credit'].get('title') or 'unknown')[:100]!r}" for x in found[p["id"]]) + "."
         if found.get(p["id"]):
-            lines.append(f"- Place {p['id']}: {_sheet(found[p['id']], d / ('sheet-' + p['id'] + '.jpg')).name}. Wanted: {p['show']}.{who}")
+            sheet = _sheet(found[p["id"]], d / f"sheet-{p['id']}.jpg", bool(p.get("wide")))
+            lines.append(f"- Place {p['id']}: {sheet.name}. Wanted: {p['show']}.{who}")
         elif suggest:
             lines.append(f"- Place {p['id']}: nothing was found. Wanted: {p['show']}.{who}")
         if suggest:
             lines[-1] += f" Looked in: {', '.join(searches(p.get('articles'), ARTICLES) + searches(p.get('search'))) or p.get('who')}."
             if p.get("hook"):
                 lines[-1] += f" The thumbnail says: {p['hook']!r}. In the clip: {p.get('from')!r}."
-    text = CHECK_PROMPT.format(places="\n".join(lines), files=", ".join(items), suggest=SUGGEST.format(how=suggest) if suggest else "",
+    where = " ".join([SMALL] * any(not p.get("wide") for p in places) + [LARGE] * any(bool(p.get("wide")) for p in places))
+    text = CHECK_PROMPT.format(where=where, places="\n".join(lines), files=", ".join(items), suggest=SUGGEST.format(how=suggest) if suggest else "",
                                answer=', "other": {"<place>": {"articles": ["..."], "search": ["..."], "show": "..."}}' if suggest else "")
     try:
         reply = cc._json(cc._ask(d, text))
@@ -432,9 +469,10 @@ def _list(v) -> list:
     return v if isinstance(v, list) else []
 
 
-def _sheet(items: list[dict], dest: Path) -> Path:
+def _sheet(items: list[dict], dest: Path, wide: bool = False) -> Path:
     """The pictures for one place side by side, each cropped as it would be on the thumbnail, above its file name."""
-    w, h = CELL
+    from . import clip_covers_templates as templates
+    w, h = WIDE_CELL if wide else CELL
     across = 2 if len(items) <= 4 else 3
     rows = -(-len(items) // across)
     sheet = Image.new("RGB", (w * min(across, len(items)), (h + 40) * rows), (255, 255, 255))
@@ -442,7 +480,7 @@ def _sheet(items: list[dict], dest: Path) -> Path:
     for i, x in enumerate(items):
         px, py = (i % across) * w, (i // across) * (h + 40)
         try:
-            sheet.paste(card_crop(cc.root() / x["file"], w - 8, h), (px + 4, py))
+            sheet.paste((templates.covered if wide else card_crop)(cc.root() / x["file"], w - 8, h), (px + 4, py))
         except OSError:
             continue
         draw.text((px + 8, py + h + 4), Path(x["file"]).name, font=cc.font("Inter", 24, "Medium"), fill=(0, 0, 0))
@@ -473,8 +511,8 @@ def _same(x: dict) -> str:
 # ------------------------------------------------------------------ the editor's choices
 
 def _side(side: str) -> str:
-    if side not in SIDES:
-        raise cc.CoverProblem("That is the left or the right picture.")
+    if side not in PLACES:
+        raise cc.CoverProblem("That is the left or the right picture, or the one behind them both.")
     return side
 
 
@@ -520,7 +558,7 @@ def put(cid: str, n: int, side: str, data: bytes, name: str = "") -> dict:
         o.setdefault("right", None)
         o[side] = pic
         if small < MIN_SIDE:
-            c["message"] = (f"Cover {n} has your {side} picture. It is small ({small} pixels on its short side), so it looks "
+            c["message"] = (f"Cover {n} has your {'picture' if side == 'full' else side + ' picture'}. It is small ({small} pixels on its short side), so it looks "
                             "soft in 4K: a bigger copy will look sharper.")
         cc.save(st)
     cc.draw_option(cid, n)

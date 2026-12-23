@@ -14,6 +14,7 @@ from pathlib import Path
 
 from . import clip_covers as cc
 from . import clip_covers_story as story
+from . import clip_covers_templates as templates
 from . import clip_covers_youtube as yt
 
 EDIT_PROMPT = """You carry out the editor's changes to finished podcast clip covers, like a careful Photoshop artist working on an
@@ -32,6 +33,10 @@ What can change ("n" is the cover's number):
 - {{"n": 1, "what": "words", "hook": "...", "accent": "..."}}: the headline. When the editor gives the words, copy them
   letter for letter. When they only say what kind of words they want, write them from what is said in the clip: at most
   {max_words} words, English only. accent is the payoff word, drawn huge, copied from the hook.
+  On a cover in the "quote" template the words are the guest's own, in quote marks: unless the editor gives them, pick another line the
+  guest really says and add "from": that line as it stands in transcript.txt, copied letter for letter, without the times. hook is
+  the line in English: word for word, or a faithful translation. For the words on that cover's reel cover instead, add "on": "reel".
+- {{"n": 1, "what": "template", "template": "..."}}: the design of the YouTube thumbnail, one of {templates}.
 - {{"n": 1, "what": "guest_photo", "photo": "<key>"}}, or "host_photo": another photo of the same person from photos.json,
   the one that best fits what was asked.
 - {{"n": 1, "what": "left_picture", "show": "...", "articles": ["..."], "search": ["..."], "who": ""}}, or "right_picture": another picture at the
@@ -40,15 +45,19 @@ What can change ("n" is the cover's number):
   English Wikipedia articles whose own photos show it, the closest first; search: 2 searches for a photo library, each 1
   or 2 plain English nouns; who: the full name if it must be a photo of a real person, else "".
   To take the picture off: {{"n": 1, "what": "left_picture", "remove": true}}.
+- {{"n": 1, "what": "full_picture", "show": "...", "articles": ["..."], "search": ["..."], "who": ""}}: another picture behind them both, only
+  on a cover in the "full" template. A wide photo of a thing, never a place or an event, because that would say they were there.
 - {{"n": 1, "what": "arrow", "on": true}}: the arrow from the left picture to the right one.
 - {{"n": 1, "what": "colours", "colours": "..."}}: the YouTube headline's colours, one of {colours}.
 - {{"n": 1, "what": "box", "on": "..."}}: which words stand in the red box on the YouTube thumbnail, one of {boxes}.
+  The arrow, the colours and the box are only there on covers in the "prints" template.
 - {{"n": 1, "what": "layout", "layout": "..."}}: the reel cover only, one of {layouts}.
 - {{"what": "topic", "topic": "..."}}: what the clip is about, which colours the reel covers' words, one of {pillars}.
 
 How the editor talks: the guest is always on the left and {host} always on the right, so "the left image" is the guest's photo
 and "the right image" is {host}'s. "The bottom images", "the small pictures" or "the left supporting image" are the
-pictures at the bottom.
+pictures at the bottom. In the "quote" template the guest is alone, on the right. "The background" or "the big picture" in the "full" template is
+full_picture.
 
 new_covers: true only when they ask for completely new covers or new ideas; then leave changes empty.
 cannot: one short, plain sentence for each thing they asked that these changes can't do, or that you could only do by
@@ -59,8 +68,8 @@ Answer with one JSON block and nothing after it:
 {{"changes": [], "new_covers": false, "cannot": []}}
 ```"""
 
-NAMES = {"hook": "the words", "guest_photo": "the guest's photo", "host_photo": "Himeesh's photo", "left": "the left picture",
-         "right": "the right picture", "arrow": "the arrow", "colours": "the word colours", "box": "the red box",
+NAMES = {"template": "the template", "hook": "the words", "quote": "the words", "guest_photo": "the guest's photo", "host_photo": "Himeesh's photo", "left": "the left picture",
+         "right": "the right picture", "full": "the picture behind them", "arrow": "the arrow", "colours": "the word colours", "box": "the red box",
          "layout": "the reel cover's layout"}
 
 
@@ -103,9 +112,9 @@ def _folder(c: dict) -> Path:
     """What Claude reads: the covers as they are, the photos, the transcript and the designer's rules."""
     d = cc.root() / "work" / c["id"] / "edit"
     d.mkdir(parents=True, exist_ok=True)
-    covers = [{"n": o["n"], "words": o.get("hook"), "payoff": o.get("accent"), "guest_photo": o.get("guest_photo"),
+    covers = [{"n": o["n"], "template": templates.of(o), "words": templates.words_on(o)[0], "payoff": templates.words_on(o)[1], "guest_photo": o.get("guest_photo"),
                "host_photo": o.get("host_photo"), "left_picture": (o.get("left") or {}).get("show") or None,
-               "right_picture": (o.get("right") or {}).get("show") or None, "arrow": bool(o.get("arrow")),
+               "right_picture": (o.get("right") or {}).get("show") or None, "full_picture": (o.get("full") or {}).get("show") or None, "arrow": bool(o.get("arrow")),
                "colours": o.get("colours") or yt.DEFAULT_COLOURS, "layout": o.get("layout")} for o in c["options"]]
     about = {"guest": cc.shown_guest(c) or "not known yet", "mood": (c.get("plan") or {}).get("mood"), "about": (c.get("plan") or {}).get("why"),
              "topic": cc.pillar_of(c), "made_for": cc.MAKES[c.get("makes") or "both"]["label"], "covers": covers}
@@ -122,6 +131,7 @@ def _prompt(text: str, n: int | None) -> str:
         text=text, max_words=cc.MAX_WORDS, host=cc.host(), layouts=", ".join(cc.LAYOUTS),
         colours="; ".join(f"{k} ({v['label'].lower()})" for k, v in yt.COLOURS.items()),
         boxes="; ".join(f"{k} ({v})" for k, v in yt.BOXES.items()),
+        templates="; ".join(f"{k} ({v['label']}: {v['about'][0].lower()}{v['about'][1:].rstrip('.')})" for k, v in templates.TEMPLATES.items()),
         pillars="; ".join(f"{k} ({v['about']})" for k, v in cc.PILLARS.items()))
 
 
@@ -131,7 +141,12 @@ def _settings(c: dict, reply: dict, asked: str, only: int | None, d: Path) -> tu
     st = cc.load()
     todo: dict[int, dict] = {}
     topic, cannot = None, [str(x).strip() for x in reply.get("cannot") or [] if str(x).strip()][:4]
-    places = []
+    places, designs = [], {}
+    for x in reply.get("changes") or []:
+        if isinstance(x, dict) and x.get("what") == "template" and x.get("template") in templates.TEMPLATES:
+            n = str(x.get("n") or only or "")
+            if n.isdigit():
+                designs[int(n)] = x["template"]
     for x in reply.get("changes") or []:
         if not isinstance(x, dict):
             continue
@@ -153,14 +168,27 @@ def _settings(c: dict, reply: dict, asked: str, only: int | None, d: Path) -> tu
             if bad:
                 cannot.append(f"The words \"{hook}\" on cover {n}: {bad}")
                 continue
-            new = {"hook": hook, "accent": str(x.get("accent") or "").strip(), "own_words": _plain(hook) in _plain(asked)}
+            typed = cc.plain(hook) in cc.plain(asked)
+            if designs.get(n, templates.of(o)) == "quote" and "youtube" in cc.formats_of(c) and x.get("on") != "reel":
+                # in quote marks: what the editor typed, else only what the guest really says
+                quote = templates.typed_quote(hook, str(x.get("accent") or "")) if typed else \
+                    templates.quote_of({"words": hook, "accent": x.get("accent"), "from": x.get("from")}, templates.said_in(c))
+                if not quote:
+                    cannot.append(f"\"{hook}\" isn't something the guest says in this clip, so it can't be the quote on cover {n}. Type your own with Edit words.")
+                    continue
+                new = {"quote": quote}
+            else:
+                new = {"hook": hook, "accent": str(x.get("accent") or "").strip(), "own_words": typed}
         elif what in ("guest_photo", "host_photo"):
             person = c.get("guest") if what == "guest_photo" else cc.host()
             if (st["photos"].get(x.get("photo") or "") or {}).get("person") != person or not person:
                 cannot.append(f"No photo of {person or 'the guest'} fits that. Add one with Use my own photo.")
                 continue
             new = {what: x["photo"]}
-        elif what in ("left_picture", "right_picture"):
+        elif what == "full_picture" and designs.get(n, templates.of(o)) != "full":
+            cannot.append(f"Cover {n} has no picture behind them. Change its template to \"{templates.TEMPLATES['full']['label']}\" first.")
+            continue
+        elif what in ("left_picture", "right_picture", "full_picture"):
             side = what.split("_")[0]
             if x.get("remove") is True:
                 new = {side: None}
@@ -182,7 +210,7 @@ def _settings(c: dict, reply: dict, asked: str, only: int | None, d: Path) -> tu
     if places:
         cc._update(c["id"], message="Finding the picture you asked for…")
         busy: list[str] = []
-        got = story.look([{"id": pid, **want} for _, _, want, pid in places], d, (c.get("guest"), cc.host()), exact=True, notes=busy)
+        got = story.look([{"id": pid, "wide": side == "full", **want} for _, side, want, pid in places], d, (c.get("guest"), cc.host()), exact=True, notes=busy)
         cannot += busy
         for n, side, want, pid in places:
             pics = got.get(pid) or []
@@ -190,8 +218,16 @@ def _settings(c: dict, reply: dict, asked: str, only: int | None, d: Path) -> tu
                 todo.setdefault(n, {})[side] = pics[0]
                 _remember(c["id"], n, side, pics)
             else:
-                cannot.append(f"No good picture of \"{want['show']}\" was found for cover {n}, so its {side} picture stays. "
+                cannot.append(f"No good picture of \"{want['show']}\" was found for cover {n}, so its {'' if side == 'full' else side + ' '}picture stays. "
                               "Put in your own with Use my own.")
+    for n, design in designs.items():
+        o = next((o for o in c["options"] if o["n"] == n), None)
+        if o and (not only or n == only) and templates.of(o) != design and "youtube" in cc.formats_of(c):
+            had = todo.get(n, {})
+            more, busy = templates.prepare(cc.get(c["id"]), {**o, **had}, design)
+            cannot += busy
+            cannot += [x.strip() for x in [cc._missing({"makes": "youtube", "options": [{**o, **more, **had}], "backdrop": None})] if x]
+            todo[n] = {**more, **had, "_with": [k for k in more if k not in ("template", *had)]}
     for n, new in todo.items():                 # a cover made before there were bottom pictures gets both places now
         if ("left" in new or "right" in new) and "left" not in cc._opt(c, n) and "right" not in cc._opt(c, n):
             new.setdefault("left", None)
@@ -214,16 +250,13 @@ def _remember(cid: str, n: int, side: str, pics: list[dict]) -> None:
         cc.save(st)
 
 
-def _plain(s: str) -> str:
-    return " ".join(re.sub(r"[^\w₹%$]+", " ", s.lower()).split())
-
-
 def _said(todo: dict, topic: str | None, cannot: list[str], status: str) -> str:
     done = []
     for n, new in sorted(todo.items()):
-        what = [NAMES[k].replace("Himeesh", cc.host()) for k in NAMES if k in new and not (new.get("_first") and new[k] is None)]
+        what = list(dict.fromkeys(NAMES[k].replace("Himeesh", cc.host()) for k in NAMES if k in new and k not in new.get("_with", ())
+                                  and not (new.get("_first") and new[k] is None)))
         if what:
-            done.append(f"cover {n}: {_and(what)}")
+            done.append(f"cover {n}: {cc._and(what)}")
     out = []
     if done:
         out.append(f"Changed on {'; '.join(done)}. Everything else is as it was.")
@@ -236,10 +269,6 @@ def _said(todo: dict, topic: str | None, cannot: list[str], status: str) -> str:
     if status == "picked" and (done or topic):
         out.append("Download it again to get the new version in 4K.")
     return " ".join(out)
-
-
-def _and(items: list[str]) -> str:
-    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
 # ------------------------------------------------------------------ settings changed straight from the page

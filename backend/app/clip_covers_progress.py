@@ -18,7 +18,7 @@ import time
 from . import clip_covers as cc
 
 # How long a step takes until this computer has its own times, in seconds: from the slow Mac the bot was built on.
-FIRST = {"stills": 80, "look": 60, "plan": 45, "pictures": 130, "draw": 30}
+FIRST = {"stills": 80, "look": 60, "plan": 45, "pictures": 130, "pictures-youtube-full": 60, "draw": 30}
 WORDS = {"faster": 3.0, "mlx": 0.15}     # writing down one second of clip, by transcriber
 KEEP = 5                                 # times remembered of each step
 WARM_UP = 20                             # seconds of clip the usual speed counts for, so an odd first stretch doesn't mislead
@@ -101,7 +101,7 @@ def _usual(j: dict, name: str, st: dict) -> float:
     if name == "words":
         from . import transcribe
         return j["length"] * (statistics.median(times) if times else WORDS.get(transcribe.engine() or "", WORDS["faster"]))
-    return statistics.median(times) if times else FIRST[name]
+    return statistics.median(times) if times else FIRST.get(_key(j, name), FIRST[name])
 
 
 def _key(j: dict, name: str) -> str:

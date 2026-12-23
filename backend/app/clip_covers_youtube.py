@@ -158,11 +158,8 @@ def _matte(im: Image.Image) -> Image.Image:
     return m.filter(ImageFilter.GaussianBlur(w * im.width * 0.5))
 
 
-def _place(st: dict, key: str, who: str) -> dict | None:
-    """Where one person goes, in 1280 x 720 units. It depends on their own photo only, so changing one person never moves
-    the other. The face size is fixed; a person whose hair or hand would reach under the words moves out a little, and a
-    head the photo cuts off at the top goes up until the cut is at the edge of the thumbnail."""
-    import numpy as np  # noqa: PLC0415
+def _person(st: dict, key: str, toward: str) -> tuple[dict, tuple] | None:
+    """One person's photo taken apart, turned so that they look to that side, and where their face is in it."""
     rec = st["photos"].get(key or "")
     if not rec:
         return None
@@ -171,11 +168,22 @@ def _place(st: dict, key: str, who: str) -> dict | None:
     except OSError:
         return None
     x, y, w, h = rec.get("face") or (0.4, 0.15, 0.22, 0.3)
-    flip = cc._faces_away(st, key, toward="right" if who == "guest" else "left")
-    if flip:
+    if cc._faces_away(st, key, toward=toward):
         lay = {"pre": ImageOps.mirror(lay["pre"]), "a": ImageOps.mirror(lay["a"]),
                "room": lay["room"][:, ::-1] if lay["room"] is not None else None}
         x = 1 - x - w
+    return lay, (x, y, w, h)
+
+
+def _place(st: dict, key: str, who: str) -> dict | None:
+    """Where one person goes, in 1280 x 720 units. It depends on their own photo only, so changing one person never moves
+    the other. The face size is fixed; a person whose hair or hand would reach under the words moves out a little, and a
+    head the photo cuts off at the top goes up until the cut is at the edge of the thumbnail."""
+    import numpy as np  # noqa: PLC0415
+    got = _person(st, key, "right" if who == "guest" else "left")
+    if not got:
+        return None
+    lay, (x, y, w, h) = got
     iw, ih = lay["a"].size
     r = FACE_H / max(1.0, h * ih)                       # thumbnail units per photo pixel
     a = np.asarray(lay["a"].reduce(4), np.uint8) > 128
@@ -510,14 +518,32 @@ def _arrow(canvas: Image.Image, colour, s: float) -> None:
 # ------------------------------------------------------------------ the thumbnail
 
 def pictures(c: dict, o: dict) -> list[dict]:
-    """The supporting pictures on this option, left then right. A cover made before there were any shows its scene."""
+    """The pictures on this thumbnail: the two prints, left then right (a cover made before there were any shows its scene); the one
+    behind them both; or none, beside a quote."""
+    from . import clip_covers_templates as templates
+    template = templates.of(o)
+    if template != "prints":
+        return [o["full"]] if template == "full" and o.get("full") else []
     if "left" in o or "right" in o:
         return [p for p in (o.get("left"), o.get("right")) if p]
     return [p for p in cc._pictures_used(c, o, "instagram") if "name" not in p][:1]
 
 
+def _frame(canvas: Image.Image, s: float) -> None:
+    """The thin yellow frame."""
+    m = round(9 * s)
+    ImageDraw.Draw(canvas).rectangle((m, m, canvas.width - m - 1, canvas.height - m - 1), outline=cc.STYLES["Blueprint"]["band"],
+                                     width=max(2, round(4 * s)))
+
+
 def render(c: dict, o: dict, s: float, st: dict):
-    """(the thumbnail at scale s, the checklist)."""
+    """(the thumbnail at scale s, the checklist), in the template this cover is in."""
+    from . import clip_covers_templates as templates
+    return templates.DRAW.get(templates.of(o), draw_prints)(c, o, s, st)
+
+
+def draw_prints(c: dict, o: dict, s: float, st: dict):
+    """The template used from the start: both of them, the headline, and two tilted prints at the bottom."""
     import numpy as np  # noqa: PLC0415
     w, h = round(W * s), round(H * s)
     mood = (c.get("plan") or {}).get("mood", "curious")
@@ -558,8 +584,7 @@ def render(c: dict, o: dict, s: float, st: dict):
             z -= 1
         f = cc.font("Oswald", round(z * s), "SemiBold")
         d.text((round((x + 15) * s), round(y * s + cc._cap(f) / 2)), words, font=f, fill=WHITE, anchor="ls")
-    m = round(9 * s)
-    d.rectangle((m, m, w - m - 1, h - m - 1), outline=pal["band"], width=max(2, round(4 * s)))
+    _frame(canvas, s)
 
     def name(p: dict) -> str:
         return "the guest" if p["who"] == "guest" else cc.host()

@@ -4,13 +4,13 @@ template which we are using right now, I want you to build these templates in po
 drop down menu in individual thumbnails where the user can change the design if they want to".
 
 - "Two photos" is the one used so far (clip_covers_youtube.py draws it): both of them, a headline, two tilted prints.
-- "One quote": the guest alone, close up on the right, beside their own words. They are taken from the transcript and checked
-  against it; when there is no good line, the headline stands there without quote marks, because nobody said it.
+- "One quote": the guest alone, close up on the right, beside the words. Covers made in it get the guest's own words, taken from the
+  transcript and checked against it. Quote marks only stand around what the guest really says.
 - "Full picture": one picture fills the thumbnail behind them both, with the headline at the bottom, its end on yellow. The picture
   is always a thing, never a place or an event: a wedding behind them would say they were there.
 
 The template is chosen on the page (settings), can be another one for one clip, and can be changed on each finished thumbnail.
-Words and photos stay when it changes; what the new design needs and the cover doesn't have yet is found then.
+That changes the design only: the text and the photos stay. A picture the new design needs and the cover doesn't have yet is found then.
 """
 from __future__ import annotations
 
@@ -59,13 +59,18 @@ def of(o: dict) -> str:
 
 
 def words_on(o: dict) -> tuple[str, str, bool]:
-    """(the words on this thumbnail, the main one, whether they stand in quote marks). A quote has words of its own, so the headline of
-    the other designs stays what it is, typed by the editor or not. The marks say that the guest said it: without a quote the
-    headline stands there without them."""
-    q = o.get("quote") or {}
-    if of(o) == "quote" and q.get("words"):
-        return q["words"], q.get("accent") or "", True
-    return o.get("hook") or "", o.get("accent") or "", False
+    """(the words on this thumbnail, the main one, whether they stand in quote marks). A cover has one text, whatever its design: "When i
+    change the template on a thumbnail THE TEXT REMAINS THE SAME" (Shashank, 2026-12-23). The marks say that the guest said it, so they
+    are only there when that is known."""
+    s = checked(o) or {}
+    return o.get("hook") or "", o.get("accent") or "", of(o) == "quote" and bool(s.get("from") or s.get("own"))
+
+
+def checked(o: dict) -> dict | None:
+    """What is known about whether the guest says the words on this cover: {"words", "from": the line in the clip, or "" when they don't,
+    "own": typed by the editor as the quote}. None when nobody has looked yet, or the words have changed since."""
+    s = o.get("said") or {}
+    return s if s and cc.plain(s.get("words") or "") == cc.plain(o.get("hook") or "") else None
 
 
 def for_clip(c: dict, st: dict | None = None) -> str:
@@ -139,6 +144,21 @@ SHAPE = {"prints": f'"story": "...", "left_picture": {PICTURE}, "right_picture":
 PICTURES = {"prints": ("left", "right"), "quote": (), "full": ("full",)}      # the places with a picture in each design
 
 
+SAID_PROMPT = """A YouTube thumbnail of a podcast clip shows the guest, {guest}, alone beside the words "{words}", with their name under them.
+The words only get quote marks when {guest} really says this in the clip.
+
+Read transcript.txt in this folder: what is said in the clip, with times, often Hindi and English mixed. The host is {host}.
+
+Does {guest} say this: these words, or a sentence with these words in it, or the same thing in Hindi? Not when it is {host} who says it (work
+out from the conversation who is speaking), and not when the words sum up, sharpen or turn around what is said.
+
+Answer with one JSON block and nothing after it. from is the line as it stands in transcript.txt, copied letter for letter, without the
+times, or "" when {guest} doesn't say it:
+```json
+{{"from": "..."}}
+```"""
+
+
 def ask_for(template: str) -> str:
     """What Claude gives for this design, as it stands in the plan's question."""
     from . import clip_covers_story as story
@@ -164,8 +184,6 @@ def was_said(line: str, said: str) -> bool:
 def _quote_problem(q, said: str) -> str:
     """What is wrong with a quote, in words for Claude, or nothing."""
     q = q if isinstance(q, dict) else {}
-    if q.get("own"):                                   # typed by the editor, who knows what was said
-        return ""
     words = _bare(q.get("words"))
     bad = cc.hook_problem(words)
     if bad:
@@ -183,8 +201,6 @@ def quote_of(q, said: str) -> dict | None:
     """A quote in a known shape; None when it breaks a word rule or nobody says it in the clip."""
     if _quote_problem(q, said):
         return None
-    if q.get("own"):
-        return q
     words, accent = _bare(q["words"]), _bare(q.get("accent"))
     low = [w.lower().strip("?!.,") for w in words.split()]
     if not accent or any(w.lower().strip("?!.,") not in low for w in accent.split()):
@@ -192,9 +208,36 @@ def quote_of(q, said: str) -> dict | None:
     return {"words": words, "accent": accent, "from": str(q["from"]).strip()[:300]}
 
 
-def typed_quote(words: str, accent: str) -> dict:
-    """A quote the editor typed. The bot never rewrites it."""
-    return {"words": _bare(words), "accent": _bare(accent) or _bare(words).split()[-1], "from": "", "own": True}
+def typed_quote(words: str) -> dict:
+    """The editor typed these words as the quote, and knows what was said (checked)."""
+    return {"words": words, "from": "", "own": True}
+
+
+def put_quote(o: dict) -> None:
+    """The guest's line becomes the text of a planned cover, unless the editor typed its text."""
+    q = o.get("quote")
+    if q and not o.get("own_words"):
+        o.update(hook=q["words"], accent=q["accent"], said={"words": q["words"], "from": q["from"]})
+
+
+def ask_whether_said(c: dict, words: str, folder: Path) -> dict | None:
+    """Whether the guest says this in the clip (checked). The line has to be in the transcript. None when Claude couldn't be asked."""
+    _transcript(c, folder)
+    try:
+        reply = cc._json(cc._ask(folder, SAID_PROMPT.format(guest=_guest(c), host=cc.host(), words=words)))
+    except cc.CoverProblem:
+        return None
+    line = str(reply.get("from") or "").strip()[:300] if isinstance(reply, dict) else ""
+    return {"words": words, "from": line if was_said(line, said_in(c)) else ""}
+
+
+def _guest(c: dict) -> str:
+    return cc.shown_guest(c) or "the guest"
+
+
+def _transcript(c: dict, folder: Path) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "transcript.txt").write_text(f"# Clip: {c['name']}\n" + cc.transcript_text(c) + "\n", encoding="utf-8")
 
 
 def said_in(c: dict) -> str:
@@ -203,7 +246,7 @@ def said_in(c: dict) -> str:
 
 def problems(o: dict, i: int, template: str, said: str) -> list[str]:
     """What this design can't do without and one planned cover doesn't have."""
-    if template == "quote":
+    if template == "quote" and not o.get("own_words"):
         bad = _quote_problem(o.get("quote"), said)
         return [f"Option {i}: {bad}"] if bad else []
     p = o.get("full_picture")
@@ -222,7 +265,7 @@ def tidy(o: dict, said: str) -> None:
 
 def lacks(o: dict, template: str) -> bool:
     if template == "quote":
-        return not o.get("quote")
+        return not o.get("quote") and not o.get("own_words")
     return not any(o.get(f"{side}_picture") for side in PICTURES[template])
 
 
@@ -232,8 +275,7 @@ def fill(opts: dict[int, dict], template: str, folder: Path, c: dict, why: str) 
     gone = {n: o for n, o in opts.items() if lacks(o, template)}
     if not gone:
         return
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "transcript.txt").write_text(f"# Clip: {c['name']}\n" + cc.transcript_text(c) + "\n", encoding="utf-8")
+    _transcript(c, folder)
     text = IDEAS_PROMPT.format(label=TEMPLATES[template]["label"], host=cc.host(), guest=cc.shown_guest(c) or "not named", why=why,
                                ask=ask_for(template), items="\n".join(f"- Thumbnail {n}, which now says \"{o.get('hook')}\"" for n, o in gone.items()),
                                shape=SHAPE[template])
@@ -256,8 +298,9 @@ def fill(opts: dict[int, dict], template: str, folder: Path, c: dict, why: str) 
 
 def change(cid: str, n: int, template: str, *, background: bool = True) -> dict:
     """Another design for one finished thumbnail (Shashank: "a drop down menu in individual thumbnails where the user can change the
-    design"). Its words, photos and pictures stay with it, so changing back brings back exactly what was there. What the new design
-    needs and this cover doesn't have yet (a quote, a picture) is looked for first; otherwise it is there at once."""
+    design"). Its text and photos stay as they are, always, and its pictures stay with it, so changing back brings back exactly what was
+    there. A picture the new design needs and this cover doesn't have yet is found first, and beside a guest alone it is looked up once
+    whether they say the words (words_on); otherwise the new design is there at once."""
     from . import clip_covers_story as story
     known(template)
     with cc._lock:
@@ -267,7 +310,7 @@ def change(cid: str, n: int, template: str, *, background: bool = True) -> dict:
             raise cc.CoverProblem("Templates are for YouTube thumbnails, and this clip is for a reel cover only.")
         if of(o) == template:
             return c
-        search = not o.get("quote") if template == "quote" else \
+        search = not checked(o) if template == "quote" else \
             not any(o.get(side) or story._found(c, n, side) for side in PICTURES[template])
         if search:
             if cc.busy():
@@ -280,6 +323,7 @@ def change(cid: str, n: int, template: str, *, background: bool = True) -> dict:
         cc._start([cid], background, lambda x: _change(x, n, template))
     else:
         cc.draw_option(cid, n, prepare(c, o, template)[0])
+        cc._update(cid, message=_done(cid, n, c["status"], []))
     return cc.get(cid)
 
 
@@ -290,30 +334,42 @@ def _change(cid: str, n: int, template: str) -> None:
     new, notes = prepare(c, cc._opt(c, n), template)
     cc._update(cid, message=f"Drawing cover {n}…")
     cc.draw_option(cid, n, new)
-    left = cc._missing({"makes": "youtube", "options": [cc._opt(cc.get(cid), n)], "backdrop": {"notes": notes}})
-    again = " Download it again to get it in 4K." if before["status"] == "picked" else ""
-    cc._update(cid, status=before["status"], editing=None, message=f"Cover {n} is now in the \"{TEMPLATES[template]['label']}\" template.{left}{again}")
+    cc._update(cid, status=before["status"], editing=None, message=_done(cid, n, before["status"], notes))
+
+
+def _done(cid: str, n: int, status: str, notes: list[str]) -> str:
+    """What the page says after a change of design."""
+    c = cc.get(cid)
+    o = cc._opt(c, n)
+    left = cc._missing({"makes": "youtube", "options": [o], "backdrop": {"notes": notes}})
+    if of(o) == "quote" and not words_on(o)[2]:
+        left += (f" They have no quote marks, because {_guest(c)} doesn't say them in the clip." if checked(o) else
+                 f" They have no quote marks: Claude couldn't check whether {_guest(c)} says them in the clip.")
+    again = " Download it again to get it in 4K." if status == "picked" else ""
+    return f"Cover {n} is now in the \"{TEMPLATES[of(o)]['label']}\" template, with the same words.{left}{again}"
 
 
 def prepare(c: dict, o: dict, template: str) -> tuple[dict, list[str]]:
-    """(the settings that put this cover in another design, what the picture library couldn't answer). A quote or a picture it doesn't
+    """(the settings that put this cover in another design, what the picture library couldn't answer). Never its text. A picture it doesn't
     have yet is found first. Nothing on the cover is changed here."""
     from . import clip_covers_edits as edits
     from . import clip_covers_story as story
     cid, n, work = c["id"], o["n"], cc.root() / "work" / c["id"]
     new, notes, sides = {"template": template}, [], PICTURES[template]
-    if any(o.get(side) for side in sides) or template == "quote" and o.get("quote"):
+    if template == "quote":
+        if not checked(o):
+            cc._update(cid, message=f"Checking whether {_guest(c)} says these words in the clip…")
+            new["said"] = ask_whether_said(c, o.get("hook") or "", work / "plan")
+        return new, notes
+    if any(o.get(side) for side in sides):
         return new, notes
     found = {side: story._found(c, n, side) for side in sides}
     if any(found.values()):                            # pictures found before for this design come back
         return {**new, **{side: (found[side] or [None])[0] for side in sides}}, notes
-    planned = {"hook": o.get("hook") or "", "quote": o.get("quote"),
-               **{f"{side}_picture": (o.get("wanted") or {}).get(side) for side in story.PLACES}}
+    planned = {"hook": o.get("hook") or "", **{f"{side}_picture": (o.get("wanted") or {}).get(side) for side in story.PLACES}}
     if lacks(planned, template):
-        cc._update(cid, message="Claude is looking for a strong line of the guest's…" if template == "quote" else "Claude is thinking of a picture…")
+        cc._update(cid, message="Claude is thinking of a picture…")
         fill({n: planned}, template, work / "plan", c, (c.get("plan") or {}).get("why") or "")
-    if template == "quote":
-        return {**new, "quote": planned["quote"]}, notes
     places = {side: {"id": story.place_id(n, side), "hook": planned["hook"], "wide": side == "full", **planned[f"{side}_picture"]}
               for side in sides if planned.get(f"{side}_picture")}
     cc._update(cid, message="Finding a strong picture to put behind them…" if template == "full" else "Finding the two pictures that tell the story…")
@@ -372,7 +428,8 @@ def _quote_cap(lines: list[str]) -> float:
 
 
 def two_lines(hook: str, accent: str) -> tuple[str, str]:
-    """The headline on two lines that are about as wide as each other, the end of it on the yellow one."""
+    """The headline on two lines that are about as wide as each other, the end of it on the yellow one. The first one rather ends where the
+    sentence pauses ("My life, / my decision.")."""
     ws = cc._caps_text(hook).split()
     if len(ws) < 2:
         return "", " ".join(ws)
@@ -383,7 +440,8 @@ def two_lines(hook: str, accent: str) -> tuple[str, str]:
         """Two main words that belong together ("₹50 crore") never end up on two lines."""
         return [way[0].split()[-1].strip("?!.,"), way[1].split()[0].strip("?!.,")] == main
     return min([w for w in ways if not cuts(w)] or ways,
-               key=lambda w: abs(_wide(w[0], "Inter", "Black") * FULL["line"] - _wide(w[1], "Inter", "Black") * FULL["cap"]))
+               key=lambda w: abs(_wide(w[0], "Inter", "Black") * FULL["line"] - _wide(w[1], "Inter", "Black") * FULL["cap"])
+               - (400 if w[0][-1] in ",.;:!?" else 0))
 
 
 # ------------------------------------------------------------------ drawing
@@ -469,10 +527,11 @@ def draw_quote(c: dict, o: dict, s: float, st: dict):
     lines = quote_lines(words, accent) or [("", False)]
     cap = _quote_cap([t for t, _ in lines]) if words else 0
     step = cap * QUOTE["lead"]
-    y = max(40.0, QUOTE["middle"] - (QUOTE["head"] + len(lines) * step + QUOTE["foot"]) / 2)
+    head = QUOTE["head"] if marks else 0              # without the marks the words take their place
+    y = max(40.0, QUOTE["middle"] - (head + len(lines) * step + QUOTE["foot"]) / 2)
     if marks:
         _line(canvas, "“", QUOTE["x"] - 2, y, 96, YELLOW, s, font="Oswald", weight="Bold", most=200, heavier=0.02)
-    y += QUOTE["head"]
+    y += head
     drawn = []
     for text, main in lines if words else []:
         drawn.append(_line(canvas, text, QUOTE["x"], y, cap, YELLOW if main else WHITE, s, font="Oswald", weight="Bold", most=QUOTE["maxw"],
@@ -651,7 +710,7 @@ def samples(pick=random.choice) -> dict:
     out = {}
     for key, about in TEMPLATES.items():
         a, b = ({"file": str(x), "credit": {}, "source": "stock"} for x in (one, two))
-        o = {"n": 1, "template": key, "hook": "Text goes here", "accent": "here", "quote": {"words": "Text goes here", "accent": "here"},
+        o = {"n": 1, "template": key, "hook": "Text goes here", "accent": "here", "said": typed_quote("Text goes here"),
              "guest_photo": "guest", "host_photo": "host", "arrow": False, "box": "main", "left": a, "right": b, "full": a}
         shown = [Path(x["file"]).name for x in yt.pictures(clip, o)]
         stamp = hashlib.sha1(json.dumps([key, shown, labels(key), cc.DRAW_VERSION, SAMPLE_VERSION, yt.LAYER_VERSION]).encode()).hexdigest()[:10]

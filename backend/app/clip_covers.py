@@ -472,6 +472,10 @@ def _make(cid: str):
     _step(cid, "plan", "Claude is reading the clip and planning three covers…")
     plan = _plan(cid, work)
     guest = plan.get("guest") or c.get("guest") or ""
+    none = [str(n) for n, o in enumerate(plan["options"], 1) if template == "quote" and not o.get("own_words") and not o.get("quote")]
+    if none:
+        unseen += (f" No line of the guest's was short and strong enough for a quote on cover {_and(none)}, so a headline stands there. "
+                   "Type a quote with Edit words.")
     bd = _find_pictures(cid, plan, work, guest)
     _step(cid, "draw", "Drawing the covers…")
     with _lock:
@@ -529,10 +533,6 @@ def _missing(c: dict) -> str:
             out += (f" Add your own photo of {', '.join(who)} to People Photos (a folder named after them): a freely "
                     "licensed stand-in is used until then.")
     if "youtube" in formats_of(c):
-        none = [str(o["n"]) for o in c["options"] if templates.of(o) == "quote" and not o.get("quote")]
-        if none:
-            out += (f" No line of the guest's was short and strong enough for a quote on cover {_and(none)}, so the headline stands there. "
-                    "Type a quote with Edit words.")
         gone = {o["n"]: ["behind them" if side == "full" else side for side in templates.PICTURES[templates.of(o)]
                          if (o.get("wanted") or {}).get(side) and not o.get(side)] for o in c["options"]}
         if any(gone.values()):
@@ -954,7 +954,7 @@ Work out:
      Best idea first. [] only when the clip names nothing that can be shown.
    - scene_search: 2 to 4 plain English words to find a stock photo of the same scene if AI can't make it.
 5. options: exactly {n} different covers. This time the YouTube thumbnails are made in the "{template}" design, {focus}. Give the
-   other designs' parts too: the editor can switch a finished thumbnail to another design. Each option has:
+   other designs' pictures too: the editor can switch a finished thumbnail to another design, with the same words. Each option has:
    - layout: duo ({host} and the guest together), solo (the guest alone, large) or scene (the backdrop leads; people smaller)
    - hook: AT MOST {max_words} WORDS, in ENGLISH ONLY: no Hinglish and no Devanagari, even when the clip is in Hindi
      (translate the idea into natural English). It must make the viewer curious or feel they need to watch. A question is one way, not the only way.
@@ -985,8 +985,7 @@ Answer with one JSON block and nothing after it:
   "options": [{{"layout": "duo", "hook": "...", "accent": "...", "host_photo": "...", "guest_photo": "...",
     "story": "two sides", "left_picture": {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}},
     "right_picture": {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}},
-    "quote": {{"words": "...", "accent": "...", "from": "..."}},
-    "full_picture": {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}}, "why": "..."}}]}}
+{quote_shape}    "full_picture": {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}}, "why": "..."}}]}}
 ```"""
 
 
@@ -1135,26 +1134,20 @@ def _plan(cid: str, work: Path) -> dict:
                     "that option around them:\n" + "\n".join(f'- Option {n}: "{o["hook"]}" (payoff "{o.get("accent")}")'
                                                              for n, o in typed.items()) + "\n")
 
-    quotes = {o["n"]: o["quote"] for o in c.get("options") or [] if (o.get("quote") or {}).get("own")}
-    if quotes:
-        changes += ("\nThe editor wrote these quotes, and they stay. Give the other options other quotes:\n"
-                    + "\n".join(f'- Option {n}: "{q["words"]}"' for n, q in quotes.items()) + "\n")
-
     def with_typed(plan: dict) -> dict:
         for n, o in enumerate(plan.get("options") or [], 1):
+            o.pop("said", None)                        # whether a line is said is looked up, never taken from the plan
             if n in typed:
-                o.update(hook=typed[n]["hook"], accent=typed[n].get("accent") or "", own_words=True)
-            if isinstance(o.get("quote"), dict):
-                o["quote"].pop("own", None)            # only the editor's are taken unchecked
-            if n in quotes:
-                o["quote"] = quotes[n]
+                o.update(hook=typed[n]["hook"], accent=typed[n].get("accent") or "", own_words=True, said=typed[n].get("said"))
         return plan
     hint = (f"The clip's file name is \"{c['name']}\", which may name the guest." if not c.get("guest")
             else f"The guest is {c['guest']}." if shown_guest(c)
             else f"The guest's name isn't known: answer \"{c['guest']}\" as the guest, and never write that in a hook.")
     text = PLAN_PROMPT.format(host=host(), guests=", ".join(guests) or "(none yet)", guest_hint=hint, moods=", ".join(MOODS),
                               n=OPTIONS, max_words=MAX_WORDS, changes=changes, template=templates.TEMPLATES[template]["label"],
-                              focus=templates.FOCUS[template], ideas="\n".join(f"   - {templates.ask_for(k)}" for k in templates.TEMPLATES),
+                              focus=templates.FOCUS[template],
+                              ideas="\n".join(f"   - {templates.ask_for(k)}" for k in templates.TEMPLATES if k != "quote" or template == "quote"),
+                              quote_shape=f"    {templates.SHAPE['quote']},\n" if template == "quote" else "",
                               pillars="; ".join(f"{k} ({v['about']})" for k, v in PILLARS.items()))
     plan = with_typed(_json(_ask(folder, text)))
     for _ in range(MAX_FIX_TURNS):
@@ -1186,6 +1179,9 @@ def _plan(cid: str, work: Path) -> dict:
         templates.tidy(o, templates.said_in(c))
     if template != "prints":                           # what this design can't do without is asked for once more, on its own
         templates.fill(dict(enumerate(plan["options"], 1)), template, folder, c, plan.get("why") or "")
+    if template == "quote":
+        for o in plan["options"]:
+            templates.put_quote(o)
     return plan
 
 
@@ -1378,19 +1374,19 @@ def _option_from(o: dict, n: int, bd: dict, plan: dict, c: dict, st: dict, used:
     used["guest"].add(gp)
     k = len(bd["scene"])
     return {"n": n, "layout": lay, "hook": (o.get("hook") or "").strip(), "accent": (o.get("accent") or "").strip(),
-            "own_words": bool(o.get("own_words")), "why": o.get("why") or "", "host_photo": hp, "guest_photo": gp,
+            "own_words": bool(o.get("own_words")), "said": o.get("said"), "why": o.get("why") or "", "host_photo": hp, "guest_photo": gp,
             "scene": (n - 1) % k if k else None,      # each option its own picture idea
             "famous": [0 if f["pictures"] else None for f in bd["famous"]], "draft": None,
             **_story_of(o, n, bd, templates.for_clip(c, st))}
 
 
 def _story_of(o: dict, n: int, bd: dict, template: str = "prints") -> dict:
-    """The YouTube side of an option: its template, the pictures and the quote for it, the arrow and the word colours."""
+    """The YouTube side of an option: its template, the pictures for it, the arrow and the word colours."""
     from . import clip_covers_youtube as yt
     sup = bd.get("support") or []
     mine = sup[n - 1] if n <= len(sup) else {}
     story = o.get("story") if o.get("story") in yt.STORIES else "two sides"
-    return {"template": template, "quote": o.get("quote"), "story": story, "arrow": yt.STORIES[story], "colours": yt.DEFAULT_COLOURS,
+    return {"template": template, "story": story, "arrow": yt.STORIES[story], "colours": yt.DEFAULT_COLOURS,
             "box": yt.box_for(o.get("hook") or "", o.get("accent") or "", n),
             "wanted": {side: o.get(f"{side}_picture") for side in ("left", "right", "full")},
             **{side: (mine.get(side) or [None])[0] for side in ("left", "right", "full")}}
@@ -1591,9 +1587,8 @@ def _fit_phones(cid: str, work: Path) -> None:
             draw_option(cid, n)
 
 
-def set_words(cid: str, n: int, hook: str, accent: str | None = None, on: str = "") -> dict:
-    """The editor's own words. On a thumbnail with a quote they are its quote, and the headline stays; on="headline" changes the headline
-    (which is also the reel cover's) all the same."""
+def set_words(cid: str, n: int, hook: str, accent: str | None = None) -> dict:
+    """The editor's own words, for this cover in every template. Typed beside a guest alone, they are the editor's quote."""
     from . import clip_covers_templates as templates
     p = hook_problem(hook)
     if p:
@@ -1601,12 +1596,11 @@ def set_words(cid: str, n: int, hook: str, accent: str | None = None, on: str = 
     with _lock:
         st, c = _editable(cid)
         o = _opt(c, n)
-        if templates.of(o) == "quote" and "youtube" in formats_of(c) and on != "headline":
-            o["quote"] = templates.typed_quote(hook, accent or "")
-        else:
-            o["hook"], o["own_words"] = hook.strip(), True      # typed by the editor: the bot never rewrites these
-            if accent is not None:
-                o["accent"] = accent.strip()
+        o["hook"], o["own_words"] = hook.strip(), True      # typed by the editor: the bot never rewrites these
+        if accent is not None:
+            o["accent"] = accent.strip()
+        if templates.of(o) == "quote" and "youtube" in formats_of(c):
+            o["said"] = templates.typed_quote(o["hook"])
         save(st)
     draw_option(cid, n)
     return get(cid)
@@ -1704,12 +1698,6 @@ def _in_a_name(text: str, most: int = 60) -> str:
     return " ".join(re.sub(r"[^\w\- ']+", " ", text or "").split())[:most].strip()
 
 
-def _says(o: dict, fmt: str) -> str:
-    """The words on a cover: a thumbnail with a quote has other words than the reel cover."""
-    from . import clip_covers_templates as templates
-    return templates.words_on(o)[0] if fmt == "youtube" else o.get("hook") or ""
-
-
 def is_saved(c: dict, o: dict) -> bool:
     """Whether this cover, exactly as it looks now, is in Final Covers for every format the clip is for."""
     s = o.get("saved") or {}
@@ -1734,7 +1722,7 @@ def save_covers(cid: str, numbers: list[int] | None = None) -> dict:
         # formats this clip is for.
         files = {}
         for fmt in formats_of(c):
-            dest = final_dir() / f"{clip} - {FILE_LABEL[fmt]} {o['n']} - {_in_a_name(_says(o, fmt)) or 'cover'} (4K).jpg"
+            dest = final_dir() / f"{clip} - {FILE_LABEL[fmt]} {o['n']} - {_in_a_name(o.get('hook') or '') or 'cover'} (4K).jpg"
             save_4k(render(c, o, scale=K4_SCALE[fmt], st=st, fmt=fmt), dest)
             files[fmt] = _rel(dest)
         new[o["n"]] = {"files": files, "look": [o.get("draft"), o.get("youtube_draft")]}
@@ -1769,7 +1757,7 @@ def _write_credits(c: dict, clip: str) -> str:
                 f" ({p['credit'].get('license') or 'own library'}) {p['credit'].get('url') or ''}".strip()
                 for p in used.values() if p.get("source") not in ("folder", "own")]
         if mine:
-            lines += [f"Cover {o['n']}, \"{_says(o, formats_of(c)[-1])}\":", *mine, ""]
+            lines += [f"Cover {o['n']}, \"{o.get('hook')}\":", *mine, ""]
         asked = asked or any(str(p["credit"].get("license") or "").startswith("CC BY") for p in used.values())
     f = final_dir() / f"{clip} - picture credits.txt"
     if lines:
@@ -2757,7 +2745,7 @@ def status() -> dict:
         x["next_template"] = templates.for_clip(c, st)
         for o in x.get("options") or []:
             o["template"] = templates.of(o)
-            o["says"] = dict(zip(("words", "accent", "quote"), templates.words_on(o)))
+            o["says"] = {"quote": templates.words_on(o)[2], "from": (templates.checked(o) or {}).get("from") or "", "checked": bool(templates.checked(o))}
             o["host_photo_file"] = photos.get(o.get("host_photo") or "", {}).get("file")
             o["guest_photo_file"] = photos.get(o.get("guest_photo") or "", {}).get("file")
             o["word_count"] = len(words(o.get("hook") or ""))

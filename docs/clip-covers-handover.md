@@ -129,15 +129,16 @@ thumbnails where the user can change the design".
 | Template | What it is | Rules of its own |
 |---|---|---|
 | **Two photos** (`prints`, the default) | The master prompt's thumbnail in the theme above | Unchanged: covers from before there were templates count as this one, and it draws the same pixels |
-| **One quote** (`quote`) | The guest alone, close up on the right, beside their own words, the main one in yellow, their name below | The words are **really said** by the guest: `was_said` looks the line up in the transcript, and a quote that isn't there never reaches a thumbnail. Hindi may be translated, faithfully. When no line is good enough the headline stands there **without quote marks** |
+| **One quote** (`quote`) | The guest alone, close up on the right, beside the words, the main one in yellow, their name below | Covers **made** in it get lines the guest **really says**: `was_said` looks each up in the transcript, and Hindi may be translated, faithfully. **Quote marks only stand around what the guest says** (`checked`). A cover switched to it keeps its own text: Claude looks once whether the guest says it (`ask_whether_said`), and if not there are no marks |
 | **Full picture** (`full`) | One picture behind them both, the headline at the bottom, its end on yellow | The picture is a **thing, never a place or an event**: a wedding behind them would say they were there. Claude judges it with what the heads and words cover greyed out (`covered`). A grainy photo is calmed (`_calmed`), and faces in it never make the bot zoom in |
 
 - **Before making:** the menu on the page sets it for every clip that has no template of its own (`settings.template`); the drop-down on a
   clip sets it for that clip (`choose`). What counts is what was chosen when Make covers was pressed.
-- **Afterwards:** the drop-down on each thumbnail (`change`) or a request in words. Words, photos and pictures stay with the cover, so
-  changing back brings back exactly what was there. A quote or picture it doesn't have yet is found first (under a minute).
-- **Words:** `words_on` says what stands on a thumbnail. A quote has words of its own (`quote`), so typing a quote never changes the
-  headline of the other designs, or the reel cover's, and the other way round. What the editor types is never rewritten.
+- **Afterwards:** the drop-down on each thumbnail (`change`) or a request in words. A picture the new design needs and the cover doesn't
+  have yet is found first (under a minute). Pictures stay with the cover, so changing back brings back exactly what was there.
+- **The text never changes with the template.** The first version put one of the guest's quotes in place of the headline when a thumbnail
+  was switched to "One quote". Shashank, the same day: "When i change the template on a thumbnail THE TEXT REMAINS THE SAME". A cover has
+  one text (`hook`, `accent`), in every template and on the reel cover; only the editor changes it.
 - **The menu's pictures** (`samples`) are drawn by the same code as the real thumbnails, so they always show the true design. Shashank asked
   for "crash testing dummies", "TEXT GOES HERE" and "a random stock image"; they are in `backend/app/stand_ins`, with where they
   come from in `CREDITS.md`. Bump `SAMPLE_VERSION` when a template's drawing changes.

@@ -5,6 +5,7 @@ images are generated, there should be a drop down menu in individual thumbnails 
 
 Same tiny workspace, stand-in transcriber and canned Claude as test_clip_covers.py; nothing goes online."""
 import json
+import time
 
 import pytest
 from PIL import Image
@@ -12,7 +13,7 @@ from PIL import Image
 from test_clip_covers import FakeClaude, _clip, _people, _plan, cc, prepared, ready  # noqa: F401 - cc and ready are fixtures
 from test_clip_covers_youtube import Says, _changed, _online, _pic, _with_pictures, pictured  # noqa: F401 - pictured is a fixture
 
-QUOTE = {"words": "My life, my decision.", "accent": "decision.", "from": "my life, my decision"}
+QUOTE = {"hook": "My life, my decision.", "accent": "decision.", "said": {"words": "My life, my decision.", "from": "my life, my decision"}}
 YELLOW, WHITE, RED = (240, 192, 47), (250, 249, 246), (178, 18, 30)
 
 
@@ -24,7 +25,8 @@ def tp(cc):
 
 def _near(im: Image.Image, colour, box, off=14) -> int:
     """How many pixels in this part of the picture have this colour."""
-    return sum(all(abs(a - b) <= off for a, b in zip(p, colour)) for p in im.convert("RGB").crop(box).getdata())
+    import numpy as np
+    return int((abs(np.asarray(im.convert("RGB").crop(box), int) - colour) <= off).all(-1).sum())
 
 
 def _drawn(cc, c, o, **new) -> Image.Image:
@@ -38,9 +40,9 @@ def test_the_template_used_so_far_is_the_default_and_looks_as_it_did(cc, tp, rea
     assert cc.load()["settings"]["template"] == "prints"
     c = cc.get(ready)
     o = _with_pictures(cc, c["options"][0])
-    before = {k: v for k, v in o.items() if k not in ("template", "quote", "full")}        # a cover made before there were templates
+    before = {k: v for k, v in o.items() if k not in ("template", "said", "full")}         # a cover made before there were templates
     assert tp.of(before) == "prints" and tp.of({"template": "nonsense"}) == "prints"
-    assert _changed(_drawn(cc, c, before), _drawn(cc, c, o, template="prints", quote=QUOTE)) is None
+    assert _changed(_drawn(cc, c, before), _drawn(cc, c, o, template="prints", said=QUOTE["said"])) is None
     assert cc.DRAW_VERSION == 17                                                           # so nobody's finished covers are drawn again
 
 
@@ -48,7 +50,7 @@ def test_the_template_used_so_far_is_the_default_and_looks_as_it_did(cc, tp, rea
 
 def test_one_quote_shows_the_guest_alone_beside_their_own_words(cc, tp, ready):
     c = cc.get(ready)
-    o = _with_pictures(cc, {**c["options"][0], "template": "quote", "quote": QUOTE})
+    o = _with_pictures(cc, {**c["options"][0], "template": "quote", **QUOTE})
     im, rep = cc.render_checked(c, o, 1.0, fmt="youtube")
     assert im.size == (1280, 720) and all(v["ok"] for v in rep.values()), rep
     json.dumps(rep)                                                                        # it is saved with the cover
@@ -56,7 +58,7 @@ def test_one_quote_shows_the_guest_alone_beside_their_own_words(cc, tp, ready):
     assert not _near(im, RED, (0, 0, 1280, 720))                                           # no red box here
     # nobody else and no other picture is on it
     him = next(k for k, v in cc.load()["photos"].items() if v["person"] == "Himeesh" and k != o["host_photo"])
-    assert _changed(im, _drawn(cc, c, o, host_photo=him, left=None, right=None, hook="Something else", arrow=True)) is None
+    assert _changed(im, _drawn(cc, c, o, host_photo=him, left=None, right=None, arrow=True, colours="black-red")) is None
     # and the guest stands on the right, clear of the words
     dean = next(k for k, v in cc.load()["photos"].items() if v["person"] == "Dean Graziosi" and k != o["guest_photo"])
     assert _changed(im, _drawn(cc, c, o, guest_photo=dean))[2] > 1000
@@ -74,26 +76,36 @@ def test_the_main_word_of_a_quote_has_a_line_of_its_own(tp, words, accent, lines
 
 def test_long_and_short_quotes_all_stay_in_their_place_and_read_on_a_phone(cc, tp, ready):
     c, o = cc.get(ready), cc.get(ready)["options"][0]
-    plain = _drawn(cc, c, o, template="quote", quote={**QUOTE, "words": "I", "accent": "I"})
+    plain = _drawn(cc, c, o, template="quote", hook="I", accent="I", said={"words": "I", "from": "I"})
     for words, accent in (("Manifestation changed everything", "Manifestation"), ("I said no.", "no."), ("Fear is a liar", "liar"),
                           ("They laughed. I stayed.", "stayed.")):
-        im, rep = cc.render_checked(c, {**o, "template": "quote", "quote": {"words": words, "accent": accent, "from": words}}, 1.0, fmt="youtube")
+        im, rep = cc.render_checked(c, {**o, "template": "quote", "hook": words, "accent": accent, "said": {"words": words, "from": words}}, 1.0, fmt="youtube")
         assert all(rep[k]["ok"] for k in rep if k != "spacing"), (words, rep)
         x0, y0, x1, y1 = _changed(im, plain)
         assert x0 >= 60 and x1 <= 620 and y0 >= 38 and y1 <= 690, (words, (x0, y0, x1, y1))
 
 
-def test_a_quote_and_a_headline_each_have_their_own_words(cc, tp, ready):
-    o = {"hook": "Be the main character", "accent": "main", "quote": QUOTE}
-    headline = ("Be the main character", "main", False)
-    assert tp.words_on(o) == tp.words_on({**o, "template": "full"}) == headline
-    # beside a quote there are the guest's words, also when the editor typed the headline of the other designs
-    assert tp.words_on({**o, "template": "quote"}) == tp.words_on({**o, "template": "quote", "own_words": True}) == ("My life, my decision.", "decision.", True)
-    # no real quote was found: the headline, without quote marks, because nobody said it
-    assert tp.words_on({**o, "template": "quote", "quote": None}) == headline
+def test_a_cover_has_one_text_in_every_template(cc, tp):
+    """Shashank, 2026-12-23: "When i change the template on a thumbnail THE TEXT REMAINS THE SAME"."""
+    o = {"hook": "Be the main character", "accent": "main"}
+    for more in ({}, {"own_words": True}, {"said": {"words": "Be the main character", "from": "I wanted to be the main character"}}, {"said": QUOTE["said"]},
+                 {"quote": {"words": "My life, my decision.", "accent": "decision", "from": "my life, my decision"}}):      # his cover, as it was saved
+        assert {tp.words_on({**o, **more, "template": k})[:2] for k in tp.TEMPLATES} == {("Be the main character", "main")}
+
+
+def test_quote_marks_only_around_what_the_guest_says(cc, tp, ready):
+    o = {"hook": "Be the main character", "accent": "main", "template": "quote"}
+    said = {"words": "be the main character", "from": "I wanted to be the main character"}
+    assert tp.words_on({**o, "said": said})[2] and not tp.words_on({**o, "said": said, "template": "full"})[2]
+    assert not tp.words_on(o)[2] and not tp.words_on({**o, "said": {**said, "from": ""}})[2]                 # nobody knows yet; or it isn't said
+    assert not tp.words_on({**o, "said": {**said, "words": "Another text"}})[2]                              # the words have changed since
+    assert tp.words_on({**o, "said": {"words": o["hook"], "from": "", "own": True}})[2]                      # the editor typed it as the quote
     c, x = cc.get(ready), {**cc.get(ready)["options"][0], "template": "quote", "guest_photo": ""}
-    marks = (60, 50, 140, 125)
-    assert _near(_drawn(cc, c, x, quote=QUOTE), YELLOW, marks) > 800 and not _near(_drawn(cc, c, x, quote=None), YELLOW, marks)
+    with_marks, without = _drawn(cc, c, x, **QUOTE), _drawn(cc, c, x, **{**QUOTE, "said": None})
+    assert _near(with_marks, YELLOW, (60, 50, 140, 125)) > 800 and not _near(without, YELLOW, (60, 20, 140, 160))
+    # without them the words take their place, so nothing looks missing
+    top = [min(y for y in range(720) if _near(im, WHITE, (60, y, 620, y + 1))) for im in (with_marks, without)]
+    assert top[1] < top[0] - 30, top
 
 
 # ------------------------------------------------------------------ full picture
@@ -127,6 +139,7 @@ def test_a_full_picture_fills_the_thumbnail_behind_them_both(cc, tp, ready):
     ("Who controls your life?", "life?", ("WHO CONTROLS", "YOUR LIFE?")),                  # as in the example he chose
     ("Three pegs?", "pegs", ("THREE", "PEGS?")), ("Why?", "Why?", ("", "WHY?")),
     ("Playing safe is risky", "risky", ("PLAYING SAFE", "IS RISKY")),
+    ("My life, my decision.", "decision.", ("MY LIFE,", "MY DECISION.")),                  # a line rather ends where the sentence pauses
     ("₹50 crore gone", "₹50 crore", ("₹50 CRORE", "GONE"))])                               # two words that belong together stay together
 def test_the_yellow_line_carries_the_end_of_the_headline(tp, hook, accent, lines):
     assert tp.two_lines(hook, accent) == lines
@@ -152,7 +165,7 @@ def test_a_new_picture_changes_only_what_is_behind_them(cc, tp, ready):
 def test_a_draft_and_its_4k_are_the_same_design(cc, tp, ready):
     from PIL import ImageChops, ImageStat
     c, o = cc.get(ready), cc.get(ready)["options"][0]
-    for x in ({**o, "template": "quote", "quote": QUOTE}, _full(cc, o)):
+    for x in ({**o, "template": "quote", **QUOTE}, _full(cc, o)):
         small = cc.render(c, x, 1.0, fmt="youtube")
         large = cc.render(c, x, cc.K4_SCALE["youtube"], fmt="youtube")
         assert large.size == (3840, 2160)
@@ -201,7 +214,7 @@ def test_the_menu_shows_every_template_with_stand_ins(cc, tp, monkeypatch):
         im = Image.open(cc.root() / x["sample"])
         assert abs(im.width / im.height - 16 / 9) < 0.01 and im.width >= 900
         assert x["label"] == tp.TEMPLATES[key]["label"] and x["about"]
-        assert tp.of(o) == key and tp.words_on(o)[0] == "Text goes here"
+        assert tp.of(o) == key and tp.words_on(o) == ("Text goes here", "here", key == "quote")
         files = {v["file"] for v in st["photos"].values()} | {p["file"] for p in yt.pictures(c, o)}
         assert files and all(str(f).startswith(str(tp.STAND_INS)) for f in files), files
         assert len(yt.pictures(c, o)) == {"prints": 2, "quote": 0, "full": 1}[key]
@@ -281,13 +294,27 @@ def test_new_covers_are_made_in_the_chosen_template(cc, tp, new_clip, monkeypatc
     assert set(searches) == looked_for                                                     # only what this design shows is looked for
     assert bool(c["options"][0]["full"]) == (template == "full") and bool(c["options"][0]["left"]) == (template == "prints")
     plan = next(x for x in fake.asked if "You plan the covers" in x)
-    assert f'"{tp.TEMPLATES[template]["label"]}" design' in plan and "full_picture" in plan and '"quote"' in plan
+    assert f'"{tp.TEMPLATES[template]["label"]}" design' in plan and "full_picture" in plan and ('"quote"' in plan) == (template == "quote")
     if template == "quote":
-        assert c["options"][0]["quote"] == {"words": "I noticed one thing.", "accent": "one", "from": SAID}
+        o = c["options"][0]
+        assert (o["hook"], o["accent"], o["said"]) == ("I noticed one thing.", "one", {"words": "I noticed one thing.", "from": SAID})
         assert "No good picture" not in c["message"]
     # the clip keeps the template its covers were made in, whatever the page's choice is later
     cc.set_settings(template="prints" if template != "prints" else "full")
     assert tp.for_clip(cc.get(new_clip)) == template
+
+
+def test_only_a_checked_line_earns_quote_marks(cc, tp, new_clip, monkeypatch):
+    """Claude's plan can't declare its own headline a quote."""
+    p = _ideas(cc)
+    for o in p["options"]:
+        o["said"] = {"words": o["hook"], "from": "I really said that", "own": True}
+    p["options"][1]["quote"] = None
+    monkeypatch.setattr(cc, "_ask", FakeClaude(cc, [p, p, {"options": []}]))
+    tp.choose(new_clip, "quote")
+    cc.make(new_clip, background=False)
+    o = cc.get(new_clip)["options"]
+    assert tp.words_on(o[0]) == ("I noticed one thing.", "one", True) and tp.words_on(o[1]) == ("Putin's real plan", "plan", False)
 
 
 def test_what_was_chosen_when_the_button_was_pressed_counts(cc, tp, new_clip, monkeypatch):
@@ -324,9 +351,8 @@ def test_a_made_up_quote_goes_back_and_never_reaches_a_thumbnail(cc, tp, new_cli
     assert c["status"] == "ready", c["message"]
     back = next(x for x in fake.asked if "Your plan has these problems" in x)
     assert "Option 1: the quote" in back and "isn't in the transcript" in back
-    assert c["options"][0]["quote"]["words"] == "I noticed one thing."                     # found when asked for on its own
-    assert [o["quote"] for o in c["options"][1:]] == [None, None]                          # still not real: the headline stands there
-    assert tp.words_on(c["options"][1]) == (c["options"][1]["hook"], c["options"][1]["accent"], False)
+    assert tp.words_on(c["options"][0]) == ("I noticed one thing.", "one", True)           # found when asked for on its own
+    assert [tp.words_on(o)[::2] for o in c["options"][1:]] == [("Putin's real plan", False), ("Nobody saw this", False)]   # not real: the headline
     assert "cover 2 and 3" in c["message"] and "Edit words" in c["message"]
 
 
@@ -364,7 +390,7 @@ def test_only_what_is_on_the_thumbnail_is_credited_and_named(cc, tp, new_clip, m
         st["clips"][0]["options"][1]["template"] = "quote"
         cc.save(st)
     c = cc.save_covers(new_clip, [2])
-    assert "I noticed one thing" in c["options"][1]["saved"]["files"]["youtube"]           # the file is named after the words on it
+    assert "Putins real plan" in c["options"][1]["saved"]["files"]["youtube"].replace("'", "")
     assert "Cover 2" not in next(cc.final_dir().glob("*credits.txt")).read_text()          # a quote has no picture to credit
 
 
@@ -395,7 +421,7 @@ def made(cc, searches, monkeypatch, tmp_path, tmp_path_factory):
     return cid
 
 
-KEPT = ("hook", "accent", "own_words", "guest_photo", "host_photo", "left", "right", "arrow", "colours", "box", "quote", "wanted")
+KEPT = ("hook", "accent", "own_words", "guest_photo", "host_photo", "left", "right", "arrow", "colours", "box", "wanted")
 
 
 def _look(cc, o) -> Image.Image:
@@ -403,7 +429,8 @@ def _look(cc, o) -> Image.Image:
 
 
 def test_one_thumbnail_changes_its_design_and_goes_back(cc, tp, made, searches, monkeypatch):
-    monkeypatch.setattr(cc, "_ask", lambda *a: pytest.fail("the plan already has a quote: nothing to ask"))
+    fake = FakeClaude(cc, [{"from": ""}])                                                  # asked once: does the guest say this?
+    monkeypatch.setattr(cc, "_ask", fake)
     before = cc.get(made)["options"]
     first = _look(cc, before[1])
     c = tp.change(made, 2, "quote", background=False)
@@ -412,13 +439,52 @@ def test_one_thumbnail_changes_its_design_and_goes_back(cc, tp, made, searches, 
     assert {f: c["options"][1].get(f) for f in KEPT} == {f: before[1].get(f) for f in KEPT}
     back = tp.change(made, 2, "prints", background=False)["options"][1]
     assert _changed(first, _look(cc, back)) is None and not searches                       # exactly as it was, and nothing looked for
+    assert cc.get(made)["message"] == 'Cover 2 is now in the "Two photos" template, with the same words.'
+    assert tp.of(tp.change(made, 2, "quote", background=False)["options"][1]) == "quote" and len(fake.asked) == 1
+
+
+def test_changing_the_template_never_changes_the_text(cc, tp, made, monkeypatch):
+    """Shashank, 2026-12-23, after a headline became one of the guest's quotes: "When i change the template on a thumbnail THE TEXT
+    REMAINS THE SAME, fix it"."""
+    monkeypatch.setattr(cc, "_ask", FakeClaude(cc, [{"from": SAID}, {"from": ""}]))
+    cc.set_words(made, 3, "She walked away", "away")
+    text = [(o["hook"], o["accent"]) for o in cc.get(made)["options"]]
+    for n, marks in ((1, True), (3, False)):                                               # one the guest says, one the editor typed
+        for template in ("quote", "full", "prints", "quote"):
+            o = cc._opt(tp.change(made, n, template, background=False), n)
+            assert tp.words_on(o) == (*text[n - 1], template == "quote" and marks), (n, template)
+            assert (o["hook"], o["accent"]) == text[n - 1]
+
+
+def test_the_text_of_a_quote_stays_too(cc, tp, new_clip, monkeypatch, tmp_path):
+    _online(monkeypatch, tmp_path, size=(1600, 900))
+    monkeypatch.setattr(cc, "_ask", FakeClaude(cc, [_ideas(cc)]))
+    tp.choose(new_clip, "quote")
+    cc.make(new_clip, background=False)
+    for template in ("full", "prints", "quote"):
+        o = tp.change(new_clip, 1, template, background=False)["options"][0]
+        assert tp.words_on(o) == ("I noticed one thing.", "one", template == "quote")
+
+
+def test_the_page_says_why_there_are_no_quote_marks(cc, tp, made, monkeypatch):
+    fake = FakeClaude(cc, [{"from": "मैंने कल एक गाड़ी खरीदी थी"}, {"from": SAID}])
+    monkeypatch.setattr(cc, "_ask", fake)
+    c = tp.change(made, 1, "quote", background=False)                                       # Claude names a line nobody says: not taken
+    assert c["message"] == ('Cover 1 is now in the "One quote" template, with the same words. They have no quote marks, because Dean Graziosi '
+                            "doesn't say them in the clip.")
+    assert c["options"][0]["hook"] in fake.asked[0] and "Dean Graziosi" in fake.asked[0]
+    c = tp.change(made, 2, "quote", background=False)
+    assert c["message"] == 'Cover 2 is now in the "One quote" template, with the same words.' and tp.words_on(c["options"][1])[2]
+    monkeypatch.setattr(cc, "_ask", lambda *a: (_ for _ in ()).throw(cc.CoverProblem("Claude can't be reached.")))
+    c = tp.change(made, 3, "quote", background=False)                                       # the design changes all the same
+    assert tp.of(c["options"][2]) == "quote" and not tp.words_on(c["options"][2])[2] and "couldn't check" in c["message"]
 
 
 def test_the_picture_is_looked_for_when_a_thumbnail_needs_it_and_only_once(cc, tp, made, searches):
     c = tp.change(made, 1, "full", background=False)
     o = c["options"][0]
     assert searches == ["full 1"] and o["full"]["show"] == "string puppets in a row 1" and tp.of(o) == "full"
-    assert c["status"] == "ready" and not c.get("editing") and 'Cover 1 is now in the "Full picture" template.' in c["message"]
+    assert c["status"] == "ready" and not c.get("editing") and c["message"] == 'Cover 1 is now in the "Full picture" template, with the same words.'
     tp.change(made, 1, "prints", background=False)
     assert tp.change(made, 1, "full", background=False)["options"][0]["full"] == o["full"] and searches == ["full 1"]
 
@@ -426,19 +492,18 @@ def test_the_picture_is_looked_for_when_a_thumbnail_needs_it_and_only_once(cc, t
 def test_a_cover_from_before_the_templates_asks_claude_for_what_it_needs(cc, tp, made, searches, monkeypatch):
     st = cc.load()
     for o in st["clips"][0]["options"]:                                                    # as they were saved until now
-        for f in ("template", "quote", "full"):
+        for f in ("template", "said", "full"):
             o.pop(f)
         o["wanted"].pop("full")
     cc.save(st)
-    fake = FakeClaude(cc, [{"options": [{"n": 2, "quote": {"words": "I noticed one thing.", "accent": "one", "from": SAID}}]},
-                           {"options": [{"n": 2, "full_picture": {"show": "a row of puppets", "articles": ["Puppet"], "search": ["puppets"], "who": ""}}]}])
+    fake = FakeClaude(cc, [{"options": [{"n": 2, "full_picture": {"show": "a row of puppets", "articles": ["Puppet"], "search": ["puppets"], "who": ""}}]}])
     monkeypatch.setattr(cc, "_ask", fake)
-    c = tp.change(made, 2, "quote", background=False)
-    assert tp.words_on(c["options"][1]) == ("I noticed one thing.", "one", True)
-    assert '"One quote" design' in fake.asked[0] and "Thumbnail 2, " in fake.asked[0] and "Thumbnail 1, " not in fake.asked[0]
+    text = st["clips"][0]["options"][1]["hook"]
     c = tp.change(made, 2, "full", background=False)
+    assert '"Full picture" design' in fake.asked[0] and "Thumbnail 2, " in fake.asked[0] and "Thumbnail 1, " not in fake.asked[0]
+    assert c["options"][1]["hook"] == text
     assert c["options"][1]["full"]["show"] == "a row of puppets" and searches == ["puppets"]
-    assert "chess piece" in fake.asked[1] and "hourglass" in fake.asked[1]                  # worn-out symbols he turned down before
+    assert "chess piece" in fake.asked[0] and "hourglass" in fake.asked[0]                  # worn-out symbols he turned down before
 
 
 def test_when_nothing_good_is_found_it_changes_all_the_same_and_says_so(cc, tp, made, monkeypatch):
@@ -485,35 +550,22 @@ def test_the_picture_behind_them_can_be_the_next_one_or_the_editors_own(cc, tp, 
     assert o["left"] and o["right"]                                                        # the other design's pictures stay
 
 
-def test_words_typed_on_a_quote_change_only_the_quote(cc, tp, made, monkeypatch):
-    cc.set_words(made, 2, "She walked away", "away")                                        # typed as a headline
-    c = tp.change(made, 2, "quote", background=False)
-    assert tp.words_on(c["options"][1]) == ("I noticed one thing.", "one", True)            # this design promises the guest's words
-    c = cc.set_words(made, 2, "I walked away.", "away")                                     # the editor's own quote
-    assert tp.words_on(c["options"][1]) == ("I walked away.", "away", True) and c["options"][1]["hook"] == "She walked away"
+def test_words_typed_on_a_quote_are_the_editors_quote(cc, tp, made, monkeypatch):
+    monkeypatch.setattr(cc, "_ask", FakeClaude(cc, [{"from": ""}]))
+    tp.change(made, 2, "quote", background=False)
+    c = cc.set_words(made, 2, "I walked away.", "away")
+    assert tp.words_on(c["options"][1]) == ("I walked away.", "away", True)
     c = tp.change(made, 2, "prints", background=False)
-    assert tp.words_on(c["options"][1]) == ("She walked away", "away", False)
-    # new covers keep both: what the editor typed is never rewritten
-    fake = FakeClaude(cc, [_ideas(cc)])
-    monkeypatch.setattr(cc, "_ask", fake)
+    assert tp.words_on(c["options"][1]) == ("I walked away.", "away", False)                # the same text in the other design
+    # new covers keep what was typed; the others get real quotes
+    monkeypatch.setattr(cc, "_ask", FakeClaude(cc, [_ideas(cc)]))
     tp.choose(made, "quote")
     cc.make(made, background=False)
-    o = cc.get(made)["options"]
-    assert tp.words_on(o[1]) == ("I walked away.", "away", True) and o[1]["hook"] == "She walked away" and o[1]["own_words"]
-    assert tp.words_on(o[0]) == ("I noticed one thing.", "one", True) and "I walked away." in fake.asked[-1]
-
-
-def test_the_reel_covers_words_can_be_changed_beside_a_quote(cc, tp, ready):
-    st = cc.load()
-    st["clips"][0]["options"][0].update(template="quote", quote=dict(QUOTE))
-    cc.save(st)
-    o = cc.set_words(ready, 1, "Nobody told him", "nobody", on="headline")["options"][0]
-    assert o["hook"] == "Nobody told him" and o["own_words"] and tp.words_on(o)[0] == QUOTE["words"]
-    with pytest.raises(cc.CoverProblem, match="at most"):
-        cc.set_words(ready, 1, "far too many words for a quote")
+    assert [tp.words_on(o) for o in cc.get(made)["options"]] == [
+        ("I noticed one thing.", "one", True), ("I walked away.", "away", True), ("I noticed one thing.", "one", True)]
     for nothing in ("", '""', "..."):
         with pytest.raises(cc.CoverProblem, match="empty"):
-            cc.set_words(ready, 1, nothing)
+            cc.set_words(made, 1, nothing)
 
 
 def test_a_clip_switched_to_youtube_gets_the_pictures_of_the_covers_it_has(cc, tp, made, searches, monkeypatch):
@@ -533,7 +585,9 @@ def test_a_clip_switched_to_youtube_gets_the_pictures_of_the_covers_it_has(cc, t
 # ------------------------------------------------------------------ asking for it in words
 
 def test_a_cover_number_may_come_back_as_text(cc, tp, made, monkeypatch):
-    monkeypatch.setattr(cc, "_ask", Says(cc, {"changes": [{"n": "2", "what": "template", "template": "quote"}]}))
+    fake = Says(cc, {"changes": [{"n": "2", "what": "template", "template": "quote"}]})
+    fake.plans = [{"from": ""}]
+    monkeypatch.setattr(cc, "_ask", fake)
     cc.ask_for_changes(made, "make the second one a quote", background=False)
     assert [tp.of(o) for o in cc.get(made)["options"]] == ["prints", "quote", "prints"]
 
@@ -541,6 +595,7 @@ def test_a_cover_number_may_come_back_as_text(cc, tp, made, monkeypatch):
 def test_the_editor_can_ask_for_a_template_in_words(cc, tp, made, searches, monkeypatch):
     before = cc.get(made)["options"]
     fake = Says(cc, {"changes": [{"n": 2, "what": "template", "template": "quote"}, {"n": 3, "what": "template", "template": "full"}]})
+    fake.plans = [{"from": SAID}]
     monkeypatch.setattr(cc, "_ask", fake)
     cc.ask_for_changes(made, "second one as a quote, third with one big picture behind", background=False)
     c = cc.get(made)
@@ -550,9 +605,11 @@ def test_the_editor_can_ask_for_a_template_in_words(cc, tp, made, searches, monk
     assert "full (Full picture" in fake.asked[0] and "quote (One quote" in fake.asked[0]
     told = json.loads((fake.folder / "covers.json").read_text())["covers"]
     assert [x["template"] for x in told] == ["prints"] * 3
+    assert [o["hook"] for o in c["options"]] == [o["hook"] for o in before] and tp.words_on(c["options"][1])[2]      # the same text on all three
 
 
 def test_other_words_on_a_quote_are_another_real_quote(cc, tp, made, monkeypatch):
+    monkeypatch.setattr(cc, "_ask", FakeClaude(cc, [{"from": ""}]))
     tp.change(made, 2, "quote", background=False)
     hook = cc.get(made)["options"][1]["hook"]
     fake = Says(cc, {"changes": [{"n": 2, "what": "words", "hook": "Finally, almost 2027", "accent": "2027", "from": "फाइनली 2027 इज ऑलमोस्ट हियर"}]},
@@ -561,15 +618,15 @@ def test_other_words_on_a_quote_are_another_real_quote(cc, tp, made, monkeypatch
     monkeypatch.setattr(cc, "_ask", fake)
     cc.ask_for_changes(made, "use another line of hers", 2, background=False)
     o = cc.get(made)["options"][1]
-    assert tp.words_on(o) == ("Finally, almost 2027", "2027", True) and o["hook"] == hook          # the headline of the other designs stays
+    assert tp.words_on(o) == ("Finally, almost 2027", "2027", True)
     told = json.loads((fake.folder / "covers.json").read_text())["covers"][1]
-    assert told["words"] == "I noticed one thing." and told["template"] == "quote"
+    assert told["words"] == hook and told["template"] == "quote"
     cc.ask_for_changes(made, "something about lying", 2, background=False)                          # nobody says that in the clip
     c = cc.get(made)
     assert tp.words_on(c["options"][1])[0] == "Finally, almost 2027" and "Not done" in c["message"] and "I never said this" in c["message"]
     cc.ask_for_changes(made, 'write "Fear is a liar" on it', 2, background=False)                   # the editor's own words are the editor's
     o = cc.get(made)["options"][1]
-    assert tp.words_on(o) == ("Fear is a liar", "liar", True) and o["hook"] == hook
+    assert tp.words_on(o) == ("Fear is a liar", "liar", True) and o["own_words"]
 
 
 def test_the_picture_behind_them_can_be_asked_for_in_words(cc, tp, made, searches, monkeypatch):
@@ -586,15 +643,16 @@ def test_the_picture_behind_them_can_be_asked_for_in_words(cc, tp, made, searche
 
 # ------------------------------------------------------------------ the page
 
-def test_the_page_is_told_what_each_thumbnail_shows(cc, tp, made):
+def test_the_page_is_told_what_each_thumbnail_shows(cc, tp, made, monkeypatch):
+    monkeypatch.setattr(cc, "_ask", FakeClaude(cc, [{"from": SAID}]))
     tp.change(made, 2, "quote", background=False)
     tp.change(made, 3, "full", background=False)
     d = cc.status()
     assert d["templates"] == tp.TEMPLATES and d["settings"]["template"] == "prints"
     c = d["clips"][0]
     assert c["next_template"] == "prints" and [o["template"] for o in c["options"]] == ["prints", "quote", "full"]
-    assert c["options"][1]["says"] == {"words": "I noticed one thing.", "accent": "one", "quote": True}
-    assert c["options"][0]["says"] == {"words": c["options"][0]["hook"], "accent": c["options"][0]["accent"], "quote": False}
+    assert c["options"][1]["says"] == {"quote": True, "from": SAID, "checked": True}
+    assert c["options"][0]["says"] == {"quote": False, "from": "", "checked": False}
     assert c["options"][2]["full_found"] == 2 and c["options"][0]["full_found"] == 0
 
 
@@ -608,7 +666,13 @@ def test_the_pages_routes(cc, tp, made, monkeypatch, tmp_path):
     assert all(api.get("/api/clip-covers/file", params={"path": x["sample"]}).headers["content-type"] == "image/jpeg" for x in menu.values())
     assert api.post("/api/clip-covers/settings", json={"template": "full"}).json()["settings"]["template"] == "full"
     assert api.post(f"/api/clip-covers/{made}/template", json={"template": "quote"}).json()["template"] == "quote"
-    assert api.post(f"/api/clip-covers/{made}/2/template", json={"template": "quote"}).json()["options"][1]["template"] == "quote"
+    monkeypatch.setattr(cc, "_ask", FakeClaude(cc, [{"from": ""}]))
+    assert api.post(f"/api/clip-covers/{made}/2/template", json={"template": "quote"}).json()["status"] == "working"
+    for _ in range(200):
+        if cc.get(made)["status"] != "working":
+            break
+        time.sleep(0.05)
+    assert [tp.of(o) for o in cc.get(made)["options"]] == ["prints", "quote", "prints"]
     for url in ("settings", f"{made}/template", f"{made}/2/template"):
         r = api.post(f"/api/clip-covers/{url}", json={"template": "poster"})
         assert r.status_code == 400 and "One quote" in r.json()["detail"]

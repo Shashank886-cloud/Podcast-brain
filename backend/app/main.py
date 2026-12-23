@@ -934,7 +934,7 @@ def covers_backdrop(cid: str, n: int, body: dict = Body(...)):
 @app.post("/api/clip-covers/{cid}/{n}/words")
 def covers_words(cid: str, n: int, body: dict = Body(...)):
     return _covers(clip_covers.set_words, cid, n, str(body.get("hook") or ""),
-                   None if body.get("accent") is None else str(body.get("accent")), str(body.get("on") or ""))
+                   None if body.get("accent") is None else str(body.get("accent")))
 
 
 @app.post("/api/clip-covers/{cid}/{n}/layout")

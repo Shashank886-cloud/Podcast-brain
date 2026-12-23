@@ -33,10 +33,11 @@ What can change ("n" is the cover's number):
 - {{"n": 1, "what": "words", "hook": "...", "accent": "..."}}: the headline. When the editor gives the words, copy them
   letter for letter. When they only say what kind of words they want, write them from what is said in the clip: at most
   {max_words} words, English only. accent is the payoff word, drawn huge, copied from the hook.
-  On a cover in the "quote" template the words are the guest's own, in quote marks: unless the editor gives them, pick another line the
+  On a cover in the "quote" template they stand beside the guest alone, in quote marks: unless the editor gives them, pick a line the
   guest really says and add "from": that line as it stands in transcript.txt, copied letter for letter, without the times. hook is
-  the line in English: word for word, or a faithful translation. For the words on that cover's reel cover instead, add "on": "reel".
+  the line in English: word for word, or a faithful translation.
 - {{"n": 1, "what": "template", "template": "..."}}: the design of the YouTube thumbnail, one of {templates}.
+  Another template never changes the words: change them only when the editor asks for other words as well.
 - {{"n": 1, "what": "guest_photo", "photo": "<key>"}}, or "host_photo": another photo of the same person from photos.json,
   the one that best fits what was asked.
 - {{"n": 1, "what": "left_picture", "show": "...", "articles": ["..."], "search": ["..."], "who": ""}}, or "right_picture": another picture at the
@@ -68,7 +69,7 @@ Answer with one JSON block and nothing after it:
 {{"changes": [], "new_covers": false, "cannot": []}}
 ```"""
 
-NAMES = {"template": "the template", "hook": "the words", "quote": "the words", "guest_photo": "the guest's photo", "host_photo": "Himeesh's photo", "left": "the left picture",
+NAMES = {"template": "the template", "hook": "the words", "guest_photo": "the guest's photo", "host_photo": "Himeesh's photo", "left": "the left picture",
          "right": "the right picture", "full": "the picture behind them", "arrow": "the arrow", "colours": "the word colours", "box": "the red box",
          "layout": "the reel cover's layout"}
 
@@ -169,16 +170,16 @@ def _settings(c: dict, reply: dict, asked: str, only: int | None, d: Path) -> tu
                 cannot.append(f"The words \"{hook}\" on cover {n}: {bad}")
                 continue
             typed = cc.plain(hook) in cc.plain(asked)
-            if designs.get(n, templates.of(o)) == "quote" and "youtube" in cc.formats_of(c) and x.get("on") != "reel":
-                # in quote marks: what the editor typed, else only what the guest really says
-                quote = templates.typed_quote(hook, str(x.get("accent") or "")) if typed else \
-                    templates.quote_of({"words": hook, "accent": x.get("accent"), "from": x.get("from")}, templates.said_in(c))
+            beside = designs.get(n, templates.of(o)) == "quote" and "youtube" in cc.formats_of(c)
+            if beside and not typed:                   # in quote marks: only what the guest really says
+                quote = templates.quote_of({"words": hook, "accent": x.get("accent"), "from": x.get("from")}, templates.said_in(c))
                 if not quote:
                     cannot.append(f"\"{hook}\" isn't something the guest says in this clip, so it can't be the quote on cover {n}. Type your own with Edit words.")
                     continue
-                new = {"quote": quote}
+                new = {"hook": quote["words"], "accent": quote["accent"], "own_words": False, "said": {"words": quote["words"], "from": quote["from"]}}
             else:
-                new = {"hook": hook, "accent": str(x.get("accent") or "").strip(), "own_words": typed}
+                new = {"hook": hook, "accent": str(x.get("accent") or "").strip(), "own_words": typed,
+                       **({"said": templates.typed_quote(hook)} if beside else {})}
         elif what in ("guest_photo", "host_photo"):
             person = c.get("guest") if what == "guest_photo" else cc.host()
             if (st["photos"].get(x.get("photo") or "") or {}).get("person") != person or not person:

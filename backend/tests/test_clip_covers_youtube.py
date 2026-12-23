@@ -4,6 +4,7 @@ was asked (clip_covers_edits.py). Same tiny workspace and canned Claude as test_
 import io
 import json
 import time
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -482,7 +483,7 @@ def pictured(cc, monkeypatch, tmp_path, tmp_path_factory):
     return prepared(cc, tmp_path, tmp_path_factory, "pictured", make)
 
 
-def test_each_cover_gets_its_own_two_pictures(cc, pictured):
+def test_each_cover_gets_its_own_two_pictures(cc, pictured, monkeypatch):
     c = cc.get(pictured)
     files = [o[s]["file"] for o in c["options"] for s in ("left", "right")]
     assert len(set(files)) == 6 and all((cc.root() / f).is_file() for f in files)
@@ -490,7 +491,13 @@ def test_each_cover_gets_its_own_two_pictures(cc, pictured):
     assert c["backdrop"]["looked"] == ["youtube"] and c["backdrop"]["scene"] == []    # no reel cover: no reel picture made
     c = cc.pick(pictured, 1)
     text = next(cc.final_dir().glob("*credits.txt")).read_text()
-    assert text.count("A. Person") == 2 and "CC BY 4.0" in text
+    assert text.count("A. Person") == 2 and "CC BY 4.0" in text and f'Cover 1, "{c["options"][0]["hook"]}":' in text
+    assert cc.download(pictured) == (cc.download(pictured, 1)[0], cc.root() / c["options"][0]["saved"]["files"]["youtube"])
+    monkeypatch.setitem(cc.K4_SCALE, "youtube", 0.25)                                 # all of them: the credits come along
+    cc.save_covers(pictured)
+    inside = zipfile.ZipFile(io.BytesIO(cc.download(pictured)[1]))
+    credits = inside.read(next(x for x in inside.namelist() if x.endswith("picture credits.txt"))).decode()
+    assert len(inside.namelist()) == 4 and all(f"Cover {n}, " in credits for n in (1, 2, 3))
     assert "copy the lines" in c["message"]                                           # these licences ask for a credit
 
 
@@ -684,7 +691,7 @@ def test_a_change_that_fails_leaves_the_covers_as_they_were(cc, pictured, monkey
     monkeypatch.setattr(cc, "_ask", broken)
     cc.ask_for_changes(pictured, "make it more serious", background=False)
     c = cc.get(pictured)
-    assert c["status"] == "picked" and c["picked"] == 1 and c["options"] == before["options"] and not c.get("editing")
+    assert c["status"] == "picked" and cc.is_saved(c, c["options"][0]) and c["options"] == before["options"] and not c.get("editing")
     assert "wasn't finished" in c["message"] and "signed in" in c["message"]
 
 

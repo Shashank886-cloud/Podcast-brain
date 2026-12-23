@@ -66,6 +66,16 @@ function Problem({ text }: { text?: string | null }) {
   return text ? <div role="alert" className="rounded-xl bg-bad-bg px-3 py-2 text-[14px] text-bad-fg">{text}</div> : null
 }
 
+/** Hand a finished file to the browser's downloads without leaving the page. */
+const download = (url: string) => {
+  const a = document.createElement('a')
+  a.href = url
+  a.download = ''
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+}
+
 const btn = 'inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12.5px] font-semibold hover:border-accent disabled:opacity-50'
 
 const MAKES_ORDER = ['reel', 'youtube', 'both']
@@ -309,13 +319,18 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
   const [hook, setHook] = useState<string>(o.hook)
   const [accent, setAccent] = useState<string>(o.accent || '')
   const n = (hook.trim().match(/\S+/g) || []).filter((w) => /\w/.test(w)).length
-  const picked = c.status === 'picked' && c.picked === o.n
+  const [saving, setSaving] = useState(false)
+  const saved = !!o.is_saved
+  const get4k = async () => {
+    setSaving(true)
+    try { if (saved || await act.run(`${base}/pick`)) download(`/api/clip-covers/${c.id}/download?n=${o.n}`) } finally { setSaving(false) }
+  }
   const bd = { scene: [], famous: [], ...(c.backdrop || {}) } as R
   const base = `/api/clip-covers/${c.id}/${o.n}`
   const reel = shows(c, 'reel'), tube = shows(c, 'youtube')
   const toggle = (k: 'words' | 'host' | 'guest') => setOpen(open === k ? '' : k)
   return (
-    <div className={`rounded-2xl border p-3 ${picked ? 'border-go ring-2 ring-go/30' : 'border-line'}`} data-testid={`cover-${c.number}-${o.n}`}>
+    <div className={`rounded-2xl border p-3 ${saved ? 'border-go ring-2 ring-go/30' : 'border-line'}`} data-testid={`cover-${c.number}-${o.n}`}>
       {tube && <>
         <div className="text-[12px] font-semibold uppercase tracking-wide text-muted">YouTube thumbnail</div>
         {o.youtube_draft ? <a href={fileUrl(o.youtube_draft)} target="_blank" rel="noreferrer"><img src={fileUrl(o.youtube_draft)} alt={`YouTube thumbnail ${o.n}: ${o.hook}`} className="mt-1 w-full rounded-lg bg-black" /></a> : <div className="mt-1 aspect-video rounded-lg bg-surface-2" />}
@@ -378,10 +393,11 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
           </div>
         </div>
       )}
-      {act.busy && <div className="mt-2"><Working text="Changing this cover…" /></div>}
-      <button disabled={act.busy} onClick={() => act.run(`${base}/pick`)} className={`${primary} mt-3 w-full justify-center`}>
-        {picked ? <><Check size={15} aria-hidden />Picked: save it again</> : <><Check size={15} aria-hidden />Pick this cover</>}
+      {act.busy && <div className="mt-2"><Working text={saving ? 'Drawing it in 4K…' : 'Changing this cover…'} /></div>}
+      <button disabled={act.busy || c.status === 'working'} onClick={() => void get4k()} className={`${primary} mt-3 w-full justify-center`}>
+        <Download size={15} aria-hidden />Download in 4K
       </button>
+      {saved && <p className="mt-1.5 flex items-center gap-1 text-[12.5px] text-muted"><Check size={13} aria-hidden />Also saved in Final Covers</p>}
       <div className="mt-2"><Problem text={act.err} /></div>
     </div>
   )
@@ -465,6 +481,11 @@ function Clip({ c, d }: { c: R; d: R }) {
   const [which, setWhich] = useState<number>(0)          // 0: all of them
   const working = c.status === 'working'
   const p = c.plan as R | null
+  const [savingAll, setSavingAll] = useState(false)
+  const getAll = async () => {
+    setSavingAll(true)
+    try { if (await act.run(`/api/clip-covers/${c.id}/save-all`)) download(`/api/clip-covers/${c.id}/download`) } finally { setSavingAll(false) }
+  }
   const guests = (d.people as R[]).filter((x) => !x.host && !x.unknown).map((x) => x.name as string)
   const stand = ((c.backdrop?.famous || []) as R[]).filter((f) => f.pictures.some((x: R) => x.stand_in))
   return (
@@ -505,13 +526,15 @@ function Clip({ c, d }: { c: R; d: R }) {
           {stand.map((f) => f.name).join(' and ')}: a freely licensed photo stands in. Add your own to {stand.map((f) => `"${f.folder || `${d.photos_folder}/${f.name}`}"`).join(' and ')} and press Make new covers.
         </p>
       )}
+      {c.options?.length > 0 && !working && (
+        <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <button disabled={act.busy} onClick={() => void getAll()} className={primary}><Download size={15} aria-hidden />Download all {c.options.length === 3 ? 'three' : c.options.length} in 4K</button>
+          <span className="text-[13px] text-muted">{savingAll ? 'Drawing them in 4K, a few seconds each…' : 'One zip file with all of them. They are also saved in Final Covers.'}</span>
+        </div>
+      )}
       {c.options?.length > 0 && (
         <div className="mt-4 grid gap-3 md:grid-cols-3">{(c.options as R[]).map((o) => <Option key={`${o.n}-${o.hook}-${o.accent}`} c={c} o={o} d={d} />)}</div>
       )}
-      {(c.final || c.final_youtube) && <p className="mt-3 text-[13.5px]">Saved in 4K in Final Covers:{' '}
-        {c.final && <a className="font-semibold text-accent-strong hover:underline" href={fileUrl(c.final)} target="_blank" rel="noreferrer">the reel cover</a>}
-        {c.final && c.final_youtube && ' and '}
-        {c.final_youtube && <a className="font-semibold text-accent-strong hover:underline" href={fileUrl(c.final_youtube)} target="_blank" rel="noreferrer">the YouTube thumbnail</a>}</p>}
       {!working && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {c.options?.length > 0 && <button disabled={act.busy || d.busy} onClick={() => setAsking(!asking)} className={btn}>Ask for changes</button>}
@@ -561,7 +584,7 @@ export default function ClipCovers() {
         {[
           ['Add clips', 'Choose what they are for (reel cover, YouTube thumbnail or both), then paste a Google Drive link, or put clips in the clips folder and press Check for new clips.'],
           ['Make covers', `Press Make covers. It writes down what is said, takes stills of ${d.host} and the guest from the clip, picks the mood and makes three covers. A few minutes per clip.`],
-          ['Pick one', 'Change a photo, a picture or the words, or ask for a change in your own words: only that changes. Then press Pick this cover. It is saved in 4K, ready to upload.'],
+          ['Download', 'Change a photo, a picture or the words, or ask for a change in your own words: only that changes. Then download one cover or all three, in 4K, ready to upload.'],
         ].map(([t, s], i) => (
           <li key={t} className="flex gap-3 rounded-2xl border border-line bg-surface p-4">
             <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent-soft font-display text-[14px] font-bold text-accent-strong">{i + 1}</span>

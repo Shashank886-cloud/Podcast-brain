@@ -234,7 +234,7 @@ def _said(todo: dict, topic: str | None, cannot: list[str], status: str) -> str:
     if cannot:
         out.append("Not done: " + " ".join(x if x.endswith((".", "?", "!")) else x + "." for x in cannot))
     if status == "picked" and (done or topic):
-        out.append("Pick the cover again to save the new version in 4K.")
+        out.append("Download it again to get the new version in 4K.")
     return " ".join(out)
 
 

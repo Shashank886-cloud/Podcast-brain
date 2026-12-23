@@ -42,6 +42,7 @@ import threading
 import time
 import traceback
 import urllib.request
+import zipfile
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -291,7 +292,7 @@ def check_inbox() -> dict:
             st["clips"].insert(0, {"id": f"clip-{n}", "number": n, "name": p.stem, "file": str(p.resolve()), "sha": sha,
                                    "added_at": now(), "status": "new", "message": "Waiting for you to press Make covers.",
                                    "transcript": None, "guest": "", "plan": None, "options": [], "backdrop": None,
-                                   "changes": [], "final": None, "makes": st["settings"]["makes"]})
+                                   "changes": [], "makes": st["settings"]["makes"]})
             known.add(sha)
             added += 1
         save(st)
@@ -468,7 +469,6 @@ def _make(cid: str):
         c["pillar"] = plan["pillar"]
         used = {"host": set(), "guest": set()}
         c["options"] = [_option_from(o, i + 1, bd, plan, c, st, used) for i, o in enumerate(plan["options"])]
-        c["final"] = c["final_youtube"] = None
         save(st)
     for o in get(cid)["options"]:
         draw_option(cid, o["n"])
@@ -1658,45 +1658,100 @@ def _pictures_used(c: dict, o: dict, fmt: str | None = None) -> list[dict]:
     return out
 
 
-def pick(cid: str, n: int) -> dict:
-    """The full-size cover, saved in Final Covers with the credits for its pictures."""
+FILE_LABEL = {"instagram": "Reel cover", "youtube": "YouTube thumbnail"}
+
+
+def _in_a_name(text: str, most: int = 60) -> str:
+    """Words as part of a file's name."""
+    return " ".join(re.sub(r"[^\w\- ']+", " ", text or "").split())[:most].strip()
+
+
+def is_saved(c: dict, o: dict) -> bool:
+    """Whether this cover, exactly as it looks now, is in Final Covers for every format the clip is for."""
+    s = o.get("saved") or {}
+    files = s.get("files") or {}
+    return (s.get("look") == [o.get("draft"), o.get("youtube_draft")] and set(files) == set(formats_of(c))
+            and all((root() / f).is_file() for f in files.values()))
+
+
+def save_covers(cid: str, numbers: list[int] | None = None) -> dict:
+    """These covers (all of them when none are named) in 4K in Final Covers, each in a file of its own. They used to share one
+    name, so the second one picked replaced the first (Shashank, 2026-12-23: "i am only able to pick one thumbnail at a time but
+    i need to download all three"). A cover that is saved as it looks now isn't drawn again."""
     with _lock:
         st, c = _editable(cid)
-        o = _opt(c, n)
-    name = re.sub(r"[^\w\- ]+", "", c["name"]).strip() or c["id"]
-    # Every saved cover is 4K (Shashank, 2026-12-16: "make it rule that all images should be in 4K"), drawn at 4K
-    # rather than enlarged, so the words, band and logo are sharp; the people and pictures are only as sharp as their
-    # sources. A 4K thumbnail is well under YouTube's 2 MB limit (about 0.8 MB at quality 95).
-    # Only the formats this clip is for (Shashank, 2026-12-16: a toggle "for reel cover and yt thumbnail which i can
-    # choose before uploading").
-    dest = yt = None
-    if "instagram" in formats_of(c):
-        dest = final_dir() / f"{name} - Instagram cover 4K.jpg"
-        save_4k(render(c, o, scale=K4_SCALE["instagram"], st=st), dest)
-    if "youtube" in formats_of(c):
-        yt = final_dir() / f"{name} - YouTube thumbnail 4K.jpg"
-        save_4k(render(c, o, scale=K4_SCALE["youtube"], st=st, fmt="youtube"), yt)
-    for old in (final_dir() / f"{name} - Instagram cover.png", final_dir() / f"{name} - YouTube thumbnail.jpg"):
-        old.unlink(missing_ok=True)                           # the smaller copies an earlier version saved
-    used = {p["file"]: p for fmt in formats_of(c) for p in _pictures_used(c, o, fmt)}
-    credits = [f"{(p['credit'].get('title') + ' by ') if p['credit'].get('title') else 'By '}{p['credit'].get('author') or 'unknown'}"
-               f" ({p['credit'].get('license') or 'own library'}) {p['credit'].get('url') or ''}".strip()
-               for p in used.values() if p.get("source") not in ("folder", "own")]
-    cred = final_dir() / f"{name} - credits.txt"
-    if credits:
-        cred.write_text("Pictures used on this cover:\n" + "\n".join(credits) + "\n", encoding="utf-8")
-    else:
-        cred.unlink(missing_ok=True)
+        opts = [_opt(c, n) for n in numbers] if numbers else list(c["options"])
+    clip, new = _in_a_name(c["name"]) or c["id"], {}
+    for o in opts:
+        if is_saved(c, o):
+            continue
+        # Every saved cover is 4K (Shashank, 2026-12-16: "make it rule that all images should be in 4K"), drawn at 4K rather than
+        # enlarged, so the words, band and logo are sharp; the people and pictures are only as sharp as their sources. Only the
+        # formats this clip is for.
+        files = {}
+        for fmt in formats_of(c):
+            dest = final_dir() / f"{clip} - {FILE_LABEL[fmt]} {o['n']} - {_in_a_name(o.get('hook') or '') or 'cover'} (4K).jpg"
+            save_4k(render(c, o, scale=K4_SCALE[fmt], st=st, fmt=fmt), dest)
+            files[fmt] = _rel(dest)
+        new[o["n"]] = {"files": files, "look": [o.get("draft"), o.get("youtube_draft")]}
     with _lock:
         st = load()
         c = _clip(st, cid)
-        saved = [f'"{x.name}"' for x in (dest, yt) if x]
-        note = (f" Its pictures need a credit: copy the lines in \"{cred.name}\" into the post's description."
-                if any(str(p["credit"].get("license") or "").startswith("CC BY") for p in used.values()) else "")
-        c.update(final=_rel(dest) if dest else None, final_youtube=_rel(yt) if yt else None, picked=n, status="picked",
-                 picked_at=now(), message=f"Cover {n} is saved in Clip Covers/Final Covers as {' and '.join(saved)}.{note}")
+        for o in c["options"]:
+            if o["n"] in new:
+                o["saved"] = new[o["n"]]
+        credit = _write_credits(c, clip)
+        if c["status"] != "working":
+            ns = [o["n"] for o in opts]
+            what = (f"Cover {ns[0]} is" if len(ns) == 1 else "All three covers are" if len(ns) == OPTIONS
+                    else f"Covers {' and '.join(map(str, ns))} are")
+            c.update(status="picked", picked_at=now(), message=f"{what} saved in 4K in Clip Covers/Final Covers."
+                     + (f" Some pictures need a credit: copy the lines in \"{credit}\" into the post's description." if credit else ""))
         save(st)
     return get(cid)
+
+
+def pick(cid: str, n: int) -> dict:
+    """One cover in 4K in Final Covers."""
+    return save_covers(cid, [n])
+
+
+def _write_credits(c: dict, clip: str) -> str:
+    """The credits for the pictures on this clip's saved covers, in one file beside them. Its name, when a licence asks for them."""
+    lines, asked = [], False
+    for o in c["options"]:
+        used = {p["file"]: p for fmt in formats_of(c) for p in _pictures_used(c, o, fmt)} if o.get("saved") else {}
+        mine = [f"{(p['credit'].get('title') + ' by ') if p['credit'].get('title') else 'By '}{p['credit'].get('author') or 'unknown'}"
+                f" ({p['credit'].get('license') or 'own library'}) {p['credit'].get('url') or ''}".strip()
+                for p in used.values() if p.get("source") not in ("folder", "own")]
+        if mine:
+            lines += [f"Cover {o['n']}, \"{o.get('hook')}\":", *mine, ""]
+        asked = asked or any(str(p["credit"].get("license") or "").startswith("CC BY") for p in used.values())
+    f = final_dir() / f"{clip} - picture credits.txt"
+    if lines:
+        f.write_text("Pictures used on these covers\n\n" + "\n".join(lines), encoding="utf-8")
+    else:
+        f.unlink(missing_ok=True)
+    return f.name if asked else ""
+
+
+def download(cid: str, n: int | None = None) -> tuple[str, Path | bytes]:
+    """(name, file) of what is saved of a clip's covers, or of one: the picture itself when it is one, else a zip with all of them
+    and the credits."""
+    c = get(cid)
+    files = [file_path(f) for o in c.get("options") or [] if n in (None, o["n"]) and is_saved(c, o) for f in o["saved"]["files"].values()]
+    if not files:
+        raise CoverProblem("These covers aren't saved yet. Press Download again.")
+    if len(files) == 1:
+        return files[0].name, files[0]
+    clip = _in_a_name(c["name"]) or c["id"]
+    credits = final_dir() / f"{clip} - picture credits.txt"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+        for f in files + [credits] * credits.is_file():
+            z.write(f, f.name)
+    what = "covers" if len(formats_of(c)) > 1 else f"{FILE_LABEL[formats_of(c)[0]]}s"
+    return f"{clip} - {what}{f' {n}' if n else ''} (4K).zip", buf.getvalue()
 
 
 # ------------------------------------------------------------------ drawing
@@ -2657,6 +2712,7 @@ def status() -> dict:
             o["guest_photo_file"] = photos.get(o.get("guest_photo") or "", {}).get("file")
             o["word_count"] = len(words(o.get("hook") or ""))
             o["pictures"] = _pictures_used(c, o, "instagram")
+            o["is_saved"] = is_saved(c, o)
             for side in ("left", "right"):
                 o[f"{side}_found"] = len(clip_covers_story._found(c, o["n"], side))
         clips.append(x)

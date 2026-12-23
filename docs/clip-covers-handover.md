@@ -60,7 +60,9 @@ list and a first guess in `FIRST`.
 6. **Draw** (`render`: `clip_covers_youtube.py` for YouTube, `_render_instagram` for the reel) and **check**
    (`render_checked`: the text checklist and the phone test). A hook too small to read on a phone is rewritten shorter by
    Claude once (`_fit_phones`, `SHORTEN_PROMPT`); the new words are kept only if they pass, and words the editor typed are
-   never touched. **Pick this cover** (`pick`, `save_4k`) saves the clip's formats in 4K.
+   never touched. **Download in 4K** on a cover, or **Download all three** (`save_covers`,
+   `download`), saves the clip's formats in 4K in Final Covers, each cover in its own file with its headline in the name, and hands
+   them to the browser: one picture as it is, more as a zip with the picture credits.
 
 **Changes afterwards** go through `clip_covers_edits.py`: the editor writes what should change (English or Hinglish), Claude
 answers with the smallest set of settings, the code checks them, changes those and nothing else, redraws only the covers they
@@ -80,7 +82,7 @@ State lives in `Podcast Brain/Clip Covers/covers.json` in the workspace. Nothing
 | 6. Bold condensed capitals; white, black and deep red; headline never changed | Oswald, drawn a little heavier (`HEAVIER`), a long payoff narrower instead of smaller (`SQUEEZE`); `COLOURS` (white + deep red is the default); `own_words` marks typed headlines, which nothing rewrites |
 | 7. Pictures that tell the story | `STORIES`: a "... to ..." story shows its left print in black and white and gets an arrow to the right one, "two sides" doesn't |
 | 8. 16:9, sharp, clean cut-outs | Drawn at 4K; `_take_out_wall` removes the wall from soft hair edges |
-| 9. Concept, approval, create, change | The three drafts are the concepts, **Pick this cover** is the approval |
+| 9. Concept, approval, create, change | The three drafts are the concepts, **Download** is the approval |
 | 10. Honest, short answers | The message after a change says what changed and what was "Not done", and never claims more |
 
 Where the prompt and Shashank's earlier rules meet: thumbnail words stay **English only** and **4 words at most** (its Hinglish

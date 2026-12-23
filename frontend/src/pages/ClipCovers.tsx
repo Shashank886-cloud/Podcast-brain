@@ -225,9 +225,9 @@ function Templates({ d }: { d: R }) {
           const on = key === current
           return (
             <button key={key} type="button" role="radio" aria-checked={on} disabled={act.busy} onClick={() => !on && act.run('/api/clip-covers/settings', { template: key })}
-              className={`rounded-2xl border-2 p-2.5 text-left disabled:opacity-60 ${on ? 'border-accent bg-canvas' : 'border-line hover:border-accent'}`}>
+              className={`flex flex-col rounded-2xl border-2 p-2.5 text-left disabled:opacity-60 ${on ? 'border-accent bg-canvas' : 'border-line hover:border-accent'}`}>
               {shown?.[key] ? <img src={fileUrl(shown[key].sample)} alt={`The ${t.label} template with stand-ins`} className="aspect-video w-full rounded-lg bg-black" />
-                : <div className={`aspect-video w-full rounded-lg bg-surface-2 ${menu.isLoading ? 'pb-pulse' : ''}`} />}
+                : <div className="grid aspect-video w-full place-items-center rounded-lg bg-surface-2 text-[13px] text-muted">{menu.isLoading ? 'Drawing it…' : ''}</div>}
               <div className="mt-2 flex items-center gap-2 text-[14.5px] font-semibold">
                 <span aria-hidden className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border-2 ${on ? 'border-accent bg-accent text-white' : 'border-line'}`}>{on && <Check size={12} strokeWidth={3} />}</span>
                 {t.label}{on ? <span className="text-[12.5px] font-normal text-muted">(chosen)</span> : null}

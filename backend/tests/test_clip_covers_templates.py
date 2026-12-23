@@ -304,6 +304,19 @@ def test_new_covers_are_made_in_the_chosen_template(cc, tp, new_clip, monkeypatc
     assert tp.for_clip(cc.get(new_clip)) == template
 
 
+def test_only_a_checked_line_earns_quote_marks(cc, tp, new_clip, monkeypatch):
+    """Claude's plan can't declare its own headline a quote."""
+    p = _ideas(cc)
+    for o in p["options"]:
+        o["said"] = {"words": o["hook"], "from": "I really said that", "own": True}
+    p["options"][1]["quote"] = None
+    monkeypatch.setattr(cc, "_ask", FakeClaude(cc, [p, p, {"options": []}]))
+    tp.choose(new_clip, "quote")
+    cc.make(new_clip, background=False)
+    o = cc.get(new_clip)["options"]
+    assert tp.words_on(o[0]) == ("I noticed one thing.", "one", True) and tp.words_on(o[1]) == ("Putin's real plan", "plan", False)
+
+
 def test_what_was_chosen_when_the_button_was_pressed_counts(cc, tp, new_clip, monkeypatch):
     """Writing down a long clip takes many minutes, and somebody may choose another template for the next clip meanwhile."""
     fake = FakeClaude(cc, [_ideas(cc)])

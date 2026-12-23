@@ -1136,6 +1136,7 @@ def _plan(cid: str, work: Path) -> dict:
 
     def with_typed(plan: dict) -> dict:
         for n, o in enumerate(plan.get("options") or [], 1):
+            o.pop("said", None)                        # whether a line is said is looked up, never taken from the plan
             if n in typed:
                 o.update(hook=typed[n]["hook"], accent=typed[n].get("accent") or "", own_words=True, said=typed[n].get("said"))
         return plan

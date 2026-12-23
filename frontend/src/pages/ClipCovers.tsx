@@ -441,9 +441,9 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
             <label className="inline-flex items-center gap-1.5 font-semibold">
               <input type="checkbox" checked={!!o.arrow} disabled={act.busy || !o.left || !o.right} onChange={(e) => act.run(`${base}/look`, { arrow: e.target.checked })} />Before and after: arrow, left one in black and white
             </label>
-            <label className="inline-flex items-center gap-1.5 text-muted">Word colours
+            <label className="inline-flex max-w-full items-center gap-1.5 text-muted">Word colours
               <select value={o.colours || Object.keys(d.word_colours || {})[0]} disabled={act.busy} onChange={(e) => act.run(`${base}/look`, { colours: e.target.value })}
-                className="rounded-lg border border-line bg-canvas px-2 py-1 text-[12.5px] font-semibold text-ink">
+                className="min-w-0 rounded-lg border border-line bg-canvas px-2 py-1 text-[12.5px] font-semibold text-ink">
                 {Object.entries((d.word_colours || {}) as Record<string, string>).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </select>
             </label>

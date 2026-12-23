@@ -1722,7 +1722,7 @@ def save_covers(cid: str, numbers: list[int] | None = None) -> dict:
         # formats this clip is for.
         files = {}
         for fmt in formats_of(c):
-            dest = final_dir() / f"{clip} - {FILE_LABEL[fmt]} {o['n']} - {_in_a_name(o.get('hook') or '') or 'cover'} (4K).jpg"
+            dest = final_dir() / f"{clip} - {FILE_LABEL[fmt]} {o['n']} - {_in_a_name(o.get('hook') or '') or 'cover'}{_design(o, fmt, ' - {}')} (4K).jpg"
             save_4k(render(c, o, scale=K4_SCALE[fmt], st=st, fmt=fmt), dest)
             files[fmt] = _rel(dest)
         new[o["n"]] = {"files": files, "look": [o.get("draft"), o.get("youtube_draft")]}
@@ -1730,8 +1730,12 @@ def save_covers(cid: str, numbers: list[int] | None = None) -> dict:
         st = load()
         c = _clip(st, cid)
         for o in c["options"]:
+            old = (o.get("saved") or {}).get("files") or {}
+            if any(Path(f).name not in c.setdefault("credited", {}) for f in old.values()):      # saved before each file had its own
+                _credit(c, {**o, "template": "prints"}, old)
             if o["n"] in new:
                 o["saved"] = new[o["n"]]
+                _credit(c, o, o["saved"]["files"])
         credit = _write_credits(c, clip)
         if c["status"] != "working":
             ns = [o["n"] for o in opts]
@@ -1748,23 +1752,40 @@ def pick(cid: str, n: int) -> dict:
     return save_covers(cid, [n])
 
 
+def _design(o: dict, fmt: str, how: str) -> str:
+    """The template of a thumbnail as part of a name, unless it is the usual one. The text is the same in every template, so without this
+    the next one downloaded would replace the one before."""
+    from . import clip_covers_templates as templates
+    template = templates.of(o) if fmt == "youtube" else templates.DEFAULT
+    return "" if template == templates.DEFAULT else how.format(templates.TEMPLATES[template]["label"])
+
+
+def _credit(c: dict, o: dict, files: dict) -> None:
+    """Remember who to credit for each saved file: another template of the same cover shows other pictures."""
+    for fmt, f in files.items():
+        used = {p["file"]: p for p in _pictures_used(c, o, fmt)}.values()
+        c.setdefault("credited", {})[Path(f).name] = {
+            "cover": f"Cover {o['n']}, \"{o.get('hook')}\"{_design(o, fmt, ' ({})')}",
+            "lines": [f"{(p['credit'].get('title') + ' by ') if p['credit'].get('title') else 'By '}{p['credit'].get('author') or 'unknown'}"
+                      f" ({p['credit'].get('license') or 'own library'}) {p['credit'].get('url') or ''}".strip()
+                      for p in used if p.get("source") not in ("folder", "own")],
+            "asked": any(str(p["credit"].get("license") or "").startswith("CC BY") for p in used)}
+
+
 def _write_credits(c: dict, clip: str) -> str:
     """The credits for the pictures on this clip's saved covers, in one file beside them. Its name, when a licence asks for them."""
-    lines, asked = [], False
-    for o in c["options"]:
-        used = {p["file"]: p for fmt in formats_of(c) for p in _pictures_used(c, o, fmt)} if o.get("saved") else {}
-        mine = [f"{(p['credit'].get('title') + ' by ') if p['credit'].get('title') else 'By '}{p['credit'].get('author') or 'unknown'}"
-                f" ({p['credit'].get('license') or 'own library'}) {p['credit'].get('url') or ''}".strip()
-                for p in used.values() if p.get("source") not in ("folder", "own")]
-        if mine:
-            lines += [f"Cover {o['n']}, \"{o.get('hook')}\":", *mine, ""]
-        asked = asked or any(str(p["credit"].get("license") or "").startswith("CC BY") for p in used.values())
+    c["credited"] = {name: x for name, x in (c.get("credited") or {}).items() if (final_dir() / name).is_file()}
+    covers: dict[str, dict] = {}
+    for x in c["credited"].values():
+        if x["lines"]:
+            covers.setdefault(x["cover"], {}).update(dict.fromkeys(x["lines"]))
     f = final_dir() / f"{clip} - picture credits.txt"
-    if lines:
-        f.write_text("Pictures used on these covers\n\n" + "\n".join(lines), encoding="utf-8")
+    if covers:
+        f.write_text("Pictures used on these covers\n\n" + "\n".join("\n".join([f"{cover}:", *covers[cover], ""]) for cover in sorted(covers)),
+                     encoding="utf-8")
     else:
         f.unlink(missing_ok=True)
-    return f.name if asked else ""
+    return f.name if any(x["asked"] for x in c["credited"].values()) else ""
 
 
 def download(cid: str, n: int | None = None) -> tuple[str, Path | bytes]:

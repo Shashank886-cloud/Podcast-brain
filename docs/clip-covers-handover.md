@@ -66,8 +66,8 @@ list and a first guess in `FIRST`.
    (`render_checked`: the text checklist and the phone test). A hook too small to read on a phone is rewritten shorter by
    Claude once (`_fit_phones`, `SHORTEN_PROMPT`); the new words are kept only if they pass, and words the editor typed are
    never touched. **Download in 4K** on a cover, or **Download all three** (`save_covers`,
-   `download`), saves the clip's formats in 4K in Final Covers, each cover in its own file with its headline in the name, and hands
-   them to the browser: one picture as it is, more as a zip with the picture credits.
+   `download`), saves the clip's formats in 4K in Final Covers, each cover, and each template of it, in its own file with its headline
+   in the name, and hands them to the browser: one picture as it is, more as a zip with the picture credits.
 
 **Changes afterwards** go through `clip_covers_edits.py`: the editor writes what should change (English or Hinglish), Claude
 answers with the smallest set of settings, the code checks them, changes those and nothing else, redraws only the covers they

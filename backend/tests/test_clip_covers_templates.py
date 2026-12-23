@@ -676,3 +676,36 @@ def test_the_pages_routes(cc, tp, made, monkeypatch, tmp_path):
     for url in ("settings", f"{made}/template", f"{made}/2/template"):
         r = api.post(f"/api/clip-covers/{url}", json={"template": "poster"})
         assert r.status_code == 400 and "One quote" in r.json()["detail"]
+
+
+# ------------------------------------------------------------------ saving
+
+def test_each_template_is_saved_in_a_file_of_its_own(cc, tp, made, monkeypatch):
+    """With the same text in every template, downloading the second one would have replaced the first in Final Covers."""
+    monkeypatch.setitem(cc.K4_SCALE, "youtube", 0.25)
+    monkeypatch.setattr(cc, "_ask", FakeClaude(cc, [{"from": ""}]))
+    files = {}
+    for template in ("prints", "full", "quote"):
+        tp.change(made, 1, template, background=False)
+        files[template] = cc.save_covers(made, [1])["options"][0]["saved"]["files"]["youtube"]
+    assert len(set(files.values())) == 3 and all((cc.root() / f).is_file() for f in files.values())
+    assert files["prints"].endswith("(4K).jpg") and "Full picture" in files["full"] and "One quote" in files["quote"]
+    text = next(cc.final_dir().glob("*credits.txt")).read_text()
+    assert text.count("A. Person") == 3 and "(Full picture)" in text and "One quote" not in text      # two prints and one large picture
+    # what is thrown away needs no credit any more; the page still hands over the version it shows
+    (cc.root() / files["full"]).unlink()
+    assert cc.download(made, 1)[1] == cc.root() / files["quote"]
+    cc.save_covers(made, [2])
+    assert "(Full picture)" not in next(cc.final_dir().glob("*credits.txt")).read_text()
+
+
+def test_a_cover_saved_before_this_keeps_its_credits(cc, tp, made, monkeypatch):
+    monkeypatch.setitem(cc.K4_SCALE, "youtube", 0.25)
+    cc.save_covers(made, [1])
+    st = cc.load()
+    st["clips"][0].pop("credited")                                                         # as it was saved until now
+    cc.save(st)
+    monkeypatch.setattr(cc, "_ask", FakeClaude(cc, [{"from": ""}]))
+    tp.change(made, 1, "quote", background=False)
+    cc.save_covers(made, [1])
+    assert next(cc.final_dir().glob("*credits.txt")).read_text().count("A. Person") == 2

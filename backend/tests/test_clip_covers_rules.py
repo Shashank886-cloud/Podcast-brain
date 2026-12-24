@@ -18,7 +18,7 @@ from PIL import Image, ImageDraw
 
 from test_clip_covers import FakeClaude, _clip, _people, _photo, _plan, cc, prepared, ready  # noqa: F401 - cc and ready are fixtures
 from test_clip_covers_templates import _drawn, _full, _near, tp  # noqa: F401 - tp is a fixture
-from test_clip_covers_youtube import _changed, _online, _pic, _with_pictures, pictured  # noqa: F401 - pictured is a fixture
+from test_clip_covers_youtube import Says, _changed, _online, _pic, _with_pictures, pictured  # noqa: F401 - pictured is a fixture
 
 YELLOW = (240, 192, 47)
 
@@ -800,3 +800,11 @@ def test_as_clear_as_before_is_not_better(cc, vw, pictured, monkeypatch, tmp_pat
     vw.check(pictured, cc.root() / "work" / pictured)
     now = cc.get(pictured)["options"][0]
     assert now["left"] == before["left"] and vw.said_of(now)["about"] == "Her own choices"
+
+
+def test_a_request_in_words_may_name_a_song_too(cc, pictured, monkeypatch):
+    says = Says(cc, {"changes": [{"n": 1, "what": "words", "hook": '"3 Peg" written in 5 minutes', "accent": "5 minutes"}], "cannot": []})
+    monkeypatch.setattr(cc, "_ask", says)
+    cc.ask_for_changes(pictured, "say that 3 Peg was written in five minutes", 1, background=False)
+    assert cc.get(pictured)["options"][0]["hook"] == "“3 Peg” written in 5 minutes" and "counts as one word" in says.asked[0]
+    assert "counts as one word" in cc.SHORTEN_PROMPT and "counts as one" in cc.HOOKS_PROMPT.replace("\n", " ")

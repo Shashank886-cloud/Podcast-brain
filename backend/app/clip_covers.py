@@ -1677,8 +1677,9 @@ Instagram profile grid) their words come out too small to read. transcript.txt i
 The clip: {why}
 
 Write a shorter hook for each one below, keeping its idea and using only what is actually said. English only, at most
-{max_words} words, and as short as you can: one big payoff word plus at most two short words around it reads best. Name
-the ONE payoff word (it is drawn huge).
+{max_words} words, and as short as you can: one big payoff word plus at most two short words around it reads best. Keep the name of what it is
+about (a song, a person, a place): a name in quote marks (“3 Peg”) stays as it is and counts as one word. Name the ONE payoff word (it is
+drawn huge).
 
 {items}
 

@@ -63,7 +63,7 @@ ASK = """story: the story the two photo prints at the BOTTOM of the YouTube thum
      The three options use different pictures."""
 PER_PLACE = 12                # pictures Claude looks at for one place
 ENOUGH = 4                    # with this many already found, the slow search isn't asked
-SCENES = 3                    # pictures made with AI for one clip, at most, besides those nothing else was found for (each takes a minute or so)
+SCENE_TIME = 150              # seconds: no further picture is begun after this. Google Flow makes one at a time, about two minutes each with its pauses
 SEARCHES = 3                  # different words tried for one picture
 ARTICLES = 5                  # Wikipedia articles looked in for one picture (all in one question, so more costs nothing)
 WIKIPEDIA = "https://en.wikipedia.org/w/api.php"
@@ -158,8 +158,8 @@ def look(places: list[dict], d: Path, here: tuple = (), fetch=None, *, exact: bo
             break
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
             # a picture no library has is made while the others are looked for; the check then sees both and takes the one that tells it best
-            scenes = [] if how is not another else [p for p in need if p.get("scene") and not p.get("who") and not _names(p["scene"], here)][:SCENES]
-            making = pool.submit(lambda: {p["id"]: _made({**p, "show": p["scene"]}, d, "scene") for p in scenes})
+            scenes = [] if how is not another else [p for p in need if p.get("scene") and not p.get("who") and not _names(p["scene"], here)]
+            making = pool.submit(_scenes, scenes, d)
             found = dict(zip([p["id"] for p in need], pool.map(lambda p: _photographs(p, d, lib), need)))
             for pid, pics in making.result().items():
                 found[pid] = found[pid] + pics
@@ -369,6 +369,16 @@ def _photographs(p: dict, d: Path, lib: _Free) -> list[dict]:
             dest.unlink(missing_ok=True)
             continue
         out.append({"file": cc._rel(dest), "credit": x.get("credit") or {}, "source": x["source"], "show": p["show"]})
+    return out
+
+
+def _scenes(places: list[dict], d: Path) -> dict[str, list[dict]]:
+    """The exact pictures Claude described, made with AI one after the other for as long as there is time, one for each cover first."""
+    end, out, had = time.monotonic() + SCENE_TIME, {}, set()
+    for p in sorted(places, key=lambda p: (p["id"].split("-")[0] in had, had.add(p["id"].split("-")[0]))[0]):
+        if time.monotonic() > end:
+            break
+        out[p["id"]] = _made({**p, "show": p["scene"]}, d, "scene")
     return out
 
 

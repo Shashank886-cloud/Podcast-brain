@@ -572,6 +572,17 @@ def test_a_picture_no_library_has_is_made_and_judged_with_the_real_ones(cc, monk
     assert story.wanted({"show": "a", "scene": " b "})["scene"] == "b" and story.wanted({"show": "a"})["scene"] == ""
 
 
+def test_made_pictures_never_hold_up_the_covers_for_long(cc, monkeypatch, tmp_path):
+    """Google Flow makes one picture at a time, with pauses: three took over six minutes."""
+    from app import clip_covers_story as story
+    clock = [0.0]
+    monkeypatch.setattr(story.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(story, "_made", lambda p, d, tag: clock.__setitem__(0, clock[0] + 100) or [{"file": p["id"], "show": p["show"]}])
+    places = [{"id": i, "show": "x", "scene": f"scene {i}"} for i in ("1-left-a", "1-right-b", "2-left-c", "3-left-d")]
+    got = story._scenes(places, tmp_path)
+    assert list(got) == ["1-left-a", "2-left-c"] and got["2-left-c"][0]["show"] == "scene 2-left-c"                   # one for each cover first, and no third
+
+
 def test_one_picture_alone_is_not_a_story(cc, tp, ready):
     """Shashank, 2026-12-24: "there should be two images here right? at the bottom that do visual storytelling"."""
     c = cc.get(ready)

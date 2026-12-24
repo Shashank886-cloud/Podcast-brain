@@ -243,7 +243,7 @@ finished pictures behind. `clip_covers_earlier.py`:
   question a second. Who to credit is saved with every picked cover.
 - **Google Flow** makes pictures for YouTube thumbnails at no credits (`flow_broll.picture`, about a minute each, one after the other), through
   the same connection as the AI b-roll. Always asked wide with the subject in the middle, because Flow leaves a small star in the lower
-  right corner: a print shows only the middle, and on a full picture the star is behind Himeesh. It is never painted out. At most `SCENES` pictures a
+  right corner: a print shows only the middle, and on a full picture the star is behind Himeesh. It is never painted out. It works through them for `SCENE_TIME` at most, one for each cover first: the pictures for a
   clip are made next to the real photos found, for scenes no photo library has; Claude then sees both and takes what tells the story best.
 
 ## Open questions (for the editor to decide)

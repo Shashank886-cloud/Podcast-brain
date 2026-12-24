@@ -897,7 +897,7 @@ def make_image(tid: str, prompt: str, dest: Path, aspect: str = "9:16", http=Non
         from . import flow_broll
         try:
             got = flow_broll.picture(FLOW_PICTURE.format(what=prompt.strip().rstrip(".")), dest,
-                                     "9:16" if aspect == "9:16" else "16:9", call=http)
+                                     "9:16" if aspect == "9:16" else "16:9", aspect == "16:9", call=http)      # a print is small: no need for 2K
         except Exception:  # noqa: BLE001 - Flow window closed, signed out, flow-mcp stopped: another picture or none
             return None
         if got and got["credits"]:

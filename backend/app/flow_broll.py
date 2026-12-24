@@ -153,7 +153,7 @@ def _finished(job: dict, call, wait_s: int) -> dict | None:
     return None
 
 
-def picture(prompt: str, dest: Path, aspect: str = "16:9", call=None, wait_s: int = 300) -> dict | None:
+def picture(prompt: str, dest: Path, aspect: str = "16:9", large: bool = True, call=None, wait_s: int = 300) -> dict | None:
     """One picture from Flow for a thumbnail. Flow's pictures cost no credits; one it quotes above 1 is skipped. The small Gemini
     star Flow puts in the lower right corner stays where it is: what the picture is about has to be in the middle, and only the
     middle is seen on a thumbnail."""
@@ -162,7 +162,8 @@ def picture(prompt: str, dest: Path, aspect: str = "16:9", call=None, wait_s: in
         return None
     if call is api:
         start()
-    scene = {"prompt": prompt.strip(), "type": "image", "aspect_ratio": aspect, "max_credits": 1, "retries": 1, "download_quality": "upscaled"}
+    scene = {"prompt": prompt.strip(), "type": "image", "aspect_ratio": aspect, "max_credits": 1, "retries": 1,
+             "download_quality": "upscaled" if large else "original"}
     jobs = (call("generate", {"project": PICTURES, "scenes": [scene], "max_credits": 1}, 120) or {}).get("jobs") or []
     job = _finished(jobs[0], call, wait_s) if jobs else None
     files = [f for f in (job or {}).get("files") or [] if str(f).lower().endswith((".png", ".jpg", ".jpeg", ".webp"))]

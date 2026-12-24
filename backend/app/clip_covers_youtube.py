@@ -581,9 +581,17 @@ def looked_at(im: Image.Image, people: list[tuple], st: dict, keys: dict, s: flo
         (dx, dy), size, turn = got
         if abs(dx) > 0.2 or abs(dy) > 0.2 or not 0.75 < size < 1.33:
             no(w, "the face of {} isn't in its place or not the right size")
-        elif (turn if toward == "right" else -turn) < 0.12:
+        elif not _over(turn if toward == "right" else -turn, st["photos"].get(keys.get(w)) or {}):
             no(w, "{} doesn't look at the other one" if len(people) > 1 else "{} doesn't look at the words")
     return {"ok": not said, "note": "; ".join(said) or "every face is in its place, and they look at each other", "who": list(dict.fromkeys(who))}
+
+
+def _over(turn: float, v: dict) -> bool:
+    """Whether someone looks to the side they should. turn: how far the head is turned that way. With the head straight it is up to the eyes,
+    which only Claude can tell (the tags of the photo)."""
+    if abs(turn) >= 0.12:
+        return turn > 0
+    return v.get("facing") in ("picture-left", "picture-right") and v.get("gaze") not in ("camera", "up", "down")
 
 
 def _seen(im: Image.Image, p: dict, tall: float, s: float) -> tuple | None:

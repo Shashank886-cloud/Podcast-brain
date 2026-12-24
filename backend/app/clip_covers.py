@@ -29,6 +29,7 @@ Nothing here writes to an episode. Everything lives in `Podcast Brain/Clip Cover
 """
 from __future__ import annotations
 
+import concurrent.futures
 import datetime
 import hashlib
 import io
@@ -484,17 +485,21 @@ def _make(cid: str):
     _step(cid, "plan", "Claude is working out what the clip is really about and planning three covers…")
     plan = _plan(cid, work)
     _step(cid, "moments", "Looking for the right faces in the three moments the covers are about…")
-    try:
-        if clip_covers_stills.at_moments(cid, work, [o.get("moment") for o in plan["options"]]):
-            tag_photos(work)
-    except Exception as e:  # noqa: BLE001 - the photos that are there will do
-        _plain_error(e)
+    with concurrent.futures.ThreadPoolExecutor(1) as pool:         # the pictures take longest: they are looked for meanwhile
+        pictures = pool.submit(_find_pictures, cid, plan, work, plan.get("guest") or c.get("guest") or "", quiet=True)
+        try:
+            if clip_covers_stills.at_moments(cid, work, [o.get("moment") for o in plan["options"]]):
+                tag_photos(work)
+        except Exception as e:  # noqa: BLE001 - the photos that are there will do
+            _plain_error(e)
+        if looks:
+            _step(cid, "pictures", "Finding the two pictures that tell the story…" if template == "prints" else "Finding a strong picture for each cover…")
+        bd = pictures.result()
     guest = plan.get("guest") or c.get("guest") or ""
     none = [str(n) for n, o in enumerate(plan["options"], 1) if template == "quote" and not o.get("own_words") and not o.get("quote")]
     if none:
         unseen += (f" No line of the guest's was short and strong enough for a quote on cover {_and(none)}, so a headline stands there. "
                    "Type a quote with Edit words.")
-    bd = _find_pictures(cid, plan, work, guest)
     _step(cid, "draw", "Drawing the covers…")
     with _lock:
         earlier.keep(cid)                              # the covers these replace can be loaded back
@@ -518,24 +523,27 @@ def _make(cid: str):
                     f"Swap anything, then pick one.{names.reminder(plan.get('checked_names') or [])}{unseen}{_missing(get(cid))}")
 
 
-def _find_pictures(cid: str, plan: dict, work: Path, guest: str, have: dict | None = None, template: str | None = None) -> dict:
+def _find_pictures(cid: str, plan: dict, work: Path, guest: str, have: dict | None = None, template: str | None = None, quiet: bool = False) -> dict:
     """The pictures each format needs: the one behind the people on the reel cover, and what the template (this clip's, unless another is
-    given) shows on the YouTube thumbnail. have: what was found before, when a clip now needs the other format too."""
+    given) shows on the YouTube thumbnail. have: what was found before, when a clip now needs the other format too. quiet: another step is
+    on the page while this runs."""
     from . import clip_covers_progress as progress
     from . import clip_covers_story
     from . import clip_covers_templates as templates
-    progress.step(cid, "pictures")
+    say = (lambda *a, **k: None) if quiet else _update
+    if not quiet:
+        progress.step(cid, "pictures")
     bd = {"scene": [], "famous": [], "support": [], **(have or {})}
     looked = set(bd.get("looked") or [])
     formats = formats_of(get(cid))
     if "instagram" in formats and "instagram" not in looked:
         if plan["backdrop"]["scene"] or plan["backdrop"]["famous"]:
-            _update(cid, message="Making the picture behind the people on the reel cover…")
+            say(cid, message="Making the picture behind the people on the reel cover…")
         bd.update(find_backdrop(plan, work))
     if "youtube" in formats and "youtube" not in looked:
         sides = templates.PICTURES[template or templates.for_clip(get(cid))]
         if sides:
-            _update(cid, message="Finding the two pictures that tell the story…" if len(sides) == 2 else "Finding a strong picture to put behind them…")
+            say(cid, message="Finding the two pictures that tell the story…" if len(sides) == 2 else "Finding a strong picture to put behind them…")
         bd["notes"] = []
         bd["support"] = clip_covers_story.find(plan, work / "backdrop", guest, notes=bd["notes"], sides=sides)
     bd["looked"] = sorted(looked | set(formats))

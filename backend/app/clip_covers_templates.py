@@ -117,8 +117,9 @@ QUOTE_ASK = """quote: {{"words": "...", "accent": "...", "from": "..."}}, for th
      Short and personal is strongest: a belief, a refusal, a confession. Every option has a different one."""
 FULL_ASK = """full_picture: {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "scene": "", "from": "..."}}, filled in like left_picture
      (show: exactly what is in the picture; articles: 3 to 5 exact titles of English Wikipedia articles whose own photos show it; search: 2
-     searches of 1 or 2 plain English nouns; scene: the exact picture for an AI picture maker, when no photo library has it; from: the words in
-     the transcript it comes from), for the "Full picture" design: ONE wide
+     searches of 1 or 2 plain English nouns; scene: ALWAYS, the picture that would tell this moment best, described exactly for an AI picture
+     maker: the one thing in the middle, what is behind it, the light, dark and moody around it; from: the words in the transcript it comes
+     from), for the "Full picture" design: ONE wide
      photo fills the whole thumbnail behind the guest and {host}, with the hook under it. Their heads cover the left and the right
      third and the words the bottom, so only the middle is seen.
        * One thing, or a row of the same thing, large and in strong colours, that tells the story with the hook in half a second
@@ -670,32 +671,48 @@ def _backdrop(file: Path, w: int, h: int, s: float, at=None):
 
 
 def _placed(file: Path, w: int, h: int, at) -> Image.Image:
-    """The picture drawn so that its thing fills the gap between the two people, and fades into the dark where the picture ends."""
+    """The picture drawn so that its thing fills the gap between the two people. Where the picture ends, its own colours go on, out of
+    focus; and what isn't the thing goes dark when it is bright, because behind the two and the words it would only shout."""
+    import cv2  # noqa: PLC0415
     import numpy as np  # noqa: PLC0415
     im = ImageOps.exif_transpose(Image.open(file)).convert("RGB")
     x, y, bw, bh = (float(v) for v in at)
     gx0, gy0, gx1, gy1 = GAP
     cover = max(W / im.width, H / im.height)
     k = min((gx1 - gx0) / max(1.0, bw * im.width), (gy1 - gy0) / max(1.0, bh * im.height))
-    k = max(0.45 * cover, min(2.2 * cover, k))
+    k = max(0.55 * cover, min(2.2 * cover, k))
     left, tall = (gx0 + gx1) / 2 - (x + bw / 2) * im.width * k, bh * im.height * k
     # up or down inside the gap, if the picture then reaches the top and the words
     top = (gy0 + gy1) / 2 - (y + bh / 2) * im.height * k
     room = max(0.0, (gy1 - gy0 - tall) / 2)
     top += min(room, max(0.0, gy1 - top - im.height * k)) if top <= 0 else -min(room, top)
     s = w / W
-    size = max(1, round(im.width * k * s)), max(1, round(im.height * k * s))
-    a = np.zeros((h, w, 3), np.float32)
+    size = max(2, round(im.width * k * s)), max(2, round(im.height * k * s))
     px, py = round(left * s), round(top * s)
     x0, y0, x1, y1 = max(0, px), max(0, py), min(w, px + size[0]), min(h, py + size[1])
-    a[y0:y1, x0:x1] = np.asarray(im.resize(size, Image.LANCZOS).crop((x0 - px, y0 - py, x1 - px, y1 - py)), np.float32)
+    seen = np.asarray(im.resize(size, Image.LANCZOS).crop((x0 - px, y0 - py, x1 - px, y1 - py)), np.float32)
+    a = cv2.copyMakeBorder(seen, y0, h - y1, x0, w - x1, cv2.BORDER_REFLECT_101)
 
-    def fade(n: int, start: int, end: int):
-        v, e = np.arange(n, dtype=np.float32), 90 * s
-        near = np.clip((v - start) / e, 0, 1) if start > 0 else np.ones_like(v)
-        return near * np.clip((end - v) / e, 0, 1) if end < n else near
-    a *= fade(w, px, px + size[0])[None, :, None] * fade(h, py, py + size[1])[:, None, None]
-    return Image.fromarray(a.astype("uint8"), "RGB")
+    def edge(n: int, start: int, end: int):            # 1 inside the picture, 0 outside, softly over 60 units
+        v = np.arange(n, dtype=np.float32)
+        near = np.clip((v - start) / (60 * s), 0, 1) if start > 0 else np.ones_like(v)
+        return near * np.clip((end - 1 - v) / (60 * s), 0, 1) if end < n else near
+    inside = edge(w, x0, x1)[None, :, None] * edge(h, y0, y1)[:, None, None]
+    if inside.min() < 1:                               # a blur this wide is worked out small
+        small = cv2.GaussianBlur(cv2.resize(a, (W // 8, H // 8), interpolation=cv2.INTER_AREA), (0, 0), 4.5)
+        a = a * inside + cv2.resize(small, (w, h), interpolation=cv2.INTER_CUBIC) * (1 - inside)
+    # how far each point is from the gap, 0 to 1 over 170 units
+    xs, ys = np.arange(w, dtype=np.float32) / s, np.arange(h, dtype=np.float32) / s
+    dx = np.maximum(np.maximum(gx0 - xs, xs - gx1), 0)[None, :]
+    dy = np.maximum(np.maximum(gy0 - ys, ys - gy1), 0)[:, None]
+    far = np.clip(np.hypot(dx, dy) / 170, 0, 1)
+    around = float(np.percentile(a.max(-1)[far >= 1], 90)) if (far >= 1).any() else 0.0
+    dark = min(1.0, 62 / max(1.0, around))
+    a *= 1 - (1 - dark) * (far * far * (3 - 2 * far))[..., None]
+    sky = float(np.percentile(a[: max(1, round(60 * s)), round(gx0 * s): round(gx1 * s)].max(-1), 80))      # bright behind the logo's white plate
+    if sky > 90:
+        a *= 1 - (1 - 90 / sky) * (1 - yt._smooth(ys, 40, 130))[:, None, None]
+    return Image.fromarray(np.clip(a, 0, 255).astype("uint8"), "RGB")
 
 
 def _whole(file: Path, w: int, h: int) -> Image.Image:

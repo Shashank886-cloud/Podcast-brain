@@ -121,7 +121,11 @@ def _with_thing(cc, name: str, at: tuple, size=(1600, 900)) -> dict:
     f.parent.mkdir(parents=True, exist_ok=True)
     im = Image.new("RGB", size, (30, 26, 24))
     x, y, w, h = (at[0] * size[0], at[1] * size[1], at[2] * size[0], at[3] * size[1])
-    ImageDraw.Draw(im).rectangle((x, y, x + w, y + h), fill=(235, 180, 60))
+    d = ImageDraw.Draw(im)
+    d.rectangle((x, y, x + w, y + h), fill=(235, 180, 60))
+    for cx, cy in ((x, y), (x + w, y), (x, y + h), (x + w, y + h)):                                     # a blue mark in each of its corners
+        r = min(w, h) / 6
+        d.rectangle((min(max(cx - r, x), x + w - r), min(max(cy - r, y), y + h - r), max(min(cx + r, x + w), x + r), max(min(cy + r, y + h), y + r)), fill=(30, 60, 240))
     im.save(f)
     return {"file": cc._rel(f), "credit": {}, "source": "own"}
 
@@ -133,10 +137,11 @@ def test_the_thing_in_a_full_picture_stands_in_the_gap_between_them(cc, tp, read
     o = {**c["options"][0], "template": "full", "guest_photo": "", "host_photo": ""}
     pic = _with_thing(cc, f"thing-{at[0]}.png", at)
     a = np.asarray(tp._backdrop(cc.root() / pic["file"], 1280, 720, 1.0, at)).clip(0, 255)
-    ys, xs = np.where((a[..., 0] > 120) & (a[..., 0] > 1.8 * a[..., 2]))
     x0, y0, x1, y1 = tp.GAP
-    seen = ((xs >= x0) & (xs <= x1) & (ys >= y0) & (ys <= y1)).mean()
-    assert seen > 0.9 and abs((xs.min() + xs.max()) / 2 - 640) < 40, (seen, xs.min(), xs.max(), ys.min(), ys.max())
+    marks = (a[..., 2] > 170) & (a[..., 0] < 90)                                                        # sharp ones: where the picture goes on, it is a blur
+    ys, xs = np.where(marks)
+    assert xs.min() >= x0 - 2 and xs.max() <= x1 + 2 and ys.min() >= y0 - 2 and ys.max() <= y1 + 2, (xs.min(), xs.max(), ys.min(), ys.max())
+    assert abs((xs.min() + xs.max()) / 2 - 640) < 6                                                     # in the middle, all four corners of it
     assert xs.max() - xs.min() > 200 or ys.max() - ys.min() > 200                                       # and it is large
     im, rep = cc.render_checked(c, {**o, "full": {**pic, "at": list(at)}}, 1.0, fmt="youtube")          # the cover's own picture says where
     assert _near(im, (235, 180, 60), (int(x0), int(y0), int(x1), int(y1)), 60) > 15000 and json.dumps(rep)
@@ -145,7 +150,7 @@ def test_the_thing_in_a_full_picture_stands_in_the_gap_between_them(cc, tp, read
 def test_a_full_picture_that_says_nothing_about_its_thing_is_shown_whole(cc, tp, ready):
     pic = _with_thing(cc, "thing-plain.png", (0.40, 0.2, 0.2, 0.3))
     a = np.asarray(tp._backdrop(cc.root() / pic["file"], 1280, 720, 1.0)).clip(0, 255)
-    xs = np.where(a[180, :, 0] > 120)[0]
+    xs = np.where(a[250, :, 0] > 120)[0]
     assert xs.min() == pytest.approx(512, abs=6) and xs.max() == pytest.approx(768, abs=6)
 
 
@@ -664,3 +669,53 @@ def test_an_unclear_picture_is_replaced_even_when_the_point_came_across(cc, vw, 
     now = cc.get(pictured)["options"]
     assert now[0]["hook"] == before[0]["hook"] and now[0]["left"]["file"] != before[0]["left"]["file"] and vw.said_of(now[0])["sure"] == 5
     assert now[1]["left"] == before[1]["left"]                                                                  # nothing was unclear there
+
+
+def test_a_bright_picture_goes_dark_around_the_thing_and_has_no_edges(cc, tp):
+    """Clip 5: puppets on a light wall stood in a blurry box, and a white windscreen swallowed the logo."""
+    f = cc.root() / "work" / "t" / "bright.png"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    im = Image.new("RGB", (1600, 900), (225, 222, 215))
+    ImageDraw.Draw(im).rectangle((160, 90, 1440, 810), fill=(170, 40, 40))
+    ImageDraw.Draw(im).rectangle((260, 190, 1340, 710), fill=(40, 60, 170))
+    im.save(f)
+    a = np.asarray(tp._backdrop(f, 1280, 720, 1.0, (0.1, 0.1, 0.8, 0.8))).clip(0, 255)
+    lum = a.max(-1)
+    assert lum[250, 640] > 140                                                       # the thing itself keeps its light
+    assert lum[250, :60].max() < 90 and lum[250, -60:].max() < 90 and lum[:30, 480:800].max() < 110      # dark at the sides and behind the logo
+    row = lum[250].astype(int)
+    outside = np.concatenate([np.abs(np.diff(row[:330])), np.abs(np.diff(row[950:]))])
+    assert outside.max() < 14                                                         # nowhere an edge where the picture ends
+    dark = Image.new("RGB", (1600, 900), (30, 26, 24))
+    ImageDraw.Draw(dark).rectangle((640, 200, 960, 600), fill=(235, 180, 60))
+    dark.save(f)
+    b = np.asarray(tp._backdrop(f, 1280, 720, 1.0, (0.4, 0.22, 0.2, 0.45))).clip(0, 255)
+    assert abs(float(b[300, 40].max()) - 31) < 5                                      # a dark picture stays as it is
+
+
+def test_eyes_count_when_the_head_is_straight(cc):
+    from app import clip_covers_youtube as yt
+    side, camera = {"facing": "picture-left", "gaze": "off camera left"}, {"facing": "straight", "gaze": "camera"}
+    assert yt._over(0.3, camera) and not yt._over(-0.2, side) and yt._over(0.05, side) and yt._over(-0.05, side)
+    assert not yt._over(0.05, camera) and not yt._over(0.05, {**side, "gaze": "up"}) and not yt._over(0.0, {})
+
+
+def test_pictures_are_looked_for_while_the_faces_are(cc, monkeypatch):
+    """Both take a minute or more, and neither needs the other."""
+    import threading
+    from app import clip_covers_stills
+    _people(cc)
+    _clip(cc)
+    cc.check_inbox()
+    cid = cc.load()["clips"][0]["id"]
+    fake = FakeClaude(cc, [])
+    monkeypatch.setattr(cc, "_ask", fake)
+    cc.scan_photos()
+    cc.tag_photos(cc.root() / "work" / "t")
+    fake.plans = [_plan(cc)]
+    started, both = threading.Event(), []
+    real = cc._find_pictures
+    monkeypatch.setattr(cc, "_find_pictures", lambda *a, **k: (started.set(), real(*a, **k))[1])
+    monkeypatch.setattr(clip_covers_stills, "at_moments", lambda *a: both.append(started.wait(5)) or 0)
+    cc.make(cid, background=False)
+    assert both == [True] and cc.get(cid)["status"] == "ready", cc.get(cid)["message"]

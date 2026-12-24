@@ -245,6 +245,8 @@ finished pictures behind. `clip_covers_earlier.py`:
   the same connection as the AI b-roll. Always asked wide with the subject in the middle, because Flow leaves a small star in the lower
   right corner: a print shows only the middle, and on a full picture the star is behind Himeesh. It is never painted out. It works through them for `SCENE_TIME` at most, one for each cover first: the pictures for a
   clip are made next to the real photos found, for scenes no photo library has; Claude then sees both and takes what tells the story best.
+- **Flow's pictures cost no credits, but there is a limit:** after about twenty in one day it said "You've reached your usage limit. Please
+  try again later". A clip needs two or three.
 - **A second Google account for Flow** (Shashank, 2026-12-24: "when flow fails on my office google id, switch to ... my personal flow, when the
   credits run out"): Settings, Connected tools, Google Flow, **Sign in to a second account** opens a Flow window of its own
   (`~/.flow-mcp-backup`, `flow_broll.where`), where its owner signs in once; **Check Flow** then checks both. `tools._flow_turns` asks the first

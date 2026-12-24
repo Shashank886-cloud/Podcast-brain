@@ -184,7 +184,7 @@ PRESETS: dict[str, dict] = {
         "name": "Google Flow (your daily Flow credits)",
         "about": "Makes a short AI video clip in Google Flow for moments no stock clip fits, using the Flow credits on "
                  "the Google account signed in on this Mac (50 free a day), and pictures for YouTube thumbnails, which cost no "
-                 "credits. It works through flow-mcp in ~/flow-mcp and "
+                 "credits (Flow makes about twenty a day). It works through flow-mcp in ~/flow-mcp and "
                  "its own Chrome window, so that window has to stay open and signed in. No key needed. Tried before Veo.",
         "get_key": "https://flow.google.com/",
         "how": "flow",
@@ -479,7 +479,7 @@ def test(tid: str, fetch=None) -> dict:
     if (PRESETS.get(tid) or {}).get("how") == "flow":
         from . import flow_broll
         result = {**flow_broll.check(), "when": _now()}
-        if saved.get("backup"):                        # somebody has begun to sign in to a second account
+        if saved.get("backup") or flow_broll.where("backup")["home"].is_dir():      # somebody has begun to sign in to a second account
             _set(tid, backup={**flow_broll.check(account="backup"), "when": _now()})
         if result["ok"]:
             _set(tid, rests={})                        # it works again: no need to wait

@@ -11,6 +11,7 @@ import pytest
 def tools(tmp_path, monkeypatch):
     monkeypatch.setenv("PB_TOOLS", str(tmp_path / "data" / "tools.json"))
     monkeypatch.setenv("PB_WORKSPACE", str(tmp_path / "ws"))
+    monkeypatch.setenv("FLOW_MCP_HOME", str(tmp_path / ".flow-mcp"))       # never the real Flow windows of this computer
     from app import tools as t
     return t
 
@@ -457,5 +458,9 @@ def test_the_page_can_open_the_second_sign_in_and_check_it(tools, monkeypatch, f
     assert r.status_code == 200 and r.json()["backup"]["text"] == "Sign in there." and not r.json()["backup"]["ok"]
     asked = []
     monkeypatch.setattr(fb, "check", lambda call=None, account="main": asked.append(account) or {"ok": True, "text": f"{account} works"})
+    tools._set("flow", backup=None)
+    assert tools.test("flow")["check"]["ok"] and asked == ["main"]                    # nobody has a second one
+    asked.clear()
+    fb.where("backup")["home"].mkdir(parents=True)                                    # signed in, on a console that doesn't know it yet
     got = tools.test("flow")
     assert asked == ["main", "backup"] and got["check"]["ok"] and got["backup"]["ok"] and "backup works" in got["backup"]["text"]

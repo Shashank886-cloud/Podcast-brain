@@ -64,8 +64,10 @@ list and a first guess in `FIRST`.
      beside a quote. Real photographs first (a named person's own folder, the
      show's library, stock tools that are switched on, the free photos in the Wikipedia articles Claude names, and a search
      of Wikimedia Commons to top up); Claude looks at all of them in one go
-     (`CHECK_PROMPT`), up to 12 for each place, with their titles, and for a place where nothing passes it names another
-     picture that tells the same thing, once; AI only for what is still missing, never for a real person. The titles are
+     (`CHECK_PROMPT`), up to 12 for each place, with their titles. The order (`look`): real photos of the very thing; then that very
+     thing made with AI; only then photos of something else that tells the same, at last of the plainest thing. Before 2026-12-24 something
+     else came before AI, and a disco ball on a staircase stood for "a packed dance floor". Never AI for a real person: when nobody has a
+     photo of them like that, the place becomes one for a thing (`_instead`), so two photos stay two. The titles are
      there for a reason: without them a trail in Finland stood for Canada, a 2008 phone for a recent live video, and a
      Bible for "an open book".
 6. **Draw** (`render`: `clip_covers_youtube.py` and `clip_covers_templates.py` for YouTube, `_render_instagram` for the reel) and **check**
@@ -95,14 +97,16 @@ sources), asked for samples first, corrected them, and said "great". What came o
 | Rule | How |
 |---|---|
 | **Name what the clip is really about** (the song, person, place, event, figure) before designing anything | `subject` in the plan; the pictures show that very thing, never something that only shares a word with it |
-| **Names are spelled as they are.** The transcript has what they sound like: Sharry Mann's song “Aate Di Chiri” came out as “Aate Di Chidi”, which is a film | `clip_covers_names`: songs in Apple's public catalogue, the rest in Wikipedia; the page asks the editor to check them |
+| **Names are spelled as they are.** The transcript has what they sound like: Sharry Mann's song “Aate Di Chiri” came out as “Aate Di Chidi”, which is a film | `clip_covers_names`: songs in Apple's public catalogue, the rest in Wikipedia; a clearer headline keeps them (`as_checked`); the page asks the editor to check them |
+| **A headline sounds like something a person would say.** Not "Pizza dough became song" | `PLAN_PROMPT`, `JUDGE` |
+| **A tale about somebody else is not the guest's own.** "Same drunk father, opposite sons" stood next to Taapsee: a tale told in the clip | `PLAN_PROMPT`; the stranger's judge changes a headline that could be taken that way |
 | **Three different true moments,** not three wordings of one. In 363 recent clips of 14 Indian podcast channels, which moment is shown mattered more than how it looks | `moments`, `_moment_problems` |
 | **At most 5 words** (it was 4). The name of a song or a film goes in quote marks, counts as one word and keeps its own language, in Latin letters | `words`, `NAMED`, `hook_problem`; the page counts the same way (`wordCount`) |
 | **Expressions from the moment itself,** fitting what is told there | `at_moments`, `guest_face`, `host_face`, `_fresh`, `NEAR` |
 | **They look at each other:** "it should be a rule of thumb ... if the frames allow". Not at the camera, not up, down or away | `turn` (measured), `looks_over`, `ordered_photos`; such a pick goes back to Claude while there are better ones |
 | **The HM logo is their file,** "this is our branding, it should remain like this only": black on white, never redrawn | `HM` is traced from it; `hm_plate` puts it on a white plate in all three templates |
 | **The frame stands at the very edge** | `_frame`, `FRAME` |
-| **Two photos always has two,** which tell the story together (how it began, what came of it) | `told`; a place that stays empty is looked for a third time with something plain, then made with AI |
+| **Two photos always has two,** which tell the story together (how it began, what came of it) | `told`; a place that stays empty is made with AI, then looked for twice more, the last time as something plain |
 | **Never a guessed face.** A sample went out with a face far too large, behind the words, because no face was found in a half-copied photo and its place was guessed | `_person` and `_place_person` leave such a photo out; `ordered_photos` never offers it |
 | **Every finished thumbnail is looked at:** both faces in place and the same size, nothing over them, looking at each other | `looked_at` ("faces" in the checks); `_fit_photos` swaps a photo that fails |
 
@@ -244,14 +248,17 @@ finished pictures behind. `clip_covers_earlier.py`:
 - **Google Flow** makes pictures for YouTube thumbnails at no credits (`flow_broll.picture`, about a minute each, one after the other), through
   the same connection as the AI b-roll. Always asked wide with the subject in the middle, because Flow leaves a small star in the lower
   right corner: a print shows only the middle, and on a full picture the star is behind Himeesh. It is never painted out. It works through them for `SCENE_TIME` at most, one for each cover first: the pictures for a
-  clip are made next to the real photos found, for scenes no photo library has; Claude then sees both and takes what tells the story best.
+  clip are made next to the real photos found, for scenes no photo library has; Claude then sees both and takes what tells the story best: a made picture of exactly what is wanted goes before a real photo that only
+  comes close. When Flow made a picture but couldn't hand it over (its menu opens slowly on a busy Mac), it is fetched from Flow
+  afterwards (`_fetched`) and not made again.
 - **Flow's pictures cost no credits, but there is a limit:** after about twenty in one day it said "You've reached your usage limit. Please
   try again later". A clip needs two or three.
 - **A second Google account for Flow** (Shashank, 2026-12-24: "when flow fails on my office google id, switch to ... my personal flow, when the
   credits run out"): Settings, Connected tools, Google Flow, **Sign in to a second account** opens a Flow window of its own
   (`~/.flow-mcp-backup`, `flow_broll.where`), where its owner signs in once; **Check Flow** then checks both. `tools._flow_turns` asks the first
-  account, and the second when that one fails or has no credits left today. An account that failed rests for an hour (`FLOW_REST`). Each
-  has its own credits. Whose accounts they are is written nowhere: only their Chrome windows know.
+  account, and the second when that one fails or has no credits left today. The first one is then left alone until the next day ("why are you
+  still writing prompts on the office account"); the second one rests for ten minutes after two failures in a row (`FLOW_REST`), and while
+  both rest nobody waits for Flow (`tools.ready`). Each has its own credits. A free Google plan has no 2K pictures: its own size is taken. Whose accounts they are is written nowhere: only their Chrome windows know.
 
 ## Open questions (for the editor to decide)
 

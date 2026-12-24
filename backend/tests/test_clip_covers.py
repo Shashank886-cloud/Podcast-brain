@@ -30,6 +30,10 @@ def _once(matte):
     return go
 
 
+def _nobody(folder, text):
+    raise AssertionError("This test asks Claude something and has no answer ready: " + text[:200])
+
+
 @pytest.fixture()
 def cc(tmp_path, monkeypatch):
     ws = tmp_path / "ws"
@@ -45,6 +49,7 @@ def cc(tmp_path, monkeypatch):
     monkeypatch.setattr(clip_covers_story, "_web", lambda url: {})
     monkeypatch.setattr(clip_covers_story, "PAUSE", 0)
     monkeypatch.setattr(clip_covers, "_matte", _once(clip_covers._matte))
+    monkeypatch.setattr(clip_covers, "_ask", _nobody)                      # and Claude is never really asked
     clip_covers._running.clear()
     return clip_covers
 

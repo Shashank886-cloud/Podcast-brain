@@ -93,7 +93,7 @@ def test_a_clip_without_covers_leaves_nothing(cc, old):
 
 # ------------------------------------------------------------------ loading one back
 
-def test_a_thumbnail_comes_back_exactly_as_it_was(cc, old, pictured):
+def test_a_thumbnail_comes_back_exactly_as_it_was(cc, old, pictured, monkeypatch):
     from app import clip_covers_templates as templates
     was = cc.get(pictured)["options"][1]
     cc.remove(pictured)
@@ -114,6 +114,7 @@ def test_a_thumbnail_comes_back_exactly_as_it_was(cc, old, pictured):
     cc.swap_photo(c["id"], 2, "guest")
     from app import clip_covers_story as story
     story.swap(c["id"], 2, "left")
+    monkeypatch.setattr(cc, "_ask", lambda folder, text: json.dumps({"from": ""}))             # nobody says those words in the clip
     templates.change(c["id"], 2, "quote", background=False)
     assert cc.get(c["id"])["options"][0]["hook"] == "Changed after all"
     again = next(q for q in old.listed() if q["id"] == k["id"])

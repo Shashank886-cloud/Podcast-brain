@@ -40,6 +40,8 @@ DRESSED = 0.68     # how alike the clothes are: 0.84 and up in one conversation,
 MIN_PX = 150       # a face shorter than this at full size is too soft for a cover
 KEEP = 80          # signatures of one person that someone confirmed, at most
 CLIPS = 8          # and the ones the bot found itself, from this many clips
+MOMENT = 4         # stills of one person from the moment one cover is about
+LONGEST = 24       # seconds: no more of one moment is looked through
 
 
 class AskWho(Exception):
@@ -229,18 +231,19 @@ def _frames(video: Path, d: Path) -> list[tuple[float, Path]]:
     return got if len(got) >= FEW else _pull(video, d, max(0.4, length / LOOKS), False)
 
 
-def _pull(video: Path, d: Path, gap: float, key_frames: bool) -> list[tuple[float, Path]]:
+def _pull(video: Path, d: Path, gap: float, key_frames: bool, start: float = 0.0, length: float | None = None) -> list[tuple[float, Path]]:
     vf = (f"select='isnan(prev_selected_t)+gte(t-prev_selected_t,{gap:.3f})',showinfo,"
           f"scale=w='if(gte(iw,ih),min({SIDE},iw),-2)':h='if(gte(iw,ih),-2,min({SIDE},ih))'")
     for once in (("-fps_mode", "passthrough"), ("-vsync", "0")):       # each frame once: said the new way, then for ffmpeg before 5.1
         for old in d.glob("f*.jpg"):
             old.unlink()
-        p = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-y", *(["-skip_frame", "nokey"] if key_frames else []), "-i", str(video),
+        p = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-y", *(["-skip_frame", "nokey"] if key_frames else []),
+                            *(["-ss", f"{start:.3f}", "-t", f"{length:.3f}"] if length else []), "-i", str(video),
                             "-an", "-vf", vf, *once, "-q:v", "3", str(d / "f%05d.jpg")], capture_output=True, text=True, errors="replace")
         files = sorted(d.glob("f*.jpg"))
         if files:
             break
-    times = [float(x) for x in re.findall(r"\bpts_time:\s*([\d.]+)", p.stderr)]
+    times = [float(x) + (start if length else 0) for x in re.findall(r"\bpts_time:\s*([\d.]+)", p.stderr)]
     return list(zip(times, files))
 
 
@@ -318,7 +321,7 @@ def _in_the_talk(faces: list[dict], other: list[dict]) -> list[dict]:
     return [f for f in talk if float(f["wear"] @ usual) >= DRESSED]
 
 
-def _best(faces: list[dict], height: int, n: int = WANT) -> list[dict]:
+def _best(faces: list[dict], height: int, n: int = WANT, apart: float = 1.5) -> list[dict]:
     """The stills to keep: the whole head, alone in the shot, large and sharp, and as different from each other as they come
     (talking, listening, laughing, a hand on the chin), so three covers can show three different moments."""
     import numpy as np  # noqa: PLC0415
@@ -333,7 +336,7 @@ def _best(faces: list[dict], height: int, n: int = WANT) -> list[dict]:
     out = [int(np.argmax(worth))]
     while len(out) < n:
         far = [min(float(np.linalg.norm(f["look"] - good[k]["look"])) for k in out) for f in good]
-        free = [i for i, f in enumerate(good) if all(abs(f["t"] - good[k]["t"]) >= 1.5 for k in out)]
+        free = [i for i, f in enumerate(good) if all(abs(f["t"] - good[k]["t"]) >= apart for k in out)]
         if not free:
             break
         out.append(max(free, key=lambda i: worth[i] + 0.8 * far[i]))
@@ -382,6 +385,51 @@ def take(cid: str, work: Path) -> str:
             remember(name, [f["sig"] for f in picks or faces[:WANT]], clip=c["sha"])
     cc._update(cid, guest=guest, stills={"at": cc.now(), "host": took.get(cc.host(), 0), "guest": took.get(guest, 0) if guest else 0})
     return "" if mine else f" {cc.host()} wasn't seen clearly in this clip, so earlier photos are used if there are any."
+
+
+def _between(video: Path, d: Path, a: float, b: float, eyes: _Eyes) -> list[dict]:
+    """Every face in one stretch of the clip, four looks a second."""
+    out = []
+    try:
+        for t, f in _pull(video, d, 0.25, False, a, b - a):
+            with Image.open(f) as im:
+                found = eyes.faces(im)
+            for x in found:
+                others = [y["fh"] for y in found if y is not x]
+                x.update(t=t, alone=not others or max(others) < 0.45 * x["fh"])
+            out += [x for x in found if x["fh"] >= 0.1]
+    finally:
+        for f in d.glob("f*.jpg"):
+            f.unlink()
+    return out
+
+
+def at_moments(cid: str, work: Path, moments: list) -> int:
+    """More stills of the host and the guest, from the very moments the covers are about, for whoever has no photos of their own: the
+    face that goes with a story is the one they had while telling it. Only faces it is sure about, turned to the other person.
+    moments: {"start", "end"} in seconds, or None. Returns how many were taken."""
+    c, st = cc.get(cid), cc.load()
+    known = _memory() if works() else {}
+    people = [n for n in (cc.host(), c.get("guest")) if n and n in known and _photo_count(st, n) < ENOUGH]
+    spans: list[list[float]] = []
+    for a, b in sorted((max(0.0, m["start"] - 1), min(m["end"], m["start"] + LONGEST) + 3) for m in moments if m):
+        if spans and a <= spans[-1][1]:
+            spans[-1][1] = max(b, spans[-1][1])
+        else:
+            spans.append([a, b])
+    if not people or not spans:
+        return 0
+    video, d, eyes = Path(c["file"]), work / "stills", _Eyes()
+    d.mkdir(parents=True, exist_ok=True)
+    height, took = None, 0
+    for a, b in spans:
+        faces = _between(video, d, a, b, eyes)
+        for name in people:
+            mine = [f for f in faces if abs(f["turn"]) >= cc.TURNED and _like([f], known[name]) >= SAME]
+            if mine:
+                height = height or _height(video)
+                took += _save(video, c, name, c.get("guest") or "", _best(mine, height, MOMENT * max(1, round((b - a) / 20)), 0.7))
+    return took
 
 
 def _height(video: Path) -> int:

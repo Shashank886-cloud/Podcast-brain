@@ -25,6 +25,7 @@ from pathlib import Path
 from .config import ROOT
 
 PROJECT = "podcast-brain-broll"      # flow-mcp's folder for our clips (~/flow-mcp-out/podcast-brain-broll)
+PICTURES = "podcast-brain-pictures"  # and for the pictures on thumbnails
 LENGTHS = (4, 6, 8)                  # lengths every Flow video model accepts
 NODE_PLACES = ("~/.local/bin/node", "~/.local/opt/node/bin/node", "/usr/local/bin/node", "/opt/homebrew/bin/node")
 
@@ -137,6 +138,41 @@ def length(need_s: float) -> int:
     return next((n for n in LENGTHS if n >= math.ceil(need_s)), LENGTHS[-1])
 
 
+def _finished(job: dict, call, wait_s: int) -> dict | None:
+    """The job when it is over, or None: it took too long and was cancelled."""
+    deadline = time.monotonic() + wait_s
+    while time.monotonic() < deadline:
+        out = call("wait", {"job_ids": [job["id"]], "timeout_seconds": 300}, 360) or {}
+        job = next((j for j in out.get("jobs") or [] if j.get("id") == job["id"]), job)
+        if out.get("finished") or job.get("status") not in ("queued", "running"):
+            return job
+    try:
+        call("cancel", {"job_id": job["id"]}, 60)
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def picture(prompt: str, dest: Path, aspect: str = "16:9", call=None, wait_s: int = 300) -> dict | None:
+    """One picture from Flow for a thumbnail. Flow's pictures cost no credits; one it quotes above 1 is skipped. The small Gemini
+    star Flow puts in the lower right corner stays where it is: what the picture is about has to be in the middle, and only the
+    middle is seen on a thumbnail."""
+    call = call or api
+    if not prompt.strip():
+        return None
+    if call is api:
+        start()
+    scene = {"prompt": prompt.strip(), "type": "image", "aspect_ratio": aspect, "max_credits": 1, "retries": 1, "download_quality": "upscaled"}
+    jobs = (call("generate", {"project": PICTURES, "scenes": [scene], "max_credits": 1}, 120) or {}).get("jobs") or []
+    job = _finished(jobs[0], call, wait_s) if jobs else None
+    files = [f for f in (job or {}).get("files") or [] if str(f).lower().endswith((".png", ".jpg", ".jpeg", ".webp"))]
+    if not job or job.get("status") != "done" or not files or not Path(files[0]).exists():
+        return None
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(files[0], dest)
+    return {"file": dest, "credits": int(job.get("credits") or 0)}
+
+
 def make(prompt: str, need_s: float, dest: Path, max_credits: int, resolution: str = "720p", call=None,
          wait_s: int = 1500) -> dict | None:
     """One clip from Flow for a b-roll moment, never over max_credits (Flow's quote is checked first).
@@ -154,19 +190,8 @@ def make(prompt: str, need_s: float, dest: Path, max_credits: int, resolution: s
     jobs = (call("generate", {"project": PROJECT, "scenes": [scene], "max_credits": int(max_credits)}, 120) or {}).get("jobs") or []
     if not jobs:
         return None
-    jid = jobs[0]["id"]
-    deadline = time.monotonic() + wait_s
-    job = jobs[0]
-    while time.monotonic() < deadline:
-        out = call("wait", {"job_ids": [jid], "timeout_seconds": 300}, 360) or {}
-        job = next((j for j in out.get("jobs") or [] if j.get("id") == jid), job)
-        if out.get("finished") or job.get("status") not in ("queued", "running"):
-            break
-    else:
-        try:
-            call("cancel", {"job_id": jid}, 60)
-        except Exception:  # noqa: BLE001
-            pass
+    job = _finished(jobs[0], call, wait_s)
+    if job is None:
         return None
     files = [f for f in job.get("files") or [] if str(f).lower().endswith((".mp4", ".mov"))]
     if job.get("status") != "done" or not files or not Path(files[0]).exists():

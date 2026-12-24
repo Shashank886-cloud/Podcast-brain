@@ -18,7 +18,7 @@ from PIL import Image, ImageDraw
 
 from test_clip_covers import FakeClaude, _clip, _people, _photo, _plan, cc, prepared, ready  # noqa: F401 - cc and ready are fixtures
 from test_clip_covers_templates import _drawn, _full, _near, tp  # noqa: F401 - tp is a fixture
-from test_clip_covers_youtube import _changed, _pic, _with_pictures
+from test_clip_covers_youtube import _changed, _online, _pic, _with_pictures, pictured  # noqa: F401 - pictured is a fixture
 
 YELLOW = (240, 192, 47)
 
@@ -303,3 +303,290 @@ def test_a_saved_file_has_to_look_like_its_preview(cc, ready, monkeypatch):
                         real(c, {**o, "guest_photo": "", "host_photo": ""} if fmt == "youtube" and scale > 2 else o, scale, st, fmt))
     with pytest.raises(cc.CoverProblem, match="preview"):
         cc.save_covers(ready, [2])
+
+
+# ------------------------------------------------------------------ headlines: names in quote marks
+
+@pytest.mark.parametrize("hook, n", [("“3 Peg” written in 5 minutes", 5), ("Pizza boy inspired “Aatte Di Chiri”", 4), ("A news story became “3 Peg”", 5),
+                                     ('"3 Peg" written in 5 minutes', 5), ("World War 3?", 3), ("Five minutes, billion views", 4)])
+def test_a_name_in_quote_marks_counts_as_one_word(cc, hook, n):
+    assert len(cc.words(hook)) == n and cc.hook_problem(hook) is None
+
+
+def test_names_keep_their_own_language_and_everything_else_is_english(cc):
+    """The team head: a thumbnail about "Aatte Di Chiri" has to say so. Shashank said yes to names, and to one word more."""
+    assert cc.MAX_WORDS == 5 and cc.hook_problem("The story behind “Kya Baat Ay”") is None
+    assert "Hinglish" in cc.hook_problem("Zindagi badal gayi kya")
+    assert "Devanagari" in cc.hook_problem("“तीन पैग” in 5 minutes")
+    assert cc.hook_problem("One two three four five six").startswith("6 words")
+    assert "letters" in cc.hook_problem("Extraordinary circumstances transformed everything")
+    assert cc.curly('The "3 Peg" story') == "The “3 Peg” story" and cc.curly("5\"") == "5\""
+
+
+def test_typed_quote_marks_become_real_ones(cc, ready):
+    o = cc.set_words(ready, 1, '"3 Peg" written in 5 minutes', "5 minutes")["options"][0]
+    assert (o["hook"], o["accent"]) == ("“3 Peg” written in 5 minutes", "5 minutes")
+    assert all(cc._opt(cc.get(ready), 1)["checks"]["youtube"][k]["ok"] for k in ("hierarchy", "contrast", "alignment"))
+
+
+def test_words_that_belong_together_stay_on_one_line(cc, tp):
+    hook, accent = "A news story became “3 Peg”", "“3 Peg”"
+    assert [x for x, _ in tp.quote_lines(hook, accent, ["A news story", "became", "“3 Peg”"])] == ["A NEWS STORY", "BECAME", "“3 PEG”"]
+    assert tp.quote_lines(hook, accent, ["A news story", "became", "“3 Peg”"])[-1][1] is True
+    plain = tp.quote_lines(hook, accent)
+    for wrong in (["Another text"], ["A news story became", "“3", "Peg”"], [], None, ["A news story became “3 Peg”"]):          # not these words, or the main one torn or lost
+        assert tp.quote_lines(hook, accent, wrong) == plain
+
+
+# ------------------------------------------------------------------ the plan: what the clip is really about, and three different moments
+
+def _asked(cc, **new) -> tuple:
+    c = {**cc.get(cc.load()["clips"][0]["id"])}
+    plan = _plan(cc)
+    return {**plan, **new}, cc.load(), c
+
+
+def test_a_plan_says_what_the_clip_is_about_and_shows_three_moments(cc, ready):
+    plan, st, c = _asked(cc)
+    assert cc.check_plan(plan, st, c) == []
+    for bad in ({}, {"is": " "}, "a song"):
+        assert any("subject" in x for x in cc.check_plan({**plan, "subject": bad}, st, c))
+    twice = [dict(o) for o in plan["options"]]
+    twice[1]["moment"] = dict(twice[0]["moment"])
+    assert any("moment" in x and "2" in x for x in cc.check_plan({**plan, "options": twice}, st, c))
+    late = [dict(o) for o in plan["options"]]
+    late[2]["moment"] = {"time": "59:10", "until": "59:20", "what": "x"}
+    assert any("Option 3" in x and "moment" in x for x in cc.check_plan({**plan, "options": late}, st, c))
+    text = cc.PLAN_PROMPT
+    for part in ("subject", "moments", "THREE DIFFERENT moments", "quote marks", "guest_face", "Someone who sees only this thumbnail"):
+        assert part in text, part
+
+
+def test_times_are_read_as_they_stand_in_the_transcript(cc):
+    assert [cc.seconds(x) for x in ("1:42", "0:07", "01:02:03", "102", 102.5, "", None, "soon", "-3")] == [102, 7, 3723, 102, 102.5, None, None, None, None]
+
+
+def test_a_cover_takes_its_faces_from_its_own_moment(cc, ready):
+    """The team head: the expressions look random, and someone has to check them by hand."""
+    with cc._lock:
+        st = cc.load()
+        c = cc._clip(st, ready)
+        still = {"clip": c["sha"], "guest": "Dean Graziosi"}
+        base = {"usable": True, "face": [.3, .2, .3, .3], "face_px": 500, "head_cut": False, "gaze": "off camera left", "talking": True, "turn": 0.4, "facing": "picture-right"}
+        st["photos"] = {k: {**base, "person": p, "expression": e, "file": f"{k}.jpg", "still": {**still, "t": t_}, **more} for k, p, e, t_, more in (
+            ("early", "Dean Graziosi", "serious", 3.0, {}), ("smile", "Dean Graziosi", "smiling", 14.0, {}), ("there", "Dean Graziosi", "thoughtful", 16.0, {}),
+            ("camera", "Dean Graziosi", "smiling", 15.0, {"turn": 0.0}), ("h1", "Himeesh", "serious", 2.0, {"turn": -0.4}), ("h2", "Himeesh", "surprised", 15.5, {"turn": -0.4}))}
+        plan = {"mood": "curious", "options": [{}]}
+        o = {"layout": "duo", "hook": "My life, my decision", "accent": "decision", "host_photo": "h1", "guest_photo": "early",
+             "moment": {"start": 12.0, "end": 18.0, "what": "x"}, "guest_face": "smiling", "host_face": "surprised"}
+        got = cc._option_from(o, 1, {"scene": [], "famous": [], "support": []}, plan, c, st)
+    assert (got["guest_photo"], got["host_photo"]) == ("smile", "h2") and got["moment"]["start"] == 12.0
+    # what the moment doesn't have comes from Claude's choice, and nobody looks at the camera while someone looks over
+    got = cc._option_from({**o, "guest_face": "laughing", "moment": {"start": 40.0, "end": 50.0, "what": "x"}}, 1, {"scene": [], "famous": [], "support": []}, plan, c, st)
+    assert (got["guest_photo"], got["host_photo"]) == ("early", "h1")
+
+
+def test_claude_knows_when_each_still_was_taken_and_where_it_looks(cc, ready):
+    with cc._lock:
+        st = cc.load()
+        c = cc._clip(st, ready)
+        k = next(k for k, v in st["photos"].items() if v["person"] == "Dean Graziosi")
+        st["photos"][k].update(still={"clip": c["sha"], "guest": "Dean Graziosi", "t": 102.4}, turn=0.4, gaze="off camera left")
+        cc.save(st)
+    tags = cc.photo_tags(None, cc.get(ready))
+    assert tags[k]["taken_at"] == "1:42" and tags[k]["looks"] == "at the other person"
+    assert all(v["looks"] in ("at the other person", "at the camera, up, down or away") for v in tags.values())
+
+
+def test_a_photo_that_looks_away_is_sent_back_when_there_are_better_ones(cc, ready):
+    plan, st, c = _asked(cc)
+    for k, v in st["photos"].items():
+        v.update(turn=0.4, gaze="off camera left", face=[.3, .2, .3, .3])
+    away = plan["options"][0]["guest_photo"]
+    st["photos"].update({f"more{i}": {**st["photos"][away], "file": f"m{i}.jpg"} for i in range(3)})
+    assert cc.check_plan(plan, st, c) == []
+    st["photos"][away] = {**st["photos"][away], "gaze": "up"}
+    assert any(away in x and "other person" in x for x in cc.check_plan(plan, st, c))
+    for i in range(3):
+        del st["photos"][f"more{i}"]
+    st["photos"] = {k: {**v, "gaze": "camera"} for k, v in st["photos"].items()}
+    assert not any("other person" in x for x in cc.check_plan(plan, st, c))                                          # "if the frames allow"
+
+
+# ------------------------------------------------------------------ a stranger looks at the finished thumbnails
+
+@pytest.fixture()
+def vw(cc):
+    from app import clip_covers_viewer
+    return clip_covers_viewer
+
+
+def _guess(n, about, sure, unclear="") -> dict:
+    return {"file": f"thumbnail-{n}.jpg", "about": about, "sure": sure, "unclear": unclear}
+
+
+def test_a_stranger_sees_only_the_thumbnails(cc, vw, pictured, monkeypatch):
+    fake = FakeClaude(cc, [])
+    seen = {}
+
+    def ask(folder, text):
+        if "ordinary viewer" in text:
+            seen.update(files=sorted(p.name for p in folder.iterdir()), sizes={Image.open(p).size for p in folder.iterdir()}, text=text)
+        return fake(folder, text)
+    monkeypatch.setattr(cc, "_ask", ask)
+    work = cc.root() / "work" / pictured
+    assert vw.check(pictured, work) == ""
+    assert seen["files"] == ["thumbnail-1.jpg", "thumbnail-2.jpg", "thumbnail-3.jpg"] and seen["sizes"] == {(640, 360)}
+    c = cc.get(pictured)
+    assert not any(o["hook"] in seen["text"] for o in c["options"]) and "Dean" not in seen["text"] and "Putin" not in seen["text"]
+    says = {"about": "The threat of a nuclear war", "sure": 4, "unclear": "", "got": True}
+    assert [vw.said_of(o) for o in c["options"]] == [says] * 3 == [o["viewer"] for o in cc.status()["clips"][0]["options"]]
+    cc.set_words(pictured, 1, "Other words", "words")                          # another thumbnail now: nobody has looked at it yet
+    assert [bool(o["viewer"]) for o in cc.status()["clips"][0]["options"]] == [False, True, True]
+    # the second one has read the clip, and is told what the stranger said
+    judge = next(x for x in fake.asked if "A viewer who knows nothing" in x)
+    assert "The threat of a nuclear war" in judge and c["options"][0]["hook"] in judge
+
+
+def test_a_thumbnail_a_stranger_does_not_get_is_made_clearer_once(cc, vw, pictured, monkeypatch, tmp_path):
+    _online(monkeypatch, tmp_path)
+    fake = FakeClaude(cc, [])
+    fake.guesses = [[_guess(1, "The threat of a nuclear war", 5), _guess(2, "A concert", 1, "what do the pictures have to do with it?"), _guess(3, "Politics", 2)],
+                    [_guess(2, "Putin and the bomb", 5), _guess(3, "Politics", 1)]]
+    fake.verdicts = [[{"n": 1, "got": True}, {"n": 2, "got": False, "hook": "Putin’s last button", "accent": "button",
+                                             "left_picture": {"show": "a red button", "articles": ["Button"], "search": ["red button"], "who": "", "from": "x"}},
+                      {"n": 3, "got": False, "hook": "A worse one", "accent": "worse"}]]
+    monkeypatch.setattr(cc, "_ask", fake)
+    before = {o["n"]: o for o in cc.get(pictured)["options"]}
+    note = vw.check(pictured, cc.root() / "work" / pictured)
+    now = {o["n"]: o for o in cc.get(pictured)["options"]}
+    assert now[1]["hook"] == before[1]["hook"] and now[1]["youtube_draft"] == before[1]["youtube_draft"]
+    assert (now[2]["hook"], now[2]["accent"], now[2]["viewer"]["sure"], now[2]["viewer"]["got"]) == ("Putin’s last button", "button", 5, True)
+    assert now[2]["left"]["file"] != before[2]["left"]["file"] and now[2]["right"] == before[2]["right"]                    # only what was the trouble
+    assert now[2]["wanted"]["left"]["show"] == "a red button" and (cc.root() / now[2]["youtube_draft"]).is_file()
+    # the third got no clearer: the first version is back, and the editor is told
+    assert now[3]["hook"] == before[3]["hook"] and vw.said_of(now[3])["sure"] == 2 and not vw.said_of(now[3])["got"]
+    assert "thumbnail 3" in note and "thumbnail 2" not in note
+    assert sum("ordinary viewer" in x for x in fake.asked) == 2 and sum("A viewer who knows nothing" in x for x in fake.asked) == 1
+
+
+def test_words_the_editor_typed_stay_whatever_a_stranger_says(cc, vw, pictured, monkeypatch):
+    fake = FakeClaude(cc, [])
+    monkeypatch.setattr(cc, "_ask", fake)
+    cc.set_words(pictured, 1, "My own words", "own")
+    fake.guesses = [[_guess(1, "?", 1)]]
+    fake.verdicts = [[{"n": 1, "got": False, "hook": "Something else", "accent": "else"}]]
+    vw.check(pictured, cc.root() / "work" / pictured)
+    assert cc.get(pictured)["options"][0]["hook"] == "My own words"
+    assert "the editor's own words" in next(x for x in fake.asked if "A viewer who knows nothing" in x)
+
+
+def test_without_an_answer_the_covers_stay_as_they_are(cc, vw, pictured, monkeypatch):
+    def busy(folder, text):
+        raise cc.CoverProblem("limit reached")
+    monkeypatch.setattr(cc, "_ask", busy)
+    before = cc.get(pictured)["options"]
+    assert vw.check(pictured, cc.root() / "work" / pictured) == "" and cc.get(pictured)["options"] == before
+    for odd in ("[]", "{}", '{"thumbnails": "none"}', '{"thumbnails": [{"file": 3}, "x", {"file": "thumbnail-9.jpg", "about": "x"}]}'):
+        monkeypatch.setattr(cc, "_ask", lambda folder, text, odd=odd: odd)
+        assert vw.check(pictured, cc.root() / "work" / pictured) == ""
+
+
+def test_making_covers_ends_with_that_look(cc, monkeypatch, tmp_path):
+    _people(cc)
+    _clip(cc)
+    cc.check_inbox()
+    cid = cc.load()["clips"][0]["id"]
+    fake = FakeClaude(cc, [])
+    monkeypatch.setattr(cc, "_ask", fake)
+    cc.scan_photos()
+    cc.tag_photos(cc.root() / "work" / "t")
+    fake.plans = [_plan(cc)]
+    cc.make(cid, background=False)
+    c = cc.get(cid)
+    assert c["status"] == "ready" and all(o["viewer"]["sure"] == 4 and o["moment"] for o in c["options"]), c["message"]
+    assert c["plan"]["subject"]["is"] == "the threat of a nuclear war"
+
+
+# ------------------------------------------------------------------ always two pictures, and the ones no library has
+
+def _flow(tmp_path, log, credits=0, status="done"):
+    """flow-mcp's own small API, canned."""
+    def call(method, body=None, timeout=0):
+        log.append((method, body))
+        if method == "generate":
+            f = tmp_path / f"flow-{len(log)}.png"
+            Image.new("RGB", (2688, 1512), (120, 80, 200)).save(f)
+            return {"jobs": [{"id": "j1", "status": "running", "files": [str(f)]}]}
+        return {"finished": True, "jobs": [{"id": "j1", "status": status, "credits": credits, "files": [str(tmp_path / "flow-1.png")]}]}
+    return call
+
+
+def test_flow_makes_pictures_that_cost_no_credits(cc, tmp_path, monkeypatch):
+    """Shashank had Google Flow connected for b-roll; its pictures are free. The samples he liked were made with it."""
+    from app import tools
+    log = []
+    assert tools.make_image("flow", "three glasses of whisky on a car boot", tmp_path / "a.png", "4:3", http=_flow(tmp_path, log)) is None and not log     # it is off
+    monkeypatch.setattr(tools, "one", lambda tid, real=tools.one: {**real(tid), "on": True})
+    got = tools.make_image("flow", "three glasses of whisky on a car boot.", tmp_path / "a.png", "4:3", http=_flow(tmp_path, log))
+    assert got["cost"] == 0 and Image.open(tmp_path / "a.png").size == (2688, 1512)
+    method, body = log[0]
+    s = body["scenes"][0]
+    assert method == "generate" and s["type"] == "image" and s["aspect_ratio"] == "16:9" and s["max_credits"] == 1 and body["max_credits"] == 1
+    assert "three glasses of whisky on a car boot. The subject is exactly in the middle" in s["prompt"] and "nobody's face" in s["prompt"]
+    log.clear()
+    assert tools.make_image("flow", "x", tmp_path / "b.png", "9:16", http=_flow(tmp_path, log, status="failed")) is None and log[0][1]["scenes"][0]["aspect_ratio"] == "9:16"
+
+    def closed(*a):
+        raise OSError("Flow is closed")
+    assert tools.make_image("flow", "x", tmp_path / "c.png", http=closed) is None
+
+
+def test_a_picture_no_library_has_is_made_and_judged_with_the_real_ones(cc, monkeypatch, tmp_path):
+    from app import clip_covers_story as story, tools
+    _online(monkeypatch, tmp_path)
+    monkeypatch.setattr(tools, "switched_on", lambda use: ["flow"] if use == "ai_image" else [])
+    made = []
+
+    def make(tid, prompt, dest, aspect="9:16", http=None):
+        made.append(prompt)
+        Image.new("RGB", (2688, 1512), (200, 60, 60)).save(dest)
+        return {"file": dest, "cost": 0.0}
+    monkeypatch.setattr(tools, "make_image", make)
+    fake = FakeClaude(cc, [])
+    monkeypatch.setattr(cc, "_ask", fake)
+    base = {"articles": ["Whisky"], "search": ["whisky glass"], "who": "", "from": "x"}
+    scene = "three glasses of whisky on the open boot of a car, people dancing behind it"
+    places = [{"id": "1-left-aa", "show": "a glass of whisky", "scene": scene, **base}, {"id": "1-right-bb", "show": "a notebook", "scene": "", **base},
+              {"id": "2-left-cc", "show": "a man", "scene": "Himeesh on a stage", **base}]
+    got = story.look(places, cc.root() / "work" / "t", ("Dean Graziosi", "Himeesh"))
+    assert made == [scene]                                                          # nobody real is ever made
+    assert {x["source"] for x in got["1-left-aa"]} == {"commons", "ai"} and {x["source"] for x in got["1-right-bb"]} == {"commons"}
+    check = next(x for x in fake.asked if "You check pictures" in x)
+    assert f"Best of all: {scene}." in check and "the real photo goes first" in check
+    assert story.wanted({"show": "a", "scene": " b "})["scene"] == "b" and story.wanted({"show": "a"})["scene"] == ""
+
+
+def test_one_picture_alone_is_not_a_story(cc, tp, ready):
+    """Shashank, 2026-12-24: "there should be two images here right? at the bottom that do visual storytelling"."""
+    c = cc.get(ready)
+    o = {**_with_pictures(cc, c["options"][0]), "wanted": {"left": {"show": "a"}, "right": {"show": "b"}}}
+    ok = cc.render_checked(c, o, 1.0, fmt="youtube")[1]["pictures"]
+    one = cc.render_checked(c, {**o, "right": None}, 1.0, fmt="youtube")[1]["pictures"]
+    none = cc.render_checked(c, {**o, "left": None, "right": None}, 1.0, fmt="youtube")[1]["pictures"]
+    assert ok["ok"] and not one["ok"] and "two" in one["note"] and not none["ok"]
+    assert cc.render_checked(c, {k: v for k, v in o.items() if k not in ("left", "right", "wanted")}, 1.0, fmt="youtube")[1]["pictures"]["ok"]      # a cover from before there were any
+    assert not cc.render_checked(c, {**_full(cc, o), "full": None, "wanted": {"full": {"show": "a"}}}, 1.0, fmt="youtube")[1]["pictures"]["ok"]
+
+
+def test_a_place_that_stays_empty_is_tried_once_more_with_something_plain(cc, monkeypatch, tmp_path):
+    from app import clip_covers_story as story
+    _online(monkeypatch, tmp_path)
+    fake = FakeClaude(cc, [])
+    fake.reject_all = True
+    fake.other = {"1-right-bb": {"articles": ["Notebook"], "search": ["notebook"], "show": "a notebook"}}
+    monkeypatch.setattr(cc, "_ask", fake)
+    place = {"id": "1-right-bb", "show": "the first draft of the song", "scene": "", "articles": ["Song"], "search": ["draft"], "who": "", "from": "x"}
+    story.look([place], cc.root() / "work" / "t")
+    checks = [x for x in fake.asked if "You check pictures" in x]
+    assert len(checks) == 3 and "plainest" in checks[1] and "plainest" not in checks[0] and "Wanted: a notebook" in checks[2]

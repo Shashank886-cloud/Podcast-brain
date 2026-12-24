@@ -115,9 +115,10 @@ QUOTE_ASK = """quote: {{"words": "...", "accent": "...", "from": "..."}}, for th
          it is spoken ("My life, my decision.").
        * accent: the one word of it that carries it, copied from words. It is drawn in yellow, on a line of its own.
      Short and personal is strongest: a belief, a refusal, a confession. Every option has a different one."""
-FULL_ASK = """full_picture: {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}}, filled in like left_picture
+FULL_ASK = """full_picture: {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "scene": "", "from": "..."}}, filled in like left_picture
      (show: exactly what is in the picture; articles: 3 to 5 exact titles of English Wikipedia articles whose own photos show it; search: 2
-     searches of 1 or 2 plain English nouns; from: the words in the transcript it comes from), for the "Full picture" design: ONE wide
+     searches of 1 or 2 plain English nouns; scene: the exact picture for an AI picture maker, when no photo library has it; from: the words in
+     the transcript it comes from), for the "Full picture" design: ONE wide
      photo fills the whole thumbnail behind the guest and {host}, with the hook under it. Their heads cover the left and the right
      third and the words the bottom, so only the middle is seen.
        * One thing, or a row of the same thing, large and in strong colours, that tells the story with the hook in half a second
@@ -140,7 +141,7 @@ Answer with one JSON block and nothing after it:
 ```json
 {{"options": [{{"n": 1, {shape}}}]}}
 ```"""
-PICTURE = '{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}'
+PICTURE = '{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "scene": "", "from": "..."}'
 SHAPE = {"prints": f'"story": "...", "left_picture": {PICTURE}, "right_picture": {PICTURE}',
          "quote": '"quote": {"words": "...", "accent": "...", "from": "..."}', "full": f'"full_picture": {PICTURE}'}
 PICTURES = {"prints": ("left", "right"), "quote": (), "full": ("full",)}      # the places with a picture in each design
@@ -405,9 +406,10 @@ def _wide(text: str, name: str, weight: str) -> float:
     return (m[2] - m[0]) / cc._cap(f)
 
 
-def quote_lines(words: str, accent: str) -> list[tuple[str, bool]]:
+def quote_lines(words: str, accent: str, planned: list | None = None) -> list[tuple[str, bool]]:
     """The quote on up to five lines, as large as its place allows: [(line, whether it is the main one)]. The main word has a line of
-    its own, and a line rather ends where the sentence pauses."""
+    its own, and a line rather ends where the sentence pauses. planned: the lines Claude would break it into, so words that belong
+    together stay together ("a news story"); used when they are these very words and hardly smaller."""
     top, big, bottom = (cc._caps_text(t) for t in cc.three_lines(words, accent))
     best, score = [], None
     for a, b in itertools.product(_breaks(top), _breaks(bottom)):
@@ -418,6 +420,11 @@ def quote_lines(words: str, accent: str) -> list[tuple[str, bool]]:
         s = (round(cap / 4), pauses, -len(lines), -uneven)
         if score is None or s > score:
             best, score = [(t, False) for t in a] + ([(big, True)] if big else []) + [(t, False) for t in b], s
+    mine = [cc._caps_text(" ".join(str(x).split())) for x in planned or []]
+    if len(mine) > 1 and " ".join(mine) == cc._caps_text(" ".join(words.split())) and big in mine and best \
+            and _quote_cap(mine) >= 0.8 * _quote_cap([t for t, _ in best]):
+        at = mine.index(big)
+        return [(t, i == at) for i, t in enumerate(mine)]
     return best
 
 
@@ -526,7 +533,7 @@ def draw_quote(c: dict, o: dict, s: float, st: dict):
     del arr
 
     words, accent, marks = words_on(o)
-    lines = quote_lines(words, accent) or [("", False)]
+    lines = quote_lines(words, accent, o.get("lines")) or [("", False)]
     cap = _quote_cap([t for t, _ in lines]) if words else 0
     step = cap * QUOTE["lead"]
     head = QUOTE["head"] if marks else 0              # without the marks the words take their place
@@ -623,6 +630,7 @@ def draw_full(c: dict, o: dict, s: float, st: dict):
         "alignment": {"ok": True, "note": "both lines centred"},
         "contrast": {"ok": worst >= cc.MIN_CONTRAST, "note": f"at least {worst:.1f} to 1"},
         "spacing": {"ok": True, "note": "the words are below both faces", "who": []},
+        "pictures": yt.told(o, ("full",)),
         "_people": ([(p["who"], p, FULL["face"], "right" if p["who"] == "guest" else "left") for p in people], st,
                     {"host": host_key, "guest": o.get("guest_photo") or ""}),
         "_caps": (a, b)}, "youtube", w, FULL["face"] * s if people else 0)

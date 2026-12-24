@@ -178,10 +178,10 @@ def test_the_frame_the_name_and_the_logo_stay(cc, ready):
     c = cc.get(ready)
     im = cc.render(c, c["options"][0], 1.0, fmt="youtube")
     assert im.size == (1280, 720)
-    r, g, b = im.getpixel((11, 360))
-    assert r > 200 and g > 150 and b < 90                             # the thin yellow frame
+    r, g, b = im.getpixel((3, 360))
+    assert r > 200 and g > 150 and b < 90                             # the yellow frame, at the very edge
     assert max(im.crop((34, 652, 74, 682)).convert("L").getdata()) > 200      # the HM logo, bottom left
-    bar = im.getpixel((round(34 + cc.hm_mark(25).width + 13 + 2), 667))
+    bar = im.getpixel((round(34 + cc.hm_plate(36).width + 13 + 2), 667))
     assert bar[0] > 200 and bar[1] > 150 and bar[2] < 90                       # a short yellow bar
     assert max(im.crop((100, 650, 300, 684)).convert("L").getdata()) > 200    # "FT. <GUEST>"
     logo = cc.hm_mark(60)

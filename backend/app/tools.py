@@ -183,11 +183,12 @@ PRESETS: dict[str, dict] = {
     "flow": {
         "name": "Google Flow (your daily Flow credits)",
         "about": "Makes a short AI video clip in Google Flow for moments no stock clip fits, using the Flow credits on "
-                 "the Google account signed in on this Mac (50 free a day). It works through flow-mcp in ~/flow-mcp and "
+                 "the Google account signed in on this Mac (50 free a day), and pictures for YouTube thumbnails, which cost no "
+                 "credits. It works through flow-mcp in ~/flow-mcp and "
                  "its own Chrome window, so that window has to stay open and signed in. No key needed. Tried before Veo.",
         "get_key": "https://flow.google.com/",
         "how": "flow",
-        "uses": ["ai_video"],
+        "uses": ["ai_video", "ai_image"],
         "credits": True,
         "cost": "Flow shows the price of each clip before making it: about 7 to 15 credits for a 4 to 8 second 720p clip "
                 "(360p is about a third of that). A clip quoted above your limits is skipped, so nothing is spent past them.",
@@ -875,6 +876,12 @@ def _free_image(tid: str, prompt: str, dest: Path, aspect: str, key: str, http=N
         return None
 
 
+# Always asked wide with the subject in the middle: a print shows only the middle, and the Gemini star in the corner stays outside it.
+FLOW_PICTURE = ("Realistic wide photograph, as if taken by a professional photographer: {what}. The subject is exactly in the middle of the frame, "
+                "large, sharp and complete; the left and right quarters of the picture are calm and darker. Natural, cinematic light. No text, "
+                "no letters, no logos, no number plates, and nobody's face can be recognised.")
+
+
 def make_image(tid: str, prompt: str, dest: Path, aspect: str = "9:16", http=None) -> dict | None:
     """One AI picture (Shashank, 2026-12-15: "for generic scenes you have full creative AI liberty"), if the tool is
     on, has a key, is set for AI pictures and the month's limit allows it. Never for real people: the prompt says so.
@@ -883,6 +890,18 @@ def make_image(tid: str, prompt: str, dest: Path, aspect: str = "9:16", http=Non
     saved, key, _recipe = _secret(tid)
     pre = PRESETS.get(tid) or {}
     t = one(tid)
+    if tid == "flow":
+        if not (t["on"] and "ai_image" in t["uses"] and prompt.strip()):
+            return None
+        from . import flow_broll
+        try:
+            got = flow_broll.picture(FLOW_PICTURE.format(what=prompt.strip().rstrip(".")), dest,
+                                     "9:16" if aspect == "9:16" else "16:9", call=http)
+        except Exception:  # noqa: BLE001 - Flow window closed, signed out, flow-mcp stopped: another picture or none
+            return None
+        if got and got["credits"]:
+            use_credits("flow", got["credits"])
+        return {"file": dest, "cost": 0.0} if got else None
     if tid in ("cloudflare", "pollinations"):
         if not (t["on"] and "ai_image" in t["uses"] and prompt.strip()) :
             return None

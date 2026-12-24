@@ -94,6 +94,11 @@ class FakeClaude:
             exprs = ["serious", "thoughtful"]
             return "```json\n" + json.dumps({"photos": [{"key": k, "expression": exprs[i % 2], "angle": "front", "facing": "picture-left",
                                                          "gaze": "camera", "usable": True, "note": "ok"} for i, k in enumerate(keys)]}) + "\n```"
+        if "You are an ordinary viewer" in text:
+            return json.dumps({"thumbnails": self.guesses.pop(0) if getattr(self, "guesses", None) else
+                               [{"file": p.name, "about": "The threat of a nuclear war", "sure": 4, "unclear": ""} for p in sorted(folder.iterdir())]})
+        if "A viewer who knows nothing" in text:
+            return json.dumps({"thumbnails": self.verdicts.pop(0) if getattr(self, "verdicts", None) else [{"n": n, "got": True} for n in (1, 2, 3)]})
         if "You check pictures" in text:
             files = next(x for x in text.splitlines() if x.startswith("Files: "))[7:].split(", ")
             self.checked = getattr(self, "checked", []) + files
@@ -106,15 +111,16 @@ def _plan(cc, hooks=("World War 3?", "Putin's real plan", "Nobody saw this")):
     st = cc.load()
     dean = cc.ordered_photos("Dean Graziosi", "serious", st, "guest")   # a serious clip gets serious faces
     him = cc.ordered_photos("Himeesh", "serious", st, "host")
-    return {"mood": "serious", "pillar": "other", "why": "Nuclear threat talk.", "line": "वो न्यूक्लियर यूज़ कर सकते हैं", "guest": "Dean Graziosi",
+    return {"mood": "serious", "subject": {"is": "the threat of a nuclear war", "known": "Putin", "why": "fear"}, "pillar": "other", "why": "Nuclear threat talk.", "line": "वो न्यूक्लियर यूज़ कर सकते हैं", "guest": "Dean Graziosi",
             "backdrop": {"famous": ["Vladimir Putin"], "scene": "a nuclear mushroom cloud over a dark city", "scene_search": "nuclear explosion"},
-            "options": [{"layout": lay, "hook": h, "accent": h.split()[-1], "host_photo": him[0] if lay != "solo" else "",
+            "options": [{"moment": {"time": when, "until": "", "what": "x"}, "guest_face": "serious", "host_face": "thoughtful",
+                         "layout": lay, "hook": h, "accent": h.split()[-1], "host_photo": him[0] if lay != "solo" else "",
                          "guest_photo": dean[0], "why": "fear", "story": "two sides",
                          "left_picture": {"show": "an empty city street at night", "articles": ["Street"],
                                           "search": ["empty street"], "who": "", "from": "x"},
                          "right_picture": {"show": "a closed bunker door", "articles": ["Bunker"],
                                            "search": ["bunker door"], "who": "", "from": "x"}}
-                        for lay, h in zip(("duo", "solo", "scene"), hooks)]}
+                        for lay, h, when in zip(("duo", "solo", "scene"), hooks, ("0:00", "0:04", "0:20"))]}
 
 
 _MADE: dict = {}      # workspaces with finished covers, one per kind, made once per test run
@@ -140,13 +146,13 @@ def prepared(cc, tmp_path, tmp_path_factory, kind: str, make) -> str:
 
 # ------------------------------------------------------------------ the words
 
-def test_four_words_at_most_in_english_only(cc):
+def test_five_words_at_most_in_english_only(cc):
     assert cc.hook_problem("World War 3?") is None
     assert cc.hook_problem("Where did it go?") is None
     assert cc.hook_problem("The main log lies") is None      # English words that look like Hindi ones are fine
     assert "English only" in cc.hook_problem("Paisa kahan gaya?")
     assert "English only" in cc.hook_problem("Ek hi life hai")
-    assert "at most 4" in cc.hook_problem("This is far too many words")
+    assert "at most 5" in cc.hook_problem("This is far too many words")
     assert "English" in cc.hook_problem("पैसा कहाँ गया")
     assert cc.hook_problem("  ") == "The words are empty."
     # punctuation alone isn't a word
@@ -543,8 +549,8 @@ def test_every_option_has_a_youtube_thumbnail_and_the_text_checklist(cc, ready):
         assert Image.open(cc.root() / o["youtube_draft"]).size == (1280, 720)     # quick to draw, so sharp on the page
         for fmt in cc.FORMATS:
             assert set(o["checks"][fmt]) == ({"leading", "alignment", "contrast", "hierarchy", "tracking", "mobile"}
-                                             | ({"spacing"} if fmt == "youtube" else set()))
-            assert all(v["ok"] for v in o["checks"][fmt].values()), o["checks"][fmt]
+                                             | ({"spacing", "faces", "pictures"} if fmt == "youtube" else set()))
+            assert all(v["ok"] for k, v in o["checks"][fmt].items() if k != "pictures"), o["checks"][fmt]      # nothing is found offline
 
 
 def test_the_guest_is_left_himeesh_right_and_their_faces_the_same_size(cc):

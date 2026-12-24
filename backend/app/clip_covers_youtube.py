@@ -536,6 +536,15 @@ def pictures(c: dict, o: dict) -> list[dict]:
     return [p for p in cc._pictures_used(c, o, "instagram") if "name" not in p][:1]
 
 
+def told(o: dict, sides: tuple) -> dict:
+    """Whether the thumbnail has every picture its story needs. Shashank, 2026-12-24, about one with a single print: "there should be two
+    images here right? at the bottom that do visual storytelling"."""
+    gone = [side for side in sides if not o.get(side) and ((o.get("wanted") or {}).get(side) or any(o.get(x) for x in sides))]
+    what = "the picture behind them is missing" if sides == ("full",) else \
+        "both pictures are missing" if len(gone) > 1 else f"only one picture: two of them tell the story, and the {gone[0]} one is missing" if gone else ""
+    return {"ok": not gone, "note": what + ". Put in your own with Use my own, or press Next picture" if gone else "every picture its story needs is there"}
+
+
 def _frame(canvas: Image.Image, s: float) -> None:
     """The yellow frame, at the very edge: further in it ran across the ear of whoever stands there."""
     ImageDraw.Draw(canvas).rectangle((0, 0, canvas.width - 1, canvas.height - 1), outline=cc.STYLES["Blueprint"]["band"],
@@ -646,6 +655,7 @@ def draw_prints(c: dict, o: dict, s: float, st: dict):
     said = ([f"the words touch {' and '.join(map(name, hit))}"] if hit else []) + \
            ([f"an arm of {' and '.join(map(name, arms))} shows behind the words: choose another photo"] if arms else [])
     rep["spacing"] = {"ok": not said, "note": "; ".join(said) or "the words are clear of both faces", "who": [p["who"] for p in hit + arms]}
+    rep["pictures"] = told(o, ("left", "right"))
     rep["_people"] = ([(p["who"], p, FACE_H, "right" if p["who"] == "guest" else "left") for p in people], st,
                       {"host": host_key, "guest": o.get("guest_photo") or ""})
     return canvas, cc._mobile(rep, "youtube", w, FACE_H * s if people else 0)

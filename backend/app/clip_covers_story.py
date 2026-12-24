@@ -36,11 +36,13 @@ ASK = """story: the story the two photo prints at the BOTTOM of the YouTube thum
      strongest thumbnail: the left print is the "before", in black and white, and an arrow runs to the right one, the
      "after". The clip must really tell it, in that order. Only when it tells none: "two sides", two concrete things the
      clip is about.
-   - left_picture and right_picture: those two pictures, each {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}}.
+   - left_picture and right_picture: those two pictures, each {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "scene": "", "from": "..."}}.
      Real photographs are used wherever one can be found. Each is an upright print, a little taller than wide.
        * show: exactly what is in the picture: ONE clear subject that can be photographed and is understood when it is
          2 cm wide (a place, an object, an event, an achievement). Together with the hook, the two must tell the story in
-         a second. Meaning before decoration: nothing generic, no symbols, no text in it. Name a thing or a place many
+         a second. Meaning before decoration: nothing generic, no symbols, no text in it. It is the very thing the words are about,
+         never something that only shares a word with them: views are not a concert crowd, and a song about whisky is not a
+         microphone. Name a thing or a place many
          people have photographed, not a count, an arrangement or a staged moment ("a glass of whisky", not "three
          glasses in a row"; "a city at night from above", not "a torn letter on a doorstep").
        * articles: 3 to 5 exact titles of English Wikipedia articles whose own photos show it: the thing, the place or the
@@ -52,10 +54,15 @@ ASK = """story: the story the two photo prints at the BOTTOM of the YouTube thum
          another moment of their life is the strongest "after" (receiving an award, at a premiere, on stage). Then who is
          the guest, their own article comes first in articles, and show says the occasion ("Taapsee Pannu at a film
          award"). At most one of the two prints shows the guest, and never {host}.
+       * scene: only when the strongest picture for this part of the story is one no photo library has (three glasses of whisky on
+         the open boot of a car, people dancing behind it): that picture, described exactly, for an AI picture maker: what is in
+         the middle, what is behind it, the light. Things and places; people only from behind and out of focus, never the guest,
+         {host} or anyone real, and no text. "" when an ordinary photo tells it as well.
        * from: the exact words in the transcript it comes from.
      The three options use different pictures."""
 PER_PLACE = 12                # pictures Claude looks at for one place
 ENOUGH = 4                    # with this many already found, the slow search isn't asked
+SCENES = 3                    # pictures made with AI for one clip, at most, besides those nothing else was found for (each takes a minute or so)
 SEARCHES = 3                  # different words tried for one picture
 ARTICLES = 5                  # Wikipedia articles looked in for one picture (all in one question, so more costs nothing)
 WIKIPEDIA = "https://en.wikipedia.org/w/api.php"
@@ -87,7 +94,7 @@ def wanted(p: dict) -> dict | None:
     if not show:
         return None
     return {"show": show, "articles": searches(p.get("articles"), ARTICLES), "search": searches(p.get("search")),
-            "who": str(p.get("who") or "").strip()[:60], "from": str(p.get("from") or "").strip()[:200]}
+            "who": str(p.get("who") or "").strip()[:60], "scene": str(p.get("scene") or "").strip()[:500], "from": str(p.get("from") or "").strip()[:200]}
 
 
 def searches(v, most: int = SEARCHES) -> list[str]:
@@ -143,12 +150,19 @@ def look(places: list[dict], d: Path, here: tuple = (), fetch=None, *, exact: bo
     lib = _Free(fetch)
     got = {p["id"]: _own(p, d, here) for p in places}
     need = [p for p in places if not got[p["id"]]]
-    for again in (False, True):              # the second time with the words Claude suggests after seeing what was there
+    another = ANOTHER_THING if all(p.get("wide") for p in places) else ANOTHER
+    # looked for again with what Claude suggests after seeing what was there, at last something everybody has photographed
+    for how in (SAME, "") if exact else (another, PLAIN + (" It has to be a thing, never a place or an event." if another is ANOTHER_THING else ""), ""):
         if not need:
             break
-        with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            # a picture no library has is made while the others are looked for; the check then sees both and takes the one that tells it best
+            scenes = [] if how is not another else [p for p in need if p.get("scene") and not p.get("who") and not _names(p["scene"], here)][:SCENES]
+            making = pool.submit(lambda: {p["id"]: _made({**p, "show": p["scene"]}, d, "scene") for p in scenes})
             found = dict(zip([p["id"] for p in need], pool.map(lambda p: _photographs(p, d, lib), need)))
-        ok, other = _check(need, found, d, suggest="" if again else SAME if exact else ANOTHER_THING if all(p.get("wide") for p in need) else ANOTHER)
+            for pid, pics in making.result().items():
+                found[pid] = found[pid] + pics
+        ok, other = _check(need, found, d, suggest=how)
         got.update({k: v for k, v in ok.items() if v})
         need = [{**p, **{f: v for f, v in other[p["id"]].items() if f != "show" or not exact}} for p in need
                 if not got.get(p["id"]) and p["id"] in other]
@@ -403,7 +417,8 @@ Approve a picture ONLY if all of these are true:
    face. Large and clear on their own is best; the sponsors' wall behind them at an event is fine. Anywhere else there are no recognisable faces (from behind, far away or out of focus is fine): a stranger's face
    must never stand for the story.
 
-Within each place, put the best picture first.
+Within each place, put the best picture first: the one that tells this part of the story most exactly to someone who sees it for half a
+second. When a real photo and a made one tell it equally well, the real photo goes first.
 {suggest}Files: {files}
 
 Answer with JSON only: {{"approved": ["<file name>", ...]{answer}}} (an empty list if none pass)."""
@@ -420,6 +435,8 @@ ANOTHER_THING = """That picture is
 not there, so choose ANOTHER thing that tells the same part of the story and surely has good free photos: an object, or a row of the
 same object, large and colourful, with a well-illustrated article of its own. Never a place, a building or an event, and no people. Say
 in "show" what is in it."""
+PLAIN = """Twice now nothing good was found. Choose the plainest everyday thing that has to do with this part of the story and that
+thousands of people have photographed: a notebook, a microphone, a car, a railway station, a wedding stage. Say in "show" what is in it."""
 SAME = """It must stay the
 very same picture: the editor asked for it."""
 
@@ -438,7 +455,8 @@ def _check(places: list[dict], found: dict, d: Path, suggest: str = "") -> tuple
             who += " Titles: " + "; ".join(f"{Path(x['file']).name} = {(x['credit'].get('title') or 'unknown')[:100]!r}" for x in found[p["id"]]) + "."
         if found.get(p["id"]):
             sheet = _sheet(found[p["id"]], d / f"sheet-{p['id']}.jpg", bool(p.get("wide")))
-            lines.append(f"- Place {p['id']}: {sheet.name}. Wanted: {p['show']}.{who}")
+            best = f" Best of all: {p['scene']}." if p.get("scene") else ""
+            lines.append(f"- Place {p['id']}: {sheet.name}. Wanted: {p['show']}.{best}{who}")
         elif suggest:
             lines.append(f"- Place {p['id']}: nothing was found. Wanted: {p['show']}.{who}")
         if suggest:

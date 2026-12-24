@@ -6,7 +6,7 @@ import { Card, Collapse, Empty, ErrorBox, H2, Loading, PageHeader } from '../ui'
 
 // Reel covers and YouTube thumbnails for the show's clips (backend app/clip_covers.py). Shashank, 2026-12-15: give the
 // bot a clip, it reads what is said, works out the mood, and makes covers with Himeesh's and the guest's real expressions to
-// match, at most 4 words that make people curious, and one look across the whole clips page. The YouTube thumbnail follows
+// match, at most 5 words that make people curious, and one look across the whole clips page. The YouTube thumbnail follows
 // the designer's master prompt (2026-12-22): a finished cover is a design file, so every button here changes one thing only.
 
 const useCovers = () => useQuery({
@@ -312,7 +312,7 @@ function Cutouts({ d }: { d: R }) {
 }
 
 const CHECKS: [string, string][] = [['leading', 'Leading'], ['alignment', 'Alignment'], ['contrast', 'Contrast'],
-  ['hierarchy', 'Hierarchy'], ['tracking', 'Tracking'], ['spacing', 'Spacing'], ['mobile', 'Mobile test']]
+  ['hierarchy', 'Hierarchy'], ['tracking', 'Tracking'], ['spacing', 'Spacing'], ['faces', 'Faces'], ['pictures', 'Pictures'], ['mobile', 'Mobile test']]
 
 /** The text checklist for both formats: a tick per check, with what was measured on hover and for screen readers. */
 function TextChecks({ checks }: { checks: R }) {
@@ -332,6 +332,30 @@ function TextChecks({ checks }: { checks: R }) {
     </ul>
   )
 }
+
+/** What is wrong with the faces or the pictures of a thumbnail, in words: those two can't be told from a cross alone. */
+function Wrong({ checks }: { checks: R }) {
+  const said = ['faces', 'pictures'].map((k) => checks[k] as R | undefined).filter((r) => r && !r.ok) as R[]
+  return said.length === 0 ? null : (
+    <div className="mt-1.5 space-y-1 text-[12.5px] font-semibold text-bad-fg">
+      {said.map((r) => <p key={r.note}>{`${r.note.charAt(0).toUpperCase()}${r.note.slice(1)}.`}</p>)}
+    </div>
+  )
+}
+
+/** What someone who knew nothing about the clip took the thumbnail for at first sight (backend: clip_covers_viewer.py). */
+function FirstSight({ v }: { v: R }) {
+  return (
+    <div className={`mt-2 rounded-lg border px-2.5 py-2 text-[12.5px] ${v.got ? 'border-line' : 'border-bad-fg'}`}>
+      <span className="font-semibold">A stranger’s first guess:</span> “{v.about}” <span className="text-muted">{v.sure} of 5 sure{v.got ? '' : ', and not what this is about'}.</span>
+      {v.unclear && <div className="text-muted">Unclear to them: {v.unclear}</div>}
+    </div>
+  )
+}
+
+/** How many words a headline has, as the bot counts them: a name in quote marks (“3 Peg”) is one. */
+const wordCount = (s: string) =>
+  (s.trim().replace(/[“"]([^“”"]+)[”"]/g, (m, name: string) => (name.trim().split(/\s+/).length <= 4 ? ' name ' : m)).match(/\S+/g) || []).filter((w) => /\w/.test(w)).length
 
 /** A button that opens the file chooser for one picture. */
 function OwnPicture({ label, disabled, onFile }: { label: string; disabled?: boolean; onFile: (f: File) => void }) {
@@ -396,7 +420,7 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
   const [open, setOpen] = useState<'' | 'words' | 'host' | 'guest'>('')
   const [hook, setHook] = useState<string>(o.hook)
   const [accent, setAccent] = useState<string>(o.accent || '')
-  const n = (hook.trim().match(/\S+/g) || []).filter((w) => /\w/.test(w)).length
+  const n = wordCount(hook)
   const [saving, setSaving] = useState(false)
   const saved = !!o.is_saved
   const get4k = async () => {
@@ -423,6 +447,8 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
       {o.name && <div className="text-[13px]">“{o.hook}”</div>}
       {template === 'quote' && o.says?.from && <div className="text-[12.5px] text-muted">Said in the clip: “{o.says.from}”</div>}
       {template === 'quote' && o.says?.checked && !o.says.quote && <div className="text-[12.5px] text-muted">No quote marks, because {c.guest || 'the guest'} doesn't say this in the clip.</div>}
+      {tube && o.viewer && <FirstSight v={o.viewer} />}
+      {tube && o.checks?.youtube && <Wrong checks={o.checks.youtube} />}
       {o.checks && <TextChecks checks={Object.fromEntries(Object.entries(o.checks as R).filter(([f]) => shows(c, f === 'instagram' ? 'reel' : 'youtube')))} />}
       {o.why && <div className="text-[12.5px] text-muted">{o.why}</div>}
       <div className="mt-2 flex flex-wrap gap-1.5">
@@ -448,7 +474,7 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
           <label className="text-[12.5px] font-semibold" htmlFor={`acc-${c.id}-${o.n}`}>{template === 'quote' ? 'The main word, in yellow' : template === 'full' ? 'The main word' : 'The main word, drawn biggest'}</label>
           <input id={`acc-${c.id}-${o.n}`} value={accent} onChange={(e) => setAccent(e.target.value)} className="w-full rounded-lg border border-line bg-canvas p-1.5 text-[13.5px]" />
           {n > d.max_words && <p className="text-[12.5px] text-bad-fg">At most {d.max_words} words.</p>}
-          <p className="text-[12px] text-muted">{template === 'quote' ? 'They stand in quote marks with the guest\'s name, so type what the guest says. ' : ''}Words you type are used exactly as they are, in every template and also when you make new covers.</p>
+          <p className="text-[12px] text-muted">The name of a song or a film in quote marks, like “3 Peg”, counts as one word. {template === 'quote' ? 'They stand in quote marks with the guest\'s name, so type what the guest says. ' : ''}Words you type are used exactly as they are, in every template and also when you make new covers.</p>
           <button disabled={act.busy || n === 0 || n > d.max_words} onClick={async () => { if (await act.run(`${base}/words`, { hook, accent })) setOpen('') }} className={primary}>Save words</button>
         </div>
       )}

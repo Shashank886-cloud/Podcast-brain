@@ -472,22 +472,27 @@ def test_the_page_can_open_the_second_sign_in_and_check_it(tools, monkeypatch, f
     assert asked == ["main", "backup"] and got["check"]["ok"] and got["backup"]["ok"] and "backup works" in got["backup"]["text"]
 
 
-def test_a_plan_without_2k_still_gives_its_picture(tools, tmp_path, flow_installed):
-    """The second account made the picture, but its plan has no 2K download, so it looked like a failure."""
+def test_a_picture_flow_made_but_did_not_hand_over_is_fetched(tools, tmp_path, flow_installed):
+    """On a busy Mac Flow's menu opened too slowly: the picture was in Flow, and the bot gave it up and asked the next account."""
     from PIL import Image
-    _backup(tools)
-    asked = []
+    tools.update("flow", {"on": True})
+    grid, asked, made = ["Lassi in a tumbler"], [], True
 
-    def free_plan(method, body=None, timeout=0):
+    def flow(method, body=None, timeout=0):
+        asked.append(method)
+        if method == "assets":
+            return [{"name": n, "kind": "image"} for n in grid]
         if method == "generate":
-            asked.append(body["scenes"][0]["download_quality"])
-        f = tmp_path / "p.png"
-        Image.new("RGB", (1344, 756)).save(f)
-        ok = asked[-1] == "original"
-        return {"jobs": [{"id": "1", "status": "done" if ok else "failed", "files": [str(f)] if ok else [], "credits": 0}], "finished": True}
-
-    def gone(*a):
-        raise OSError("limit")
-    accounts = {"main": gone, "backup": free_plan}
-    assert tools.make_image("flow", "a drum", tmp_path / "d.png", "16:9", http=accounts) and asked == ["upscaled", "original"]
-    assert tools.make_image("flow", "a drum", tmp_path / "e.png", "16:9", http=accounts) and asked == ["upscaled", "original", "original"]      # and it is remembered
+            if made:
+                grid.insert(0, "White masks lined")
+            return {"jobs": [{"id": "1", "status": "failed", "error": "Flow's tile menu did not open.", "files": []}]}
+        if method == "download":
+            assert body["assets"] == ["White masks lined"] and body["quality"] == "upscaled"
+            f = tmp_path / "clip-01.png"
+            Image.new("RGB", (1344, 756)).save(f)
+            return {"files": [str(f)]}
+        return {"finished": True, "jobs": [{"id": "1", "status": "failed", "files": []}]}
+    assert tools.make_image("flow", "masks", tmp_path / "d.png", "16:9", http=flow) and (tmp_path / "d.png").exists()
+    assert asked.count("generate") == 1
+    made = False                                                      # really not made: the limit is reached, and nothing old is taken for it
+    assert tools.make_image("flow", "masks", tmp_path / "e.png", "16:9", http=flow) is None and not (tmp_path / "e.png").exists()

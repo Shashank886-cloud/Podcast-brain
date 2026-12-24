@@ -192,6 +192,32 @@ def _finished(job: dict, call, wait_s: int) -> dict | None:
     return None
 
 
+def _images(files) -> list[str]:
+    return [f for f in files or [] if str(f).lower().endswith((".png", ".jpg", ".jpeg", ".webp")) and Path(f).exists()]
+
+
+def _titles(call) -> list[str] | None:
+    """The names of the pictures in the open project, newest first; None when Flow can't say."""
+    try:
+        got = call("assets", {"kind": "image"}, 120)
+        return [str(x["name"]) for x in got] if isinstance(got, list) else None
+    except Exception:  # noqa: BLE001 - only needed when something goes wrong later
+        return None
+
+
+def _fetched(call, had: list[str] | None, quality: str) -> list[str]:
+    """A picture Flow has made but that couldn't be fetched: on a busy computer its menu opens too slowly. It is the one that wasn't there
+    before. Nothing is made again."""
+    now = _titles(call) if had is not None else None
+    new = next((n for n in now or [] if now.count(n) > had.count(n)), None)
+    if not new:
+        return []
+    try:
+        return _images((call("download", {"project": PICTURES, "assets": [new], "quality": quality}, 300) or {}).get("files"))
+    except Exception:  # noqa: BLE001 - it stays in Flow
+        return []
+
+
 def picture(prompt: str, dest: Path, aspect: str = "16:9", large: bool = True, call=None, wait_s: int = 300) -> dict | None:
     """One picture from Flow for a thumbnail. Flow's pictures cost no credits; one it quotes above 1 is skipped. The small Gemini
     star Flow puts in the lower right corner stays where it is: what the picture is about has to be in the middle, and only the
@@ -199,12 +225,13 @@ def picture(prompt: str, dest: Path, aspect: str = "16:9", large: bool = True, c
     call = call or caller()
     if not prompt.strip():
         return None
-    scene = {"prompt": prompt.strip(), "type": "image", "aspect_ratio": aspect, "max_credits": 1, "retries": 1,
-             "download_quality": "upscaled" if large else "original"}
+    had, quality = _titles(call), "upscaled" if large else "original"
+    scene = {"prompt": prompt.strip(), "type": "image", "aspect_ratio": aspect, "max_credits": 1, "retries": 1, "download_quality": quality}
     jobs = (call("generate", {"project": PICTURES, "scenes": [scene], "max_credits": 1}, 120) or {}).get("jobs") or []
     job = _finished(jobs[0], call, wait_s) if jobs else None
-    files = [f for f in (job or {}).get("files") or [] if str(f).lower().endswith((".png", ".jpg", ".jpeg", ".webp"))]
-    if not job or job.get("status") != "done" or not files or not Path(files[0]).exists():
+    done = bool(job) and job.get("status") == "done"
+    files = _images((job or {}).get("files")) if done else _fetched(call, had, quality) if job else []
+    if not files:
         return None
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(files[0], dest)

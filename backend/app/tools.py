@@ -948,13 +948,7 @@ def make_image(tid: str, prompt: str, dest: Path, aspect: str = "9:16", http=Non
 
         def go(account: str, ask) -> dict | None:
             text, shape = FLOW_PICTURE.format(what=prompt.strip().rstrip(".")), "9:16" if aspect == "9:16" else "16:9"
-            plain = ((_read()["tools"].get("flow") or {}).get("no_2k") or [])
-            large = aspect == "16:9" and account not in plain      # a print is small: no need for 2K, which not every Google plan has
-            got = flow_broll.picture(text, dest, shape, large, call=ask)
-            if not got and large:
-                got = flow_broll.picture(text, dest, shape, False, call=ask)
-                if got:
-                    _set("flow", no_2k=[*plain, account])
+            got = flow_broll.picture(text, dest, shape, aspect == "16:9", call=ask)      # a print is small: no need for 2K
             if got and got["credits"]:
                 use_credits("flow", got["credits"], account)
             return got

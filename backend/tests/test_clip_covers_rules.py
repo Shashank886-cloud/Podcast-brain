@@ -477,6 +477,26 @@ def test_a_thumbnail_a_stranger_does_not_get_is_made_clearer_once(cc, vw, pictur
     assert sum("ordinary viewer" in x for x in fake.asked) == 2 and sum("A viewer who knows nothing" in x for x in fake.asked) == 1
 
 
+def test_a_clearer_headline_keeps_the_names_as_they_were_checked(cc, vw, pictured, monkeypatch, tmp_path):
+    """The stranger's step turned the song “Aate Di Chiri” back into “Aate Di Chidi”, which is a film (2026-12-24)."""
+    from app import clip_covers_names as names
+    _online(monkeypatch, tmp_path)
+    st = cc.load()
+    cc._clip(st, pictured).setdefault("plan", {})["checked_names"] = ["3 Peg", "Aate Di Chiri"]
+    cc.save(st)
+    fake = FakeClaude(cc, [])
+    fake.guesses = [[_guess(1, "A song", 5), _guess(2, "A concert", 1), _guess(3, "Politics", 5)], [_guess(2, "How a song began", 5)]]
+    fake.verdicts = [[{"n": 1, "got": True}, {"n": 3, "got": True},
+                      {"n": 2, "got": False, "hook": 'Pizza dough inspired "Aate Di Chidi"', "accent": '"Aate Di Chidi"', "lines": ["Pizza dough inspired", '"Aate Di Chidi"']}]]
+    monkeypatch.setattr(cc, "_ask", fake)
+    vw.check(pictured, cc.root() / "work" / pictured)
+    o = cc.get(pictured)["options"][1]
+    assert (o["hook"], o["accent"], o["lines"]) == ("Pizza dough inspired “Aate Di Chiri”", "“Aate Di Chiri”", ["Pizza dough inspired", "“Aate Di Chiri”"])
+    assert names.as_checked("“Putin” and “3 peg”", ["3 Peg"]) == "“Putin” and “3 Peg”" and names.as_checked("“Putin”", []) == "“Putin”"
+    judge = next(x for x in fake.asked if "A viewer who knows nothing" in x)
+    assert "say out loud" in judge and '"lines"' in judge
+
+
 def test_words_the_editor_typed_stay_whatever_a_stranger_says(cc, vw, pictured, monkeypatch):
     fake = FakeClaude(cc, [])
     monkeypatch.setattr(cc, "_ask", fake)
@@ -571,6 +591,8 @@ def test_a_picture_no_library_has_is_made_and_judged_with_the_real_ones(cc, monk
     assert {x["source"] for x in got["1-left-aa"]} == {"commons", "ai"} and {x["source"] for x in got["1-right-bb"]} == {"commons"}
     check = next(x for x in fake.asked if "You check pictures" in x)
     assert f"Best of all: {scene}." in check and "the real photo goes first" in check
+    # a bus's dashboard won over the very steering wheel that was wanted, and Flow's star passed for a watermark (2026-12-24)
+    assert "goes before a real photo that only comes close" in check and "never seen on the thumbnail" in check
     assert story.wanted({"show": "a", "scene": " b "})["scene"] == "b" and story.wanted({"show": "a"})["scene"] == ""
 
 
@@ -628,6 +650,68 @@ def test_when_nothing_can_be_made_the_search_for_real_photos_goes_on(cc, monkeyp
     got = story.look([place], cc.root() / "work" / "t")
     assert wished == ["the first draft of the song"]                                    # the very picture is tried first, then the plainest thing
     assert [x["source"] for x in got["1-right-bb"]][:1] == ["commons"]
+
+
+def _maker(monkeypatch, works=True):
+    """An AI picture tool that is on; returns what it was asked for."""
+    from app import tools
+    wished = []
+
+    def make(tid, prompt, dest, aspect="9:16", http=None):
+        wished.append(prompt)
+        if works:
+            Image.new("RGB", (1344, 756), (200, 60, 60)).save(dest)
+            return {"file": dest, "cost": 0.0}
+    monkeypatch.setattr(tools, "switched_on", lambda use: ["flow"] if use == "ai_image" else [])
+    monkeypatch.setattr(tools, "make_image", make)
+    return wished
+
+
+def _first_check_says_no(cc, monkeypatch, other):
+    fake = FakeClaude(cc, [])
+    fake.other = other
+
+    def ask(folder, text):
+        fake.reject_all = not any("You check pictures" in x for x in fake.asked)
+        return fake(folder, text)
+    monkeypatch.setattr(cc, "_ask", ask)
+    return fake
+
+
+def test_the_very_picture_is_made_before_another_one_is_taken(cc, monkeypatch, tmp_path):
+    """A disco ball on a staircase stood for "a packed dance floor at an Indian wedding", which Flow makes well (2026-12-24)."""
+    from app import clip_covers_story as story
+    searches = _online(monkeypatch, tmp_path)
+    wished = _maker(monkeypatch)
+    _first_check_says_no(cc, monkeypatch, {"3-right-dd": {"articles": ["Disco ball"], "search": ["disco ball"], "show": "a disco ball"}})
+    floor = "a packed dance floor at an Indian wedding"
+    place = {"id": "3-right-dd", "show": floor, "scene": "", "articles": ["Dance"], "search": ["dance floor"], "who": "", "from": "x"}
+    got = story.look([place], cc.root() / "work" / "t")
+    assert wished == [floor] and [x["source"] for x in got["3-right-dd"]] == ["ai"] and "disco ball" not in searches
+
+
+@pytest.mark.parametrize("ai", [True, False])
+def test_somebody_nobody_has_a_photo_of_gives_way_to_a_thing(cc, monkeypatch, tmp_path, ai):
+    """"Sharry Mann performing live on stage": no free photo of that, so a thumbnail had one picture instead of two (2026-12-24)."""
+    from app import clip_covers_story as story
+    _online(monkeypatch, tmp_path)
+    wished = _maker(monkeypatch, works=ai)
+    mic = "a microphone on an empty stage"
+    place = {"id": "1-right-bb", "show": "Sharry Mann performing live on stage", "scene": "", "articles": [], "search": ["Sharry Mann stage"], "who": "Sharry Mann", "from": "x"}
+    fake = _first_check_says_no(cc, monkeypatch, {"1-right-bb": {"articles": ["Microphone"], "search": ["stage microphone"], "show": mic}})
+    got = story.look([place], cc.root() / "work" / "t", ("Sharry Mann", "Himeesh"))
+    assert wished == [mic] and [x["source"] for x in got["1-right-bb"]][:1] == ["ai" if ai else "commons"]                  # never an AI picture of a real person
+    assert "with nobody in it" in next(x for x in fake.asked if "You check pictures" in x)
+    # another picture of the same person is still them, and has to be a real photo
+    wished.clear()
+    _first_check_says_no(cc, monkeypatch, {"1-right-bb": {"articles": ["Sharry Mann"], "search": ["Sharry Mann"], "show": "Sharry Mann with an award"}})
+    story.look([place], cc.root() / "work" / "t2", ("Sharry Mann", "Himeesh"))
+    assert not wished
+
+
+def test_a_tale_about_somebody_else_is_not_the_guests_own(cc, vw):
+    """"Same drunk father, opposite sons", next to Taapsee: a tale that is told in the clip (2026-12-24)."""
+    assert "say whose story it is" in cc.PLAN_PROMPT and "a tale about somebody else" in vw.JUDGE
 
 
 def test_a_headline_sounds_like_something_a_person_says(cc):

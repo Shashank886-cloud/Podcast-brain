@@ -43,11 +43,13 @@ what they think it is about. Read transcript.txt in this folder: what is said in
 
 For each thumbnail:
 - got: true when the viewer's guess is what this moment of the clip is really about; a small gap is fine. false when they guessed
-  something else, or only a general topic.
+  something else, or only a general topic, or could take a tale about somebody else for {host}'s, the guest's or their family's own.
 - When got is false, make the thumbnail clear, so that the next stranger gets it in a second. Give ONLY what has to change:
-   - hook and accent, when the words are the trouble: at most {max_words} words, plain and concrete, true to the clip, in English. It names the
-     thing it is about: the name of a song, film, book or show goes in quote marks and counts as one word (“3 Peg” written in 5
-     minutes). accent: its one payoff word, copied from it.
+   - hook, accent and lines, when the words are the trouble: at most {max_words} words, plain and concrete, true to the clip, in English. It
+     names the thing it is about: the name of a song, film, book or show goes in quote marks and counts as one word (“3 Peg” written in 5
+     minutes), spelled as on the thumbnail. It has to sound like something a person would say out loud, with no word missing. accent: its
+     one payoff word, copied from it (a name in quote marks is taken whole). lines: the hook broken into 2 or 3 short lines the way one would
+     say it, the accent on a line of its own.
    - {ask}
 - When got is true, the words stay. But when they couldn't make out one of its pictures, or a picture only shows the guest's face a second time,
   give a better picture for that place, and nothing else.
@@ -55,7 +57,7 @@ For each thumbnail:
 
 Answer with one JSON block and nothing after it:
 ```json
-{{"thumbnails": [{{"n": 1, "got": true}}, {{"n": 2, "got": false, "hook": "...", "accent": "..."{shape}}}]}}
+{{"thumbnails": [{{"n": 1, "got": true}}, {{"n": 2, "got": false, "hook": "...", "accent": "...", "lines": ["..."]{shape}}}]}}
 ```"""
 PICTURES = {"prints": "left_picture and right_picture, when the pictures are the trouble, each as below. ",
             "full": "full_picture, when the picture is the trouble, as below. "}
@@ -107,6 +109,7 @@ def _shows(o: dict) -> str:
 
 def _judge(cid: str, work: Path, seen: dict[int, dict]) -> dict[int, dict]:
     """{number: {"got", and what to change}} from a Claude who has read the clip."""
+    from . import clip_covers_names as names
     from . import clip_covers_story as story
     from . import clip_covers_templates as templates
     c = cc.get(cid)
@@ -135,10 +138,13 @@ def _judge(cid: str, work: Path, seen: dict[int, dict]) -> dict[int, dict]:
         o = next((o for o in c["options"] if str(o["n"]) == str(x.get("n"))), None)
         if o and o["n"] in seen:
             new: dict = {"got": x.get("got") is not False}
-            hook, accent = cc.curly(str(x.get("hook") or "")).strip(), cc.curly(str(x.get("accent") or "")).strip()
+            def words(v) -> str:
+                return names.as_checked(cc.curly(str(v or "")).strip(), plan.get("checked_names"))
+            hook, accent, lines = words(x.get("hook")), words(x.get("accent")), x.get("lines")
             if not new["got"]:
                 if hook and hook != o["hook"] and not o.get("own_words") and not templates.words_on(o)[2] and not cc.hook_problem(hook):
-                    new.update(hook=hook, accent=accent if accent and cc.plain(accent) in cc.plain(hook) else hook.split()[-1])
+                    new.update(hook=hook, accent=accent if accent and cc.plain(accent) in cc.plain(hook) else hook.split()[-1],
+                               lines=[words(v) for v in lines][:5] if isinstance(lines, list) else [])
             for side in templates.PICTURES[templates.of(o)]:
                 p = x.get(f"{side}_picture")
                 if isinstance(p, dict) and story.wanted(p) and (not new["got"] or seen[o["n"]]["unclear"]):
@@ -198,7 +204,7 @@ def _change(cid: str, work: Path, todo: dict[int, dict]) -> None:
     got = story.look(places, work / "backdrop", (cc.shown_guest(c), cc.host()), quick=True) if places else {}
     for n, x in todo.items():
         o = cc._opt(cc.get(cid), n)
-        new: dict = {**{k: x[k] for k in ("hook", "accent") if k in x}, **({"lines": []} if "hook" in x else {})}
+        new: dict = {k: x[k] for k in ("hook", "accent", "lines") if k in x}
         found = {p["side"]: got.get(p["id"]) or [] for p in places if p["n"] == n}
         for side, pics in found.items():
             if pics:

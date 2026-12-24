@@ -1031,7 +1031,8 @@ Then work out:
      word that is missed ("Pizza dough became song", "The line nearly cut").
      Tell a small story and leave its question open. Never a vague claim ("Five minutes, billion views": of what?), a general
      topic ("The secret of success"), words that could stand on any clip, or a teaser that hides what it is about ("Nobody knows
-     this"). It may ask, but must never claim something the clip doesn't say. No hashtags, no emojis. Sentence case.
+     this"). It may ask, but must never claim something the clip doesn't say. When the moment is a tale about somebody else (two sons of a drunk
+     father), nobody may take it for {host}'s, the guest's or their family's own: say whose story it is, or choose another moment. No hashtags, no emojis. Sentence case.
    - lines: the hook broken into 2 or 3 short lines the way one would say it, words that belong together on one line and the
      accent on a line of its own (["A news story", "became", "“3 Peg”"]).
    - accent: the payoff word of the hook, copied exactly: ONE word (two only if they can't be split, like "20s" is

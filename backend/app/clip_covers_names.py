@@ -78,6 +78,14 @@ def put_right(plan: dict, typed=(), fetch=None) -> list[str]:
     return used
 
 
+def as_checked(text: str, checked: list[str]) -> str:
+    """New words with the names in quote marks spelled the way they were checked for this clip."""
+    def one(m):
+        best = max(checked or [], key=lambda n: _alike(n, m.group(1)), default="")
+        return f"“{best}”" if best and _alike(best, m.group(1)) >= LIKE[True] else m.group(0)
+    return re.sub(r"“([^”]+)”", one, text)
+
+
 def _swap(text: str, name: str, real: str) -> str:
     return re.sub(re.escape(name), lambda _: real, text, flags=re.I) if real != name else text
 

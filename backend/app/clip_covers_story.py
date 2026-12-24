@@ -156,21 +156,23 @@ def look(places: list[dict], d: Path, here: tuple = (), fetch=None, *, exact: bo
     another = ANOTHER_THING if all(p.get("wide") for p in places) else ANOTHER
     plain = PLAIN + (" It has to be a thing, never a place or an event." if another is ANOTHER_THING else "")
 
+    want = {p["id"]: p for p in places}
+
     def make() -> None:
         began = time.monotonic()
         for attempt in range(2):      # a free AI maker's first try is often turned down by the check: one more, if it is quick
             if attempt and time.monotonic() - began > SCENE_TIME / 2:
                 return
-            still = [p for p in places if not got.get(p["id"]) and not p.get("who") and not _names(p["show"], here)]
+            still = [p for p in want.values() if not got.get(p["id"]) and not p.get("who") and not _names(p["show"], here)]
             made = _scenes(still, d, f"ai{attempt}")
             if not any(made.values()):
                 return
             got.update({k: v for k, v in _check(still, made, d)[0].items() if v})
 
-    # looked for again with what Claude suggests after seeing what was there; then the very thing is made, if it can be; what is empty even
-    # then gets something everybody has photographed
-    for how in ("",) if quick else (SAME, "") if exact else (another, plain, ""):
-        if not how and not quick and not exact:
+    # what nobody has photographed is made, if it can be: it tells the story better than a photo of something else (a disco ball for "a packed
+    # dance floor"). What is empty even then is looked for again with what Claude suggests, at last as something everybody has photographed
+    for i, how in enumerate(("",) if quick else (SAME, "") if exact else (another, plain, "")):
+        if i == 1 and not exact:
             make()
             need = [p for p in need if not got.get(p["id"])]
         if not need:
@@ -184,8 +186,8 @@ def look(places: list[dict], d: Path, here: tuple = (), fetch=None, *, exact: bo
                 found[pid] = found[pid] + pics
         ok, other = _check(need, found, d, suggest=how)
         got.update({k: v for k, v in ok.items() if v})
-        need = [{**p, **{f: v for f, v in other[p["id"]].items() if f != "show" or not exact}} for p in need
-                if not got.get(p["id"]) and p["id"] in other]
+        need = [_instead(p, other[p["id"]], here, exact) for p in need if not got.get(p["id"]) and p["id"] in other]
+        want.update({p["id"]: p for p in need if want[p["id"]].get("who") and not p.get("who")})
     if exact:
         make()
     if lib.busy and notes is not None and not all(got.get(p["id"]) for p in places):
@@ -335,6 +337,15 @@ def _names(text: str, people: tuple) -> bool:
     return any(len(w) > 3 and w in low for name in people for w in (name or "").lower().split())
 
 
+def _instead(p: dict, other: dict, here: tuple, exact: bool) -> dict:
+    """A place with what Claude suggests to look for instead. When nobody has a photo of the person it named, it becomes a place for a thing:
+    that can be made, too, which a real person never is."""
+    new = {**p, **{f: v for f, v in other.items() if f != "show" or not exact}}
+    if p.get("who") and other.get("show") and not exact and not _names(other["show"], (p["who"], *here)):
+        new.update(who="", scene="")
+    return new
+
+
 def _own(p: dict, d: Path, here: tuple) -> list[dict]:
     """A named person's photos from their own folder. Not for the guest or Himeesh: their folders hold the photos of this
     conversation, not the younger or on-stage picture the story needs."""
@@ -439,7 +450,8 @@ Approve a picture ONLY if all of these are true:
    the time of the story: no phone or computer from fifteen years ago for something recent.
 2. It is a real photograph, or looks exactly like one: not a drawing, map, chart, logo, poster, screenshot or document.
 3. It is CLEAR and strong when small: one main subject, sharp and in focus, well lit, not tiny in a busy picture. No AI
-   glitches (warped hands, melted faces, garbled shapes) and no watermark.
+   glitches (warped hands, melted faces, garbled shapes) and no watermark. The small pale star in the lower right corner of a made
+   picture is no reason to say no: it is never seen on the thumbnail.
 4. Nothing in it could embarrass the show: no political rallies, party flags, uniforms, weapons, war, violence, blood, hate
    symbols, nudity or brand names, and no large readable text (the small print of a newspaper is fine). No holy book,
    shrine or symbol of a faith unless the place asks for exactly that one: a Bible is not "an open book".
@@ -449,7 +461,8 @@ Approve a picture ONLY if all of these are true:
    must never stand for the story.
 
 Within each place, put the best picture first: the one that tells this part of the story most exactly to someone who sees it for half a
-second. When a real photo and a made one tell it equally well, the real photo goes first.
+second. A made picture that shows exactly what is wanted goes before a real photo that only comes close (a bus's dashboard for a car's
+steering wheel held in two hands); when both show it equally well, the real photo goes first.
 {suggest}Files: {files}
 
 Answer with JSON only: {{"approved": ["<file name>", ...]{answer}}} (an empty list if none pass)."""
@@ -461,7 +474,7 @@ other searches of 1 or 2 plain English nouns. Those already tried found nothing,
 ANOTHER = """That picture is
 not there, so choose ANOTHER one that tells the same part of the story and surely has good free photos: a plain object,
 place or scene with a well-illustrated article of its own. Counts, arrangements, words on paper and rare moments can't be
-found. Say in "show" what is in it."""
+found. If it was to be a photo of a real person, choose a thing that stands for that moment, with nobody in it. Say in "show" what is in it."""
 ANOTHER_THING = """That picture is
 not there, so choose ANOTHER thing that tells the same part of the story and surely has good free photos: an object, or a row of the
 same object, large and colourful, with a well-illustrated article of its own. Never a place, a building or an event, and no people. Say

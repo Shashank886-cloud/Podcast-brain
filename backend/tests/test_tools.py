@@ -478,23 +478,23 @@ def test_a_picture_flow_made_but_did_not_hand_over_is_fetched(tools, tmp_path, f
     """On a busy Mac Flow's menu opened too slowly: the picture was in Flow, and the bot gave it up and asked the next account."""
     from PIL import Image
     tools.update("flow", {"on": True})
-    grid, asked, made = ["Lassi in a tumbler"], [], True
+    asked, error = [], "Flow's tile menu did not open."
 
     def flow(method, body=None, timeout=0):
         asked.append(method)
         if method == "assets":
-            return [{"name": n, "kind": "image"} for n in grid]
+            return [{"name": n, "kind": "image"} for n in ("White masks lined", "Lassi in a tumbler")]      # the newest first
         if method == "generate":
-            if made:
-                grid.insert(0, "White masks lined")
-            return {"jobs": [{"id": "1", "status": "failed", "error": "Flow's tile menu did not open.", "files": []}]}
+            return {"jobs": [{"id": "1", "status": "queued", "files": []}]}
         if method == "download":
             assert body["assets"] == ["White masks lined"] and body["quality"] == "upscaled"
             f = tmp_path / "clip-01.png"
             Image.new("RGB", (1344, 756)).save(f)
             return {"files": [str(f)]}
-        return {"finished": True, "jobs": [{"id": "1", "status": "failed", "files": []}]}
+        return {"finished": True, "jobs": [{"id": "1", "status": "failed", "error": error, "files": []}]}
     assert tools.make_image("flow", "masks", tmp_path / "d.png", "16:9", http=flow) and (tmp_path / "d.png").exists()
-    assert asked.count("generate") == 1
-    made = False                                                      # really not made: the limit is reached, and nothing old is taken for it
+    assert asked == ["generate", "wait", "assets", "download"]        # nothing is made twice, and the project is only looked through when it has to be
+    asked.clear()
+    error = "You've reached your usage limit. Please try again later."                       # really not made: an old picture isn't taken for it
     assert tools.make_image("flow", "masks", tmp_path / "e.png", "16:9", http=flow) is None and not (tmp_path / "e.png").exists()
+    assert "assets" not in asked and "download" not in asked

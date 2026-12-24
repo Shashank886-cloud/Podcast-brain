@@ -2854,11 +2854,15 @@ def _refresh_drafts() -> None:
 
 
 def redraw_all():
+    from . import clip_covers_viewer as viewer
     for c in load()["clips"]:
         if c["status"] in ("ready", "picked") and c.get("options"):
             for o in c["options"]:
                 try:
+                    said = viewer.said_of(o)           # it is still the same thumbnail, so what a stranger said of it still counts
                     draw_option(c["id"], o["n"])
+                    if said:
+                        viewer._keep(c["id"], {o["n"]: said})
                 except Exception:  # noqa: BLE001 - one cover that can't be drawn doesn't stop the others
                     pass
 

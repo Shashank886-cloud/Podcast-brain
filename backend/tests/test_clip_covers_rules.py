@@ -446,6 +446,8 @@ def test_a_stranger_sees_only_the_thumbnails(cc, vw, pictured, monkeypatch):
     assert not any(o["hook"] in seen["text"] for o in c["options"]) and "Dean" not in seen["text"] and "Putin" not in seen["text"]
     says = {"about": "The threat of a nuclear war", "sure": 4, "unclear": "", "got": True}
     assert [vw.said_of(o) for o in c["options"]] == [says] * 3 == [o["viewer"] for o in cc.status()["clips"][0]["options"]]
+    cc.redraw_all()                                                            # after an update: the same thumbnails, only drawn again
+    assert [bool(o["viewer"]) for o in cc.status()["clips"][0]["options"]] == [True] * 3
     cc.set_words(pictured, 1, "Other words", "words")                          # another thumbnail now: nobody has looked at it yet
     assert [bool(o["viewer"]) for o in cc.status()["clips"][0]["options"]] == [False, True, True]
     # the second one has read the clip, and is told what the stranger said

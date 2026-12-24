@@ -154,8 +154,11 @@ def look(places: list[dict], d: Path, here: tuple = (), fetch=None, *, exact: bo
     got = {p["id"]: _own(p, d, here) for p in places}
     need = [p for p in places if not got[p["id"]]]
     another = ANOTHER_THING if all(p.get("wide") for p in places) else ANOTHER
-    # looked for again with what Claude suggests after seeing what was there, at last something everybody has photographed
-    for how in ("",) if quick else (SAME, "") if exact else (another, PLAIN + (" It has to be a thing, never a place or an event." if another is ANOTHER_THING else ""), ""):
+    from . import tools
+    plain = PLAIN + (" It has to be a thing, never a place or an event." if another is ANOTHER_THING else "")
+    # looked for again with what Claude suggests after seeing what was there; at last something everybody has photographed, unless the
+    # very thing can be made
+    for how in ("",) if quick else (SAME, "") if exact else (another, "") if tools.switched_on("ai_image") else (another, plain, ""):
         if not need:
             break
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
@@ -171,9 +174,12 @@ def look(places: list[dict], d: Path, here: tuple = (), fetch=None, *, exact: bo
                 if not got.get(p["id"]) and p["id"] in other]
     if lib.busy and notes is not None and not all(got.get(p["id"]) for p in places):
         notes.append("The free picture library was too busy to answer everything, so trying again later may find more.")
-    for attempt in range(0 if quick else 2):      # a free AI maker's first try is often turned down by the check: one more
+    began = time.monotonic()
+    for attempt in range(0 if quick else 2):      # a free AI maker's first try is often turned down by the check: one more, if it is quick
+        if attempt and time.monotonic() - began > SCENE_TIME / 2:
+            break
         still = [p for p in places if not got.get(p["id"]) and not p.get("who") and not _names(p["show"], here)]
-        made = {p["id"]: _made(p, d, f"ai{attempt}") for p in still}
+        made = _scenes(still, d, f"ai{attempt}")
         if not any(made.values()):
             break
         got.update({k: v for k, v in _check(still, made, d)[0].items() if v})
@@ -374,13 +380,14 @@ def _photographs(p: dict, d: Path, lib: _Free) -> list[dict]:
     return out
 
 
-def _scenes(places: list[dict], d: Path) -> dict[str, list[dict]]:
-    """The exact pictures Claude described, made with AI one after the other for as long as there is time, one for each cover first."""
+def _scenes(places: list[dict], d: Path, tag: str = "scene") -> dict[str, list[dict]]:
+    """Pictures made with AI, one after the other for as long as there is time, one for each cover first: the exact one Claude described
+    ("scene"), else what the place wants."""
     end, out, had = time.monotonic() + SCENE_TIME, {}, set()
     for p in sorted(places, key=lambda p: (p["id"].split("-")[0] in had, had.add(p["id"].split("-")[0]))[0]):
         if time.monotonic() > end:
             break
-        out[p["id"]] = _made({**p, "show": p["scene"]}, d, "scene")
+        out[p["id"]] = _made({**p, "show": p.get("scene") or p["show"]}, d, tag)
     return out
 
 

@@ -447,6 +447,7 @@ def seconds_of(video: Path) -> float:
 
 def _make(cid: str):
     from . import clip_covers_earlier as earlier
+    from . import clip_covers_names as names
     from . import clip_covers_progress as progress
     from . import clip_covers_stills
     from . import clip_covers_story
@@ -514,7 +515,7 @@ def _make(cid: str):
     clip_covers_story.clear_old(get(cid))
     _update(cid, status="ready", finished_at=now(),
             message=f"Three covers are ready. The mood: {plan['mood']}; the topic: {PILLARS[plan['pillar']]['label'].lower()}. "
-                    f"Swap anything, then pick one.{unseen}{_missing(get(cid))}")
+                    f"Swap anything, then pick one.{names.reminder(plan.get('checked_names') or [])}{unseen}{_missing(get(cid))}")
 
 
 def _find_pictures(cid: str, plan: dict, work: Path, guest: str, have: dict | None = None, template: str | None = None) -> dict:
@@ -981,6 +982,9 @@ interview, out on the same day in the same design, got 366,000 and 1,500 views, 
      leaves open. Strong: a person, place, event, thing or figure people know; something nobody expects; one concrete story.
      Weak: advice, a general topic, an opinion anybody could have.
 
+   names: every name you use in a hook, each {{"name": "Aate Di Chiri", "what": "song", "by": "Sharry Mann"}}. what: song, film, show, book,
+     person, place, company or event; by: who made it ("" if nobody did). The bot looks up how they are really spelled.
+
 Then work out:
 1. mood: the clip's emotional angle, one of {moods}.
    pillar: what the clip is about, one of: {pillars}. This sets the colour of the cover's words.
@@ -1046,7 +1050,7 @@ Then work out:
 Answer with one JSON block and nothing after it:
 ```json
 {{"subject": {{"is": "...", "known": "...", "why": "..."}},
-  "moments": [{{"time": "0:00", "until": "0:00", "what": "...", "pull": "..."}}],
+  "moments": [{{"time": "0:00", "until": "0:00", "what": "...", "pull": "..."}}], "names": [{{"name": "...", "what": "...", "by": "..."}}],
   "mood": "...", "pillar": "...", "why": "...", "line": "...", "guest": "...",
   "backdrop": {{"famous": [], "scene_ideas": [{{"picture": "...", "from": "..."}}], "scene_search": ""}},
   "options": [{{"moment": {{"time": "0:00", "until": "0:00", "what": "..."}}, "layout": "duo", "hook": "...", "lines": ["..."],
@@ -1247,6 +1251,7 @@ def _fix_hooks(plan: dict, folder: Path, typed: dict) -> None:
 
 
 def _plan(cid: str, work: Path) -> dict:
+    from . import clip_covers_names
     from . import clip_covers_story
     from . import clip_covers_templates as templates
     c = get(cid)
@@ -1287,6 +1292,7 @@ def _plan(cid: str, work: Path) -> dict:
                               quote_shape=f"    {templates.SHAPE['quote']},\n" if template == "quote" else "",
                               pillars="; ".join(f"{k} ({v['about']})" for k, v in PILLARS.items()), expressions=", ".join(EXPRESSIONS))
     plan = with_typed(_json(_ask(folder, text)))
+    plan["checked_names"] = clip_covers_names.put_right(plan, typed)
     for _ in range(MAX_FIX_TURNS):
         probs = check_plan(plan, st, c)
         if not probs:
@@ -1294,6 +1300,7 @@ def _plan(cid: str, work: Path) -> dict:
         plan = with_typed(_json(_ask(folder, text + "\n\nYour last answer was:\n```json\n" + json.dumps(plan, ensure_ascii=False)
                                      + "\n```\nYour plan has these problems. Fix them and answer with the whole plan again as one JSON block:\n"
                                      + "\n".join(f"- {x}" for x in probs))))
+        plan["checked_names"] = clip_covers_names.put_right(plan, typed)
     _fix_hooks(plan, folder, typed)
     hard = [x for x in check_plan(plan, st, c, parts=False) if "hook" in x or "layout" in x or "exactly" in x or x.startswith("mood")]
     if plan.get("pillar") not in PILLARS:

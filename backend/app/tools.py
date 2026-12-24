@@ -878,7 +878,8 @@ def _free_image(tid: str, prompt: str, dest: Path, aspect: str, key: str, http=N
 
 # Always asked wide with the subject in the middle: a print shows only the middle, and the Gemini star in the corner stays outside it.
 FLOW_PICTURE = ("Realistic wide photograph, as if taken by a professional photographer: {what}. The subject is exactly in the middle of the frame, "
-                "large, sharp and complete; the left and right quarters of the picture are calm and darker. Natural, cinematic light. No text, "
+                "large, sharp, complete and brightly lit, with strong contrast, so it is understood when the picture is only two centimetres wide; the "
+                "left and right quarters of the picture are calm and darker. Natural, cinematic light. No text, "
                 "no letters, no logos, no number plates, and nobody's face can be recognised.")
 
 

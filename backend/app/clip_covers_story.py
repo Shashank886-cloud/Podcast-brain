@@ -32,7 +32,8 @@ from .clip_covers_youtube import STORIES, card_crop, print_size
 SIDES = ("left", "right")
 PLACES = (*SIDES, "full")     # "full": the one picture behind them both, in the "Full picture" template
 ASK = """story: the story the two photo prints at the BOTTOM of the YouTube thumbnail tell, one of: {stories}. Look for a
-     change first: where the guest, their family or the thing they talk about was, and where it is now. It makes the
+     change first: where the guest, their family or the thing they talk about was, and where it is now; or how something began and
+     what came of it ("beginning to result": an empty page, then the party the song became). It makes the
      strongest thumbnail: the left print is the "before", in black and white, and an arrow runs to the right one, the
      "after". The clip must really tell it, in that order. Only when it tells none: "two sides", two concrete things the
      clip is about.
@@ -56,7 +57,7 @@ ASK = """story: the story the two photo prints at the BOTTOM of the YouTube thum
          award"). At most one of the two prints shows the guest, and never {host}.
        * scene: only when the strongest picture for this part of the story is one no photo library has (three glasses of whisky on
          the open boot of a car, people dancing behind it): that picture, described exactly, for an AI picture maker: what is in
-         the middle, what is behind it, the light. Things and places; people only from behind and out of focus, never the guest,
+         the middle, what is behind it, the light, and where it is (a Punjabi wedding, a street in Mumbai: this show is Indian). Things and places; people only from behind and out of focus, never the guest,
          {host} or anyone real, and no text. "" when an ordinary photo tells it as well.
        * from: the exact words in the transcript it comes from.
      The three options use different pictures."""
@@ -417,7 +418,8 @@ Approve a picture ONLY if all of these are true:
    symbols, nudity or brand names, and no large readable text (the small print of a newspaper is fine). No holy book,
    shrine or symbol of a faith unless the place asks for exactly that one: a Bible is not "an open book".
 5. People: where a place names a real person, it must be a real photo of that person; go by its title, not by the
-   face. Large and clear on their own is best; the sponsors' wall behind them at an event is fine. Anywhere else there are no recognisable faces (from behind, far away or out of focus is fine): a stranger's face
+   face. It has to show the occasion the place asks for (on a stage, with an award, years ago): just another picture of the guest's face
+   is a no, because their face is on the thumbnail already. Large and clear on their own is best; the sponsors' wall behind them at an event is fine. Anywhere else there are no recognisable faces (from behind, far away or out of focus is fine): a stranger's face
    must never stand for the story.
 
 Within each place, put the best picture first: the one that tells this part of the story most exactly to someone who sees it for half a

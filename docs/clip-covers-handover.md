@@ -95,6 +95,7 @@ sources), asked for samples first, corrected them, and said "great". What came o
 | Rule | How |
 |---|---|
 | **Name what the clip is really about** (the song, person, place, event, figure) before designing anything | `subject` in the plan; the pictures show that very thing, never something that only shares a word with it |
+| **Names are spelled as they are.** The transcript has what they sound like: Sharry Mann's song “Aate Di Chiri” came out as “Aate Di Chidi”, which is a film | `clip_covers_names`: songs in Apple's public catalogue, the rest in Wikipedia; the page asks the editor to check them |
 | **Three different true moments,** not three wordings of one. In 363 recent clips of 14 Indian podcast channels, which moment is shown mattered more than how it looks | `moments`, `_moment_problems` |
 | **At most 5 words** (it was 4). The name of a song or a film goes in quote marks, counts as one word and keeps its own language, in Latin letters | `words`, `NAMED`, `hook_problem`; the page counts the same way (`wordCount`) |
 | **Expressions from the moment itself,** fitting what is told there | `at_moments`, `guest_face`, `host_face`, `_fresh`, `NEAR` |
@@ -107,8 +108,8 @@ sources), asked for samples first, corrected them, and said "great". What came o
 
 **The stranger** (`clip_covers_viewer.py`): one Claude gets nothing but the three small thumbnails, in a folder of their own, and says what each
 clip seems to be about, how sure it is (1 to 5) and what it didn't understand. A second one, who has read the clip, says whether that is
-right. A thumbnail the stranger didn't get is made clearer once (words, pictures or both); if that doesn't help, the first version comes
-back and the page says so. Words the editor typed are never changed. It is the opinion of an AI, not a test with viewers: YouTube Studio's own
+right. A thumbnail the stranger didn't get is made clearer once (words, pictures or both), and so is a picture they couldn't make out; if that
+doesn't help, the first version comes back and the page says so. Words the editor typed are never changed. It is the opinion of an AI, not a test with viewers: YouTube Studio's own
 "Test and compare" is that.
 
 ## The designer's master prompt (YouTube thumbnails)

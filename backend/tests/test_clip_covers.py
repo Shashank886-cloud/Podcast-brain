@@ -43,10 +43,11 @@ def cc(tmp_path, monkeypatch):
     monkeypatch.setenv("PB_TOOLS", str(tmp_path / "tools.json"))
     monkeypatch.setenv("PB_TRANSCRIBE_WORKER", str(HERE / "fake_whisper.py"))
     monkeypatch.setenv("PB_TRANSCRIBE_ENGINE", "faster")
-    from app import clip_covers, clip_covers_stills, clip_covers_story, reel_broll
+    from app import clip_covers, clip_covers_names, clip_covers_stills, clip_covers_story, reel_broll
     monkeypatch.setattr(clip_covers_stills, "_look", lambda *a: [])        # those clips aren't real videos (test_clip_covers_stills.py)
     monkeypatch.setattr(reel_broll, "from_commons", lambda *a, **k: [])   # never online in tests
     monkeypatch.setattr(clip_covers_story, "_web", lambda url: {})
+    monkeypatch.setattr(clip_covers_names, "_web", lambda url: {})
     monkeypatch.setattr(clip_covers_story, "PAUSE", 0)
     monkeypatch.setattr(clip_covers, "_matte", _once(clip_covers._matte))
     monkeypatch.setattr(clip_covers, "_ask", _nobody)                      # and Claude is never really asked

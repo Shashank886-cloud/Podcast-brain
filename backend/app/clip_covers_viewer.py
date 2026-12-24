@@ -49,6 +49,8 @@ For each thumbnail:
      thing it is about: the name of a song, film, book or show goes in quote marks and counts as one word (“3 Peg” written in 5
      minutes). accent: its one payoff word, copied from it.
    - {ask}
+- When got is true, the words stay. But when they couldn't make out one of its pictures, or a picture only shows the guest's face a second time,
+  give a better picture for that place, and nothing else.
   Never touch the words of a thumbnail marked "the editor's own words".
 
 Answer with one JSON block and nothing after it:
@@ -137,10 +139,10 @@ def _judge(cid: str, work: Path, seen: dict[int, dict]) -> dict[int, dict]:
             if not new["got"]:
                 if hook and hook != o["hook"] and not o.get("own_words") and not templates.words_on(o)[2] and not cc.hook_problem(hook):
                     new.update(hook=hook, accent=accent if accent and cc.plain(accent) in cc.plain(hook) else hook.split()[-1])
-                for side in templates.PICTURES[templates.of(o)]:
-                    p = x.get(f"{side}_picture")
-                    if isinstance(p, dict) and story.wanted(p):
-                        new[side] = story.wanted(p)
+            for side in templates.PICTURES[templates.of(o)]:
+                p = x.get(f"{side}_picture")
+                if isinstance(p, dict) and story.wanted(p) and (not new["got"] or seen[o["n"]]["unclear"]):
+                    new[side] = story.wanted(p)
             out[o["n"]] = new
     return out
 
@@ -153,9 +155,9 @@ def check(cid: str, work: Path) -> str:
         return ""
     judged = _judge(cid, work, seen)
     _keep(cid, {n: {**s, "got": judged.get(n, {}).get("got", s["sure"] >= 3)} for n, s in seen.items()})
-    todo = {n: x for n, x in judged.items() if not x["got"] and set(x) - {"got"}}
+    todo = {n: x for n, x in judged.items() if set(x) - {"got"}}
     if todo:
-        cc._update(cid, message="A stranger didn't get " + cc._and([f"thumbnail {n}" for n in sorted(todo)]) + " at first sight: making "
+        cc._update(cid, message="Something was unclear to a stranger on " + cc._and([f"thumbnail {n}" for n in sorted(todo)]) + ": making "
                    + ("it" if len(todo) == 1 else "them") + " clearer…")
         before = {o["n"]: o for o in cc.get(cid)["options"] if o["n"] in todo}
         _change(cid, work, todo)
@@ -164,7 +166,7 @@ def check(cid: str, work: Path) -> str:
         _keep(cid, {n: {**s, "got": s["sure"] >= 3} for n, s in again.items() if n not in worse})
         for n in worse:                                # it only got less clear, or nobody could look: the first one comes back
             cc.draw_option(cid, n, {k: before[n].get(k) for k in ("hook", "accent", "lines", "said", "left", "right", "full", "wanted")})
-            _keep(cid, {n: {**seen[n], "got": False}})
+            _keep(cid, {n: {**seen[n], "got": todo[n]["got"]}})
     still = [f"thumbnail {o['n']}" for o in cc.get(cid)["options"] if (said_of(o) or {}).get("got") is False]
     return f" A stranger couldn't tell what {cc._and(still)} {'is' if len(still) == 1 else 'are'} about: look at the words and pictures there first." if still else ""
 

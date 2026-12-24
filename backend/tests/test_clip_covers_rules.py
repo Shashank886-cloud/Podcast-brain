@@ -608,3 +608,59 @@ def test_claude_says_where_the_thing_is_on_a_full_picture(cc, monkeypatch, tmp_p
     assert '"at"' in fake.asked[0] and "main thing" in fake.asked[0]
     for odd in (None, "x", [1, 2], [0, 0, 0, 0], [-1, 0, .5, .5], ["a", 1, 1, 1]):
         assert story._box(odd) is None
+
+
+def test_how_something_began_and_what_came_of_it_is_a_story_with_an_arrow(cc):
+    """The sample he liked best: an empty page, black and white, then three pegs on a car boot with people dancing behind them."""
+    from app import clip_covers_story as story
+    o = {"story": "Beginning to result", "left_picture": {"show": "an empty page", "articles": ["Paper"]}, "right_picture": {"show": "a party", "articles": ["Party"]}}
+    assert story.problems(o, 1) == []
+    story.tidy(o)
+    assert cc._story_of(o, 1, {})["arrow"] is True and "beginning to result" in story.ASK
+
+
+# ------------------------------------------------------------------ names, spelled as they are
+
+@pytest.fixture()
+def nm(cc):
+    from app import clip_covers_names
+    return clip_covers_names
+
+
+def test_a_song_is_spelled_as_its_singer_spells_it(cc, nm):
+    """The transcript has what it sounds like: "Aate Di Chidi" is a film, Sharry Mann's song is "Aate Di Chiri"."""
+    asked = []
+
+    def web(url):
+        asked.append(url)
+        return {"results": [{"trackName": x} for x in ("Yaar Anmule", "3 Peg (From \"3 Peg\")", "Aate Di Chiri", "Hostel")]} if "itunes" in url else \
+            {"query": {"search": [{"title": x} for x in ("Aate Di Chidi", "Amrit Maan", "Sultan (2016 film)")]}}
+    assert nm.spelled("Aate Di Chidi", "song", "Sharry Mann", web) == "Aate Di Chiri" and "Sharry+Mann" in asked[0]
+    assert nm.spelled("Teen Peg Remix Version", "song", "Sharry Mann", web) == "Teen Peg Remix Version"         # nothing like it: as it was
+    assert nm.spelled("Sultaan", "film", "", web) == "Sultan"
+
+    def gone(url):
+        raise OSError("no internet")
+    assert nm.spelled("Aate Di Chidi", "song", "Sharry Mann", gone) == "Aate Di Chidi"
+    plan = {"names": [{"name": "Aate Di Chidi", "what": "song", "by": "Sharry Mann"}, {"name": "Not used", "what": "film", "by": ""}, "odd"],
+            "options": [{"hook": "Pizza boy inspired “Aate Di Chidi”", "accent": "“Aate Di Chidi”", "lines": ["Pizza boy", "inspired", "“Aate Di Chidi”"]},
+                        {"hook": "My own “Aate Di Chidi”", "accent": "own", "lines": []}, {"hook": "World War 3?", "accent": "3?"}]}
+    assert nm.put_right(plan, {2: {}}, web) == ["Aate Di Chiri"]
+    assert plan["options"][0] == {"hook": "Pizza boy inspired “Aate Di Chiri”", "accent": "“Aate Di Chiri”", "lines": ["Pizza boy", "inspired", "“Aate Di Chiri”"]}
+    assert plan["options"][1]["hook"] == "My own “Aate Di Chidi”"                                              # typed by the editor
+    assert nm.reminder(["3 Peg"]) == " Check how this name is spelled: “3 Peg”." and nm.reminder([]) == ""
+
+
+def test_an_unclear_picture_is_replaced_even_when_the_point_came_across(cc, vw, pictured, monkeypatch, tmp_path):
+    """The bot's first trial: the stranger got it, but could not make out the newspaper."""
+    _online(monkeypatch, tmp_path)
+    fake = FakeClaude(cc, [])
+    fake.guesses = [[_guess(1, "The threat of a nuclear war", 4, "the left picture is blurry"), _guess(2, "War", 4), _guess(3, "War", 4)], [_guess(1, "The threat of a nuclear war", 5)]]
+    better = {"show": "a folded newspaper", "articles": ["Newspaper"], "search": ["newspaper"], "who": "", "from": "x"}
+    fake.verdicts = [[{"n": 1, "got": True, "hook": "Other words", "accent": "words", "left_picture": better}, {"n": 2, "got": True, "left_picture": better}, {"n": 3, "got": True}]]
+    monkeypatch.setattr(cc, "_ask", fake)
+    before = cc.get(pictured)["options"]
+    vw.check(pictured, cc.root() / "work" / pictured)
+    now = cc.get(pictured)["options"]
+    assert now[0]["hook"] == before[0]["hook"] and now[0]["left"]["file"] != before[0]["left"]["file"] and vw.said_of(now[0])["sure"] == 5
+    assert now[1]["left"] == before[1]["left"]                                                                  # nothing was unclear there

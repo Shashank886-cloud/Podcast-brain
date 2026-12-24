@@ -43,7 +43,7 @@ DEFAULT_COLOURS = "white-red"
 BOXES = {"main": "the main word", "first": "the first line"}
 # The stories two supporting pictures can tell (section 7 of the prompt), and whether an arrow joins them.
 STORIES = {"failure to success": True, "old to new": True, "middle class to wealth": True, "rejection to success": True,
-           "movie to real life": True, "two sides": False}
+           "movie to real life": True, "beginning to result": True, "two sides": False}
 
 FACE_H, FACE_TOP = 330, 124               # both faces, always the same size: close, with the hair just inside the frame
 SPOTS = {"guest": 208, "host": 1118}      # face centres

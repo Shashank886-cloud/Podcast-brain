@@ -125,9 +125,11 @@ def place_id(n: int, side: str) -> str:
 
 
 def clear_old(c: dict) -> None:
-    """After new covers are made: the pictures of the covers they replaced go. The editor's own pictures stay."""
+    """After new covers are made: the pictures of the covers they replaced go, unless a kept cover needs them. The editor's own pictures
+    stay."""
+    from . import clip_covers_earlier as earlier
     keep = {Path(x["file"]).name for sup in (c.get("backdrop") or {}).get("support") or [] for side in PLACES for x in sup.get(side) or []}
-    keep |= {Path(o[side]["file"]).name for o in c.get("options") or [] for side in PLACES if o.get(side)}
+    keep |= {Path(o[side]["file"]).name for o in c.get("options") or [] for side in PLACES if o.get(side)} | earlier.pictures_in_use(but=c["id"])
     for f in (cc.root() / "work" / c["id"] / "backdrop").glob("s*-*"):
         if f.name.startswith(("story-", "sheet-")) and "-mine-" not in f.name and f.name not in keep:
             f.unlink(missing_ok=True)

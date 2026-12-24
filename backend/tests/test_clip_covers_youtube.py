@@ -543,8 +543,13 @@ def test_new_covers_clear_the_old_pictures_but_keep_the_editors(cc, pictured, mo
     monkeypatch.setattr(cc, "_ask", FakeClaude(cc, [p]))
     cc.make(pictured, background=False)
     names = {f.name for f in d.glob("story-*")}
-    assert cc.get(pictured)["status"] == "ready" and old and not old & names
-    assert [n for n in names if "-mine-" in n]
+    assert cc.get(pictured)["status"] == "ready" and old and old < names        # the covers they are on can be loaded back
+    from app import clip_covers_earlier as earlier
+    for k in earlier.listed():
+        earlier.forget(k["id"])
+    story.clear_old(cc.get(pictured))
+    names = {f.name for f in d.glob("story-*")}
+    assert not old & names and [n for n in names if "-mine-" in n]
 
 
 def test_a_clip_switched_to_the_other_format_gets_its_pictures(cc, pictured, monkeypatch):

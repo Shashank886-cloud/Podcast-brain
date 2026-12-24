@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import actions, change_request, derive, drive, search, store
 from . import episodes as new_episode
-from . import activity, carousel_images, clip_covers, crossep, episode_delete, guest_words, media, production_replace, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
+from . import activity, carousel_images, clip_covers, clip_covers_earlier, crossep, episode_delete, guest_words, media, production_replace, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
 from .engine import auto as engine_auto, orchestration as engine_orch, production as engine_prod, settings as engine_settings
 from .engine import dryrun as engine_dryrun, merge as engine_merge, plan as engine_plan, runner as engine_runner
 
@@ -823,6 +823,27 @@ def covers_file(path: str, small: bool = False):
         raise HTTPException(404, str(e))
 
 
+@app.get("/api/clip-covers/earlier")
+def covers_earlier():
+    """The covers worked on before, which can be loaded back onto the page."""
+    return {"kept": clip_covers_earlier.listed()}
+
+
+@app.post("/api/clip-covers/earlier/{kid}/load")
+def covers_earlier_load(kid: str):
+    return _covers(clip_covers_earlier.load_back, kid)
+
+
+@app.post("/api/clip-covers/earlier/{kid}/name")
+def covers_earlier_name(kid: str, body: dict = Body(...)):
+    return {"kept": _covers(clip_covers_earlier.rename, kid, str(body.get("name") or ""))}
+
+
+@app.post("/api/clip-covers/earlier/{kid}/remove")
+def covers_earlier_remove(kid: str):
+    return {"kept": _covers(clip_covers_earlier.forget, kid)}
+
+
 @app.post("/api/clip-covers/{cid}/make")
 def covers_make(cid: str):
     return _covers(clip_covers.make, cid)
@@ -940,6 +961,12 @@ def covers_words(cid: str, n: int, body: dict = Body(...)):
 @app.post("/api/clip-covers/{cid}/{n}/layout")
 def covers_layout(cid: str, n: int, body: dict = Body(...)):
     return _covers(clip_covers.set_layout, cid, n, str(body.get("layout") or ""))
+
+
+@app.post("/api/clip-covers/{cid}/{n}/name")
+def covers_name(cid: str, n: int, body: dict = Body(...)):
+    """A name for one cover, to find it again later."""
+    return _covers(clip_covers_earlier.rename_cover, cid, n, str(body.get("name") or ""))
 
 
 @app.post("/api/clip-covers/{cid}/{n}/pick")

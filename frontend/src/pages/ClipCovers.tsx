@@ -1,6 +1,6 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
-import { Check, Download, FolderSearch, ImagePlus, RefreshCw, Shuffle, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { Archive, Check, Download, FolderOpen, FolderSearch, ImagePlus, Pencil, RefreshCw, Shuffle, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react'
 import { get, post, type R } from '../api'
 import { Card, Collapse, Empty, ErrorBox, H2, Loading, PageHeader } from '../ui'
 
@@ -22,7 +22,7 @@ function useAct() {
   const [err, setErr] = useState<string | null>(null)
   const run = async (url: string, body?: unknown) => {
     setBusy(true); setErr(null)
-    try { await post(url, body); await qc.invalidateQueries({ queryKey: ['clip-covers'] }); return true } catch (e) { setErr(e instanceof Error ? e.message : String(e)); return false } finally { setBusy(false) }
+    try { const got = await post<R>(url, body); await qc.invalidateQueries({ queryKey: ['clip-covers'] }); return got ?? {} } catch (e) { setErr(e instanceof Error ? e.message : String(e)); return null } finally { setBusy(false) }
   }
   /** Send one of the editor's own pictures: the file itself is the request's body. */
   const send = async (url: string, file: File) => {
@@ -76,6 +76,13 @@ const download = (url: string) => {
   a.remove()
 }
 
+/** Bring one cover on the page into view, and light it up for a moment. */
+const showCover = (cid: string, n: number) => window.setTimeout(() => {
+  const el = document.getElementById(`cover-${cid}-${n}`)
+  el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  el?.animate([{ boxShadow: '0 0 0 5px #F0C02F' }, { boxShadow: '0 0 0 5px #F0C02F', offset: 0.7 }, { boxShadow: '0 0 0 5px transparent' }], { duration: 2600 })
+}, 80)
+
 const btn = 'inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12.5px] font-semibold hover:border-accent disabled:opacity-50'
 
 const MAKES_ORDER = ['reel', 'youtube', 'both']
@@ -95,6 +102,30 @@ function MakesToggle({ value, labels, disabled, onPick, label }: { value: string
   )
 }
 const primary = 'inline-flex items-center gap-1.5 rounded-lg bg-accent-strong px-3.5 py-2 text-[13.5px] font-semibold text-on-accent hover:opacity-90 disabled:opacity-50'
+
+/** What a cover is called, with a pencil to call it something else. Without a name of its own it goes by its headline. */
+function Named({ id, name, shown, url, act }: { id: string; name: string; shown?: string; url: string; act: ReturnType<typeof useAct> }) {
+  const [typing, setTyping] = useState(false)
+  const [text, setText] = useState('')
+  const field = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (typing) field.current?.select() }, [typing])      // the old name is marked, so typing replaces it
+  if (typing) {
+    return (
+      <form className="flex items-center gap-1.5" onSubmit={async (e) => { e.preventDefault(); if (await act.run(url, { name: text })) setTyping(false) }}>
+        <label className="sr-only" htmlFor={id}>Name of this thumbnail</label>
+        <input id={id} ref={field} value={text} maxLength={60} disabled={act.busy} onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Escape') setTyping(false) }} className="min-w-0 flex-1 rounded-lg border border-line bg-canvas px-2 py-1 text-[13.5px] font-semibold" />
+        <button type="submit" disabled={act.busy} className={btn}>Save</button>
+      </form>
+    )
+  }
+  return (
+    <div className="flex items-start gap-1">
+      <span className="min-w-0 break-words text-[14px] font-semibold">{shown || name}</span>
+      <button type="button" aria-label={`Rename ${name}`} title="Rename" onClick={() => { setText(name); setTyping(true) }} className="mt-0.5 shrink-0 rounded p-0.5 text-muted hover:text-ink"><Pencil size={13} aria-hidden /></button>
+    </div>
+  )
+}
 
 function Path({ p }: { p: string }) {
   return <code className="break-all rounded bg-surface-2 px-1.5 py-0.5 text-[12.5px]">{p}</code>
@@ -142,7 +173,7 @@ function Folders({ d }: { d: R }) {
 }
 
 function Look({ d }: { d: R }) {
-  const samples = useQuery({ queryKey: ['clip-covers-samples', (d.clips as R[]).length], queryFn: () => get<R>('/api/clip-covers/samples') })
+  const samples = useQuery({ queryKey: ['clip-covers-samples', (d.clips as R[]).filter((c) => !c.loaded).length], queryFn: () => get<R>('/api/clip-covers/samples') })
   const s = samples.data as R | undefined
   const pillars = d.pillars as Record<string, R>
   return (
@@ -172,7 +203,7 @@ function Fonts({ d }: { d: R }) {
   // they would look". Each font is shown on the newest clip's first cover; the main words sit on a highlight box.
   const act = useAct()
   const qc = useQueryClient()
-  const samples = useQuery({ queryKey: ['clip-covers-font-samples', (d.clips as R[]).length], queryFn: () => get<R>('/api/clip-covers/font-samples') })
+  const samples = useQuery({ queryKey: ['clip-covers-font-samples', (d.clips as R[]).filter((c) => !c.loaded).length], queryFn: () => get<R>('/api/clip-covers/font-samples') })
   const s = samples.data as R | undefined
   const faces = d.typefaces as Record<string, R>
   const current = d.settings.typeface as string
@@ -376,7 +407,7 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
   const base = `/api/clip-covers/${c.id}/${o.n}`
   const toggle = (k: 'words' | 'host' | 'guest') => setOpen(open === k ? '' : k)
   return (
-    <div className={`rounded-2xl border p-3 ${saved ? 'border-go ring-2 ring-go/30' : 'border-line'}`} data-testid={`cover-${c.number}-${o.n}`}>
+    <div id={`cover-${c.id}-${o.n}`} className={`rounded-2xl border p-3 ${saved ? 'border-go ring-2 ring-go/30' : 'border-line'}`} data-testid={`cover-${c.number}-${o.n}`}>
       {tube && <>
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <div className="text-[12px] font-semibold uppercase tracking-wide text-muted">YouTube thumbnail</div>
@@ -388,7 +419,8 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
         <div className={`${tube ? 'mt-2 ' : ''}text-[12px] font-semibold uppercase tracking-wide text-muted`}>Reel cover</div>
         {o.draft ? <img src={fileUrl(o.draft)} alt={`Instagram cover ${o.n}: ${o.hook}`} className="mt-1 w-full rounded-lg bg-black" /> : <div className="mt-1 aspect-[9/16] rounded-lg bg-surface-2" />}
       </>}
-      <div className="mt-2 text-[14px] font-semibold">“{o.hook}”</div>
+      <div className="mt-2"><Named id={`name-${c.id}-${o.n}`} name={o.name || o.hook} shown={o.name || `“${o.hook}”`} url={`${base}/name`} act={act} /></div>
+      {o.name && <div className="text-[13px]">“{o.hook}”</div>}
       {template === 'quote' && o.says?.from && <div className="text-[12.5px] text-muted">Said in the clip: “{o.says.from}”</div>}
       {template === 'quote' && o.says?.checked && !o.says.quote && <div className="text-[12.5px] text-muted">No quote marks, because {c.guest || 'the guest'} doesn't say this in the clip.</div>}
       {o.checks && <TextChecks checks={Object.fromEntries(Object.entries(o.checks as R).filter(([f]) => shows(c, f === 'instagram' ? 'reel' : 'youtube')))} />}
@@ -526,11 +558,40 @@ function WhoIsHost({ c, d, act }: { c: R; d: R; act: ReturnType<typeof useAct> }
   )
 }
 
-function Clip({ c, d }: { c: R; d: R }) {
-  const act = useAct()
+/** What should change, in the editor's own words: on all the covers here or on one. children: the other buttons in the same row. */
+function Ask({ c, d, act, children }: { c: R; d: R; act: ReturnType<typeof useAct>; children?: ReactNode }) {
   const [asking, setAsking] = useState(false)
   const [words, setWords] = useState('')
   const [which, setWhich] = useState<number>(0)          // 0: all of them
+  const covers = (c.options || []) as R[]
+  return (
+    <>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {covers.length > 0 && <button disabled={act.busy || d.busy} onClick={() => setAsking(!asking)} className={btn}>Ask for changes</button>}
+        {children}
+      </div>
+      {asking && (
+        <div className="mt-3">
+          <label className="text-[13px] font-semibold" htmlFor={`ch-${c.id}`}>What should change? Only what you ask for changes; everything else stays as it is.</label>
+          <textarea id={`ch-${c.id}`} value={words} onChange={(e) => setWords(e.target.value)} rows={3}
+            className="mt-1 w-full rounded-xl border border-line bg-canvas p-2 text-[14px]" placeholder="For example: change only the bottom right picture to a full stadium. Hinglish is fine too." />
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {covers.length > 1 && <label className="text-[12.5px] text-muted">On{' '}
+              <select value={which} onChange={(e) => setWhich(Number(e.target.value))} className="rounded-lg border border-line bg-canvas px-2 py-1.5 text-[12.5px] font-semibold text-ink">
+                <option value={0}>all three covers</option>{covers.map((o) => <option key={o.n} value={o.n}>cover {o.n}: {o.hook}</option>)}
+              </select>
+            </label>}
+            <button disabled={act.busy || !words.trim()} onClick={async () => { if (await act.run(`/api/clip-covers/${c.id}/changes`, which ? { text: words, n: which } : { text: words })) { setWords(''); setAsking(false) } }}
+              className={primary}>Send to Claude</button>
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
+function Clip({ c, d }: { c: R; d: R }) {
+  const act = useAct()
   const working = c.status === 'working'
   const p = c.plan as R | null
   const [savingAll, setSavingAll] = useState(false)
@@ -592,29 +653,13 @@ function Clip({ c, d }: { c: R; d: R }) {
         <div className="mt-4 grid gap-3 md:grid-cols-3">{(c.options as R[]).map((o) => <Option key={`${o.n}-${o.hook}-${o.accent}`} c={c} o={o} d={d} />)}</div>
       )}
       {!working && (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          {c.options?.length > 0 && <button disabled={act.busy || d.busy} onClick={() => setAsking(!asking)} className={btn}>Ask for changes</button>}
+        <Ask c={c} d={d} act={act}>
           {c.options?.length > 0 && shows(c, 'reel') && p?.backdrop?.scene && (
             <button disabled={act.busy} onClick={() => act.run(`/api/clip-covers/${c.id}/new-scene`)} className={btn}><ImagePlus size={13} aria-hidden />Another AI scene for the reel cover</button>
           )}
-          <button disabled={act.busy} onClick={() => act.run(`/api/clip-covers/${c.id}/remove`)} className={btn}><Trash2 size={13} aria-hidden />Take off this page</button>
-        </div>
-      )}
-      {asking && (
-        <div className="mt-3">
-          <label className="text-[13px] font-semibold" htmlFor={`ch-${c.id}`}>What should change? Only what you ask for changes; everything else stays as it is.</label>
-          <textarea id={`ch-${c.id}`} value={words} onChange={(e) => setWords(e.target.value)} rows={3}
-            className="mt-1 w-full rounded-xl border border-line bg-canvas p-2 text-[14px]" placeholder="For example: change only the bottom right picture to a full stadium. Hinglish is fine too." />
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <label className="text-[12.5px] text-muted">On{' '}
-              <select value={which} onChange={(e) => setWhich(Number(e.target.value))} className="rounded-lg border border-line bg-canvas px-2 py-1.5 text-[12.5px] font-semibold text-ink">
-                <option value={0}>all three covers</option>{(c.options as R[]).map((o) => <option key={o.n} value={o.n}>cover {o.n}: {o.hook}</option>)}
-              </select>
-            </label>
-            <button disabled={act.busy || !words.trim()} onClick={async () => { if (await act.run(`/api/clip-covers/${c.id}/changes`, which ? { text: words, n: which } : { text: words })) { setWords(''); setAsking(false) } }}
-              className={primary}>Send to Claude</button>
-          </div>
-        </div>
+          <button disabled={act.busy} title={c.options?.length ? 'Its thumbnails are kept under Earlier thumbnails' : undefined}
+            onClick={() => act.run(`/api/clip-covers/${c.id}/remove`)} className={btn}><Archive size={13} aria-hidden />Take off this page</button>
+        </Ask>
       )}
       {c.transcript_text && (
         <div className="mt-3"><Collapse summary="What is said in the clip"><pre className="whitespace-pre-wrap font-sans text-[13.5px]">{c.transcript_text}</pre></Collapse></div>
@@ -624,13 +669,119 @@ function Clip({ c, d }: { c: R; d: R }) {
   )
 }
 
+const day = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+
+/** One thumbnail worked on before: what it looks like, what it is called, and a button to put it back on the page. */
+function Kept({ k }: { k: R }) {
+  const act = useAct()
+  const [sure, setSure] = useState(false)
+  const url = `/api/clip-covers/earlier/${k.id}`
+  const load = async () => { const at = await act.run(`${url}/load`); if (at) showCover(at.cid, at.n) }
+  return (
+    <li className="flex min-w-0 flex-col rounded-xl border border-line p-2" data-testid="kept">
+      <button type="button" disabled={act.busy} onClick={() => (k.on_page ? showCover(k.on_page.cid, k.on_page.n) : void load())} title={k.on_page ? 'Show it on the page' : 'Load it back to change it'} className="rounded-lg disabled:opacity-60">
+        <img src={fileUrl(k.picture || k.reel, true)} loading="lazy" alt={`${k.name}, ${k.template || 'reel cover'}`} className="aspect-video w-full rounded-lg bg-black object-contain" />
+      </button>
+      <div className="mt-1.5"><Named id={`kept-${k.id}`} name={k.name} url={`${url}/name`} act={act} /></div>
+      {k.named && <div className="text-[12.5px]">“{k.hook}”</div>}
+      <div className="text-[12px] text-muted">{[k.clip, k.guest, k.template].filter(Boolean).join(' · ')}</div>
+      <div className="mb-2 text-[12px] text-muted">{day(k.kept_at)}{k.downloaded ? '' : ', not downloaded yet'}</div>
+      <div className="mt-auto">
+        {sure ? (
+          <div className="text-[12.5px]">
+            <p>Delete it from this list for good? Files in Final Covers stay.</p>
+            <div className="mt-1.5 flex gap-1.5">
+              <button disabled={act.busy} onClick={() => act.run(`${url}/remove`)} className={btn}>Delete</button>
+              <button onClick={() => setSure(false)} className={btn}>Keep it</button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-1.5">
+            {k.on_page ? <button onClick={() => showCover(k.on_page.cid, k.on_page.n)} className={btn}><Check size={13} aria-hidden />On the page</button>
+              : <button disabled={act.busy} onClick={() => void load()} className={btn}><FolderOpen size={13} aria-hidden />{act.busy ? 'Loading…' : 'Load back'}</button>}
+            <button aria-label={`Delete ${k.name} from this list`} title="Delete from this list" onClick={() => setSure(true)} className="rounded p-1 text-muted hover:text-bad-fg"><Trash2 size={14} aria-hidden /></button>
+          </div>
+        )}
+        <Problem text={act.err} />
+      </div>
+    </li>
+  )
+}
+
+const FEW = 4      // shown until someone asks for all of them
+
+/** Shashank, 2026-12-24: "There should be a section where the thumbnails I have worked on previously can be loaded back into the
+ *  dock in order to make changes if required and I should be able to name them". */
+function Earlier({ d }: { d: R }) {
+  const q = useQuery({ queryKey: ['clip-covers', 'earlier', d.earlier, d.busy], queryFn: () => get<R>('/api/clip-covers/earlier'), placeholderData: keepPreviousData })
+  const [all, setAll] = useState(false)
+  const [find, setFind] = useState('')
+  const kept = ((q.data as R | undefined)?.kept || []) as R[]
+  const wanted = find.toLowerCase().split(/\s+/).filter(Boolean)
+  const found = kept.filter((k) => { const text = [k.name, k.hook, k.clip, k.guest, k.template].join(' ').toLowerCase(); return wanted.every((w) => text.includes(w)) })
+  const shown = all || wanted.length ? found : found.slice(0, FEW)
+  return (
+    <Card className="mb-4" data-testid="earlier">
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+        <div>
+          <h3 className="font-display text-[16px] font-bold">Earlier thumbnails{kept.length ? ` (${kept.length})` : ''}</h3>
+          <p className="mt-0.5 text-[13px] text-muted">
+            {kept.length ? 'Load one back to change it, or give it a name with the pencil. The one kept here never changes: a changed copy is kept as a new one.'
+              : 'Every thumbnail you download, take off this page or replace with new covers is kept here. You can name it and load it back to change it.'}
+          </p>
+        </div>
+        {kept.length > FEW && <>
+          <label className="sr-only" htmlFor="earlier-find">Find an earlier thumbnail</label>
+          <input id="earlier-find" type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find by name, clip or guest" className="w-[230px] rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-[13px]" />
+        </>}
+      </div>
+      {q.error ? <div className="mt-2"><Problem text="The earlier thumbnails can't be read right now. Reload the page." /></div> : null}
+      {shown.length > 0 && <ul className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">{shown.map((k) => <Kept key={k.id} k={k} />)}</ul>}
+      {wanted.length > 0 && !found.length && <p className="mt-3 text-[13.5px] text-muted">No thumbnail matches "{find}".</p>}
+      {!wanted.length && kept.length > FEW && <button onClick={() => setAll(!all)} aria-expanded={all} className={`${btn} mt-3`}>{all ? 'Show fewer' : `Show all ${kept.length}`}</button>}
+    </Card>
+  )
+}
+
+/** The earlier thumbnails that are back on the page, side by side, each with everything that can be changed. */
+function LoadedBack({ clips, d }: { clips: R[]; d: R }) {
+  if (!clips.length) return null
+  return (
+    <Card data-testid="loaded-back">
+      <h3 className="font-display text-[19px] font-bold tracking-tight">Loaded back</h3>
+      <div className="mt-3 grid gap-4 md:grid-cols-3">{clips.map((c) => <LoadedOne key={c.id} c={c} d={d} />)}</div>
+    </Card>
+  )
+}
+
+function LoadedOne({ c, d }: { c: R; d: R }) {
+  const act = useAct()
+  const working = c.status === 'working'
+  const known = (d.people as R[]).some((x) => !x.unknown && x.name === c.guest)
+  return (
+    <div className="min-w-0" data-testid={`loaded-${c.number}`}>
+      <div className="mb-1.5 text-[12.5px] text-muted">From <span className="font-semibold">{c.name}</span>{known ? ` with ${c.guest}` : ''}</div>
+      <div className="grid gap-3">{(c.options as R[]).map((o) => <Option key={`${o.n}-${o.hook}-${o.accent}`} c={c} o={o} d={d} />)}</div>
+      <div className="mt-2">{working ? <Working text={c.message} progress={c.progress} /> : <p className="text-[13px] text-muted">{c.message}</p>}</div>
+      {c.guest && !known && !working && <div className="mt-2"><Guest c={c} guests={[]} act={act} working={working} /></div>}
+      {!working && (
+        <Ask c={c} d={d} act={act}>
+          <button disabled={act.busy} onClick={() => act.run(`/api/clip-covers/${c.id}/remove`)} title="Your changes are kept under Earlier thumbnails" className={btn}><Archive size={13} aria-hidden />Put away</button>
+        </Ask>
+      )}
+      <div className="mt-2"><Problem text={act.err} /></div>
+    </div>
+  )
+}
+
 export default function ClipCovers() {
   const q = useCovers()
   const act = useAct()
   if (q.isLoading) return <Loading what="Reading the clips" />
   if (q.error) return <ErrorBox error={q.error} what="clip covers" />
   const d = q.data as R
-  const clips = d.clips as R[]
+  const clips = (d.clips as R[]).filter((c) => !c.loaded)
+  const loaded = (d.clips as R[]).filter((c) => c.loaded)
   const fresh = clips.filter((c) => c.status === 'new').length
   return (
     <div>
@@ -640,7 +791,7 @@ export default function ClipCovers() {
         {[
           ['Add clips', 'Choose what they are for (reel cover, YouTube thumbnail or both) and a template for the thumbnails. Then paste a Google Drive link, or put clips in the clips folder and press Check for new clips.'],
           ['Make covers', `Press Make covers. It writes down what is said, takes stills of ${d.host} and the guest from the clip, picks the mood and makes three covers. A few minutes per clip.`],
-          ['Download', 'Change a photo, a picture, the words or the template of a thumbnail, or ask for a change in your own words: only that changes. Then download one cover or all three, in 4K, ready to upload.'],
+          ['Download', 'Change a photo, a picture, the words or the template of a thumbnail, or ask for a change in your own words: only that changes. Then download one cover or all three, in 4K, ready to upload. What you worked on is kept under Earlier thumbnails.'],
         ].map(([t, s], i) => (
           <li key={t} className="flex gap-3 rounded-2xl border border-line bg-surface p-4">
             <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent-soft font-display text-[14px] font-bold text-accent-strong">{i + 1}</span>
@@ -668,8 +819,9 @@ export default function ClipCovers() {
       <Problem text={act.err} />
       {((d.settings?.makes || 'both') !== 'reel' || clips.some((c) => shows(c, 'youtube') && !c.options?.length)) && <Templates d={d} />}
       <DriveLink d={d} />
-      {clips.length === 0 && <Empty title="No clips yet." next="Put clips in the clips folder, then press Check for new clips." />}
-      <div className="grid gap-4">{clips.map((c) => <Clip key={c.id} c={c} d={d} />)}</div>
+      <Earlier d={d} />
+      {clips.length === 0 && !loaded.length && <Empty title="No clips yet." next="Put clips in the clips folder, then press Check for new clips." />}
+      <div className="grid gap-4"><LoadedBack clips={loaded} d={d} />{clips.map((c) => <Clip key={c.id} c={c} d={d} />)}</div>
     </div>
   )
 }

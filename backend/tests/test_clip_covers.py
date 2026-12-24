@@ -50,8 +50,12 @@ def cc(tmp_path, monkeypatch):
     monkeypatch.setattr(clip_covers_story, "PAUSE", 0)
     monkeypatch.setattr(clip_covers, "_matte", _once(clip_covers._matte))
     monkeypatch.setattr(clip_covers, "_ask", _nobody)                      # and Claude is never really asked
+    monkeypatch.setattr(clip_covers, "_face_box_haar", lambda im: HEAD if abs(im.width / im.height - 0.75) < 0.01 else None)
     clip_covers._running.clear()
     return clip_covers
+
+
+HEAD = (0.367, 0.1875, 0.267, 0.25)     # where _photo draws the head, which is no face for the real face finder
 
 
 def _photo(path: Path, colour=(180, 140, 120)):

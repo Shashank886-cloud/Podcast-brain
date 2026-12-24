@@ -704,7 +704,7 @@ def _small(key: str, rec: dict, dest: Path) -> Path:
 
 
 FACE_MODEL = Path(__file__).parent / "models" / "face_detection_yunet_2023mar.onnx"   # OpenCV's YuNet, MIT licence
-FACE_VERSION = 3   # bump when the face measure changes, so stored faces are measured again
+FACE_VERSION = 4   # bump when the face measure changes, so stored faces are measured again
 SMALL_FACE = 360   # px: a face shorter than this is enlarged about 2.5 times on a 4K thumbnail and looks soft
 
 
@@ -752,26 +752,40 @@ def _face_landmarks(img: Image.Image):
     return (float((cx - wd / 2) / gw), float(top / gh), float(wd / gw), float(h / gh))
 
 
+TURNED = 0.18      # how far the nose sits off the middle of the eyes (1: as far as the eyes are apart) when someone looks to one side
+
+
+def head_turn(f) -> float:
+    """Which way a found face points, + is to the right of the picture: how far the nose is from the middle between the eyes."""
+    return (float(f[8]) - float(f[4] + f[6]) / 2) / (abs(float(f[6] - f[4])) or 1.0)
+
+
 def facing_of(img: Image.Image) -> str:
-    """Which side of the picture a face points to, from where the nose sits between the eyes. Only for a photo the editor
-    has just put in; Claude's own look at the photo replaces it at the next Make covers."""
+    """Which side of the picture a face points to. Only for a photo the editor has just put in; Claude's own look at the photo
+    replaces it at the next Make covers."""
     got = _find_face(img)
-    if not got:
-        return "straight"
-    f = got[0]
-    apart = abs(float(f[6] - f[4])) or 1.0
-    off = (float(f[8]) - float(f[4] + f[6]) / 2) / apart
-    return "picture-right" if off > 0.18 else "picture-left" if off < -0.18 else "straight"
+    off = head_turn(got[0]) if got else 0.0
+    return "picture-right" if off > TURNED else "picture-left" if off < -TURNED else "straight"
+
+
+def looks_over(v: dict) -> bool:
+    """Whether someone in a photo looks to one side, as if at the person beside them: the head turned, the eyes level. Shashank,
+    2026-12-24: "it should be a rule of thumb ... it should look like they are looking at each other in the thumbnails"."""
+    t = v.get("turn")
+    turned = abs(t) >= TURNED if t is not None else v.get("facing") in ("picture-left", "picture-right")
+    return turned and v.get("gaze") not in ("camera", "up", "down")
 
 
 def measure(rec: dict) -> None:
-    """Where the face is in a photo, how many pixels tall it is, and whether the photo cuts the head off."""
-    rec["face"], rec["face_px"], rec["head_cut"], rec["face_v"] = None, 0, False, FACE_VERSION
+    """Where the face is in a photo, how many pixels tall it is, whether the photo cuts the head off, and which way it turns."""
+    rec["face"], rec["face_px"], rec["head_cut"], rec["turn"], rec["face_v"] = None, 0, False, None, FACE_VERSION
     try:
         im = ImageOps.exif_transpose(Image.open(root() / rec["file"]))
-        f = face_box(im)
+        f, seen = face_box(im), _find_face(im)
     except OSError:
         return
+    if seen:
+        rec["turn"] = round(head_turn(seen[0]), 2)
     if f:
         rec["face"], rec["face_px"], rec["head_cut"] = f, round(f[3] * im.height), bool(f[1] - 0.45 * f[3] < 0)
 
@@ -809,7 +823,7 @@ def tag_photos(work: Path) -> int:
         st = load()
         for k, v in photos.items():
             if k in st["photos"]:
-                st["photos"][k].update({f: v.get(f) for f in ("face", "face_px", "head_cut", "face_v")})
+                st["photos"][k].update({f: v.get(f) for f in ("face", "face_px", "head_cut", "turn", "face_v")})
         save(st)
     if not todo:
         return 0
@@ -872,26 +886,25 @@ def ordered_photos(person: str, mood: str, st: dict | None = None, role: str = "
     they are talking; reaction according to the emotion of the clip"):
     - the expression fits the clip's emotion (a serious or emotional clip never gets a smile or a laugh);
     - the guest is mid-sentence and Himeesh is listening and reacting (role "guest" or "host");
-    - turned to the side rather than straight out at the camera, eyes level, so the two can face each other;
+    - turned to the side with level eyes, so the two look at each other: before anything but the wrong emotion;
     - the whole head in the photo, and the face large enough to stay sharp in 4K;
-    - photos someone added before stills, and stills from this clip (c) before those from another with the same guest."""
+    - photos someone added before stills, and stills from this clip (c) before those from another with the same guest.
+    A photo in which no face can be found is never used: nobody can tell where to put it."""
     st = st or load()
     fits = MOODS.get(mood, MOODS["curious"])[1]
     mine = [(k, v) for k, v in st["photos"].items() if v.get("person") == person and v.get("usable", True)
-            and (c is None or fits_clip(v, c))]
+            and (c is None or fits_clip(v, c)) and v.get("face", True)]
     rank = {e: i for i, e in enumerate(fits)}
 
     def key(kv):
         v = kv[1]
         wrong = v.get("expression") in WRONG_FOR.get(mood, ())
         role_miss = (role == "guest" and v.get("talking") is False) or (role == "host" and v.get("talking") is True)
-        front = v.get("facing") not in ("picture-left", "picture-right") or v.get("gaze") == "camera"
-        eyes_away = v.get("gaze") in ("down", "up")   # eyes on the floor or the ceiling, not on the other person
         soft = 0 < (v.get("face_px") or 0) < SMALL_FACE
         still = v.get("still")
         away = 0 if not still else 1 if c and still.get("clip") == c.get("sha") else 2
-        return (wrong, rank.get(v.get("expression"), 99) + 2 * role_miss + 2 * front + eyes_away
-                + 3 * bool(v.get("head_cut")) + soft + away, v.get("face") is None, v["file"])
+        return (wrong, not looks_over(v), rank.get(v.get("expression"), 99) + 2 * role_miss
+                + 3 * bool(v.get("head_cut")) + soft + away, v["file"])
     mine.sort(key=key)
     return [k for k, _ in mine]
 
@@ -1517,13 +1530,14 @@ def _fails_phone(o: dict) -> list[str]:
 
 
 def _fit_photos(cid: str) -> None:
-    """On covers just made, a photo that touches the words or stretches an arm behind them gives way to the next best one that
-    no other cover uses, a few times at most. A photo someone chooses stays: the check just says so."""
+    """On covers just made, a photo that touches the words, stretches an arm behind them or doesn't pass the look at the finished
+    thumbnail (looked_at) gives way to the next best one that no other cover uses, a few times at most. A photo someone chooses stays: the check just says so."""
     if "youtube" not in formats_of(get(cid)):
         return
 
     def in_the_way(o: dict) -> list[str]:
-        return (((o.get("checks") or {}).get("youtube") or {}).get("spacing") or {}).get("who") or []
+        rep = (o.get("checks") or {}).get("youtube") or {}
+        return list(dict.fromkeys(w for k in ("spacing", "faces") for w in (rep.get(k) or {}).get("who") or []))
     for n in [o["n"] for o in get(cid)["options"]]:
         first = {f: _opt(get(cid), n).get(f) for f in ("host_photo", "guest_photo")}
         tried = set(first.values())
@@ -1721,6 +1735,19 @@ def is_saved(c: dict, o: dict) -> bool:
             and all((root() / f).is_file() for f in files.values()))
 
 
+def _like_its_preview(im: Image.Image, draft: str | None) -> bool:
+    """Whether a cover in 4K shows what its preview shows. On 2026-12-24 one didn't: a face was far too large and behind the words,
+    and it was sent because only its preview had been looked at."""
+    import numpy as np  # noqa: PLC0415
+    f = root() / draft if draft else None
+    if f is None or not f.is_file():
+        return True
+    with Image.open(f) as d:
+        size = (160, round(160 * d.height / d.width))
+        a, b = (np.asarray(x.convert("RGB").resize(size, Image.BOX), np.float32) for x in (im, d))
+    return float(np.abs(a - b).max(-1).mean()) < 6
+
+
 def save_covers(cid: str, numbers: list[int] | None = None) -> dict:
     """These covers (all of them when none are named) in 4K in Final Covers, each in a file of its own. They used to share one
     name, so the second one picked replaced the first (Shashank, 2026-12-23: "i am only able to pick one thumbnail at a time but
@@ -1740,7 +1767,10 @@ def save_covers(cid: str, numbers: list[int] | None = None) -> dict:
         files = {}
         for fmt in formats_of(c):
             dest = final_dir() / f"{clip} - {FILE_LABEL[fmt]} {o['n']} - {_in_a_name(o.get('hook') or '') or 'cover'}{_design(o, fmt, ' - {}')} (4K).jpg"
-            save_4k(render(c, o, scale=K4_SCALE[fmt], st=st, fmt=fmt), dest)
+            im = render(c, o, scale=K4_SCALE[fmt], st=st, fmt=fmt)
+            if not _like_its_preview(im, o.get("draft" if fmt == "instagram" else "youtube_draft")):
+                raise CoverProblem(f"Cover {o['n']} came out different from its preview, so it wasn't saved. Press the button again.")
+            save_4k(im, dest)
             files[fmt] = _rel(dest)
         new[o["n"]] = {"files": files, "look": [o.get("draft"), o.get("youtube_draft")]}
     with _lock:
@@ -2227,7 +2257,9 @@ def _place_person(canvas: Image.Image, key: str, st: dict, pal: dict, *, cx: flo
     except OSError:
         return False
     im = cut if cut is not None else photo
-    face = rec.get("face") or (0.4, 0.15, 0.22, 0.3)
+    face = rec.get("face")
+    if not face:      # nobody knows where the face is: never a guess
+        return False
     if cut is None:   # soft oval vignette around the face instead of a cut-out
         m = Image.new("L", im.size, 0)
         fx, fy, fw, fh = face[0] * im.width, face[1] * im.height, face[2] * im.width, face[3] * im.height
@@ -2551,24 +2583,32 @@ def _render_instagram(c: dict, o: dict, s: float, st: dict):
 
 
 
-def hm_mark(h: float, col=(255, 255, 255)) -> Image.Image:
-    """Himeesh's HM logo, drawn sharp at any size: an H and an M sharing the middle stem, the M's V reaching near the
-    bottom. Redrawn from the logo Shashank sent (2026-12-16), which was only a small screenshot."""
-    st_, hw, mw, vb, ss = 0.155 * h, 0.74 * h, 0.98 * h, 0.86 * h, 4
-    wd = hw + mw - st_
-    im = Image.new("RGBA", (max(1, round(wd * ss)), max(1, round(h * ss))), (*col, 0))
-    d = ImageDraw.Draw(im)
+# The HM logo, traced from the file Shashank sent on 2026-12-24 to a fraction of a pixel (its own pixels, 1280 x 720). "This is our branding,
+# it should remain like this only": it is never redrawn or restyled, and always black on white, as in the file.
+HM = ((300.05, 163.3), (368.95, 163.3), (368.95, 295.3), (514.3, 295.3), (514.3, 163.3), (598.1, 163.3), (690.6, 394.0), (691.5, 394.0),
+      (784.0, 163.3), (863.4, 163.3), (863.4, 489.0), (802.1, 489.0), (802.1, 268.5), (801.4, 268.5), (712.7, 485.8), (669.4, 485.8),
+      (583.1, 275.0), (583.1, 489.0), (514.3, 489.0), (514.3, 352.1), (368.95, 352.1), (368.95, 489.0), (300.05, 489.0))
 
-    def poly(pts):
-        d.polygon([(x * ss, y * ss) for x, y in pts], fill=(*col, 255))
-    poly([(0, 0), (st_, 0), (st_, h), (0, h)])
-    poly([(0, h * 0.45), (hw, h * 0.45), (hw, h * 0.45 + st_ * 0.95), (0, h * 0.45 + st_ * 0.95)])
-    x, xr = hw - st_, hw - st_ + mw
-    poly([(x, 0), (hw, 0), (hw, h), (x, h)])
-    poly([(xr - st_, 0), (xr, 0), (xr, h), (xr - st_, h)])
-    mid, dd = (x + xr) / 2, st_ * 1.15
-    poly([(x, 0), (x + dd, 0), (mid, vb - st_ * 1.55), (xr - dd, 0), (xr, 0), (mid + st_ * 0.45, vb), (mid - st_ * 0.45, vb)])
-    return im.resize((max(1, round(wd)), max(1, round(h))), Image.LANCZOS)
+
+def hm_mark(h: float, col=(0, 0, 0)) -> Image.Image:
+    """The HM logo, this tall, sharp at any size."""
+    ss, left, top = 8, min(x for x, _ in HM), min(y for _, y in HM)
+    wide, tall = max(x for x, _ in HM) - left, max(y for _, y in HM) - top
+    size = max(1, round(wide * h / tall)), max(1, round(h))
+    a = Image.new("L", (size[0] * ss, size[1] * ss), 0)
+    ImageDraw.Draw(a).polygon([((x - left) * a.width / wide, (y - top) * a.height / tall) for x, y in HM], fill=255)
+    im = Image.new("RGBA", size, (*col, 0))
+    im.putalpha(a.resize(size, Image.LANCZOS))
+    return im
+
+
+def hm_plate(h: float) -> Image.Image:
+    """The logo black on a white plate this tall, for on top of a picture."""
+    h = max(4, round(h))
+    mark, side = hm_mark(0.56 * h), round(0.3 * h)
+    im = Image.new("RGBA", (mark.width + 2 * side, h), (255, 255, 255, 255))
+    im.alpha_composite(mark, (side, round((h - mark.height) / 2)))
+    return im
 
 
 def three_lines(hook: str, accent: str) -> tuple[str, str, str]:
@@ -2589,8 +2629,12 @@ def three_lines(hook: str, accent: str) -> tuple[str, str, str]:
 def _faces_away(st: dict, key: str, toward: str) -> bool:
     """True if the person in the photo looks away from where the other person stands, so the photo is mirrored and the
     two look at each other (Shashank: "speaker and guest should look at each other"). toward is the side of the cover
-    the other person is on. Uses the picture-side facing Claude records; a photo looking straight out stays as it is."""
-    facing = (st["photos"].get(key) or {}).get("facing")
+    the other person is on. The measured turn of the head counts when it is clear, else the side Claude saw; a photo looking
+    straight out stays as it is."""
+    v = st["photos"].get(key) or {}
+    if abs(v.get("turn") or 0) >= 0.1:
+        return (v["turn"] > 0) != (toward == "right")
+    facing = v.get("facing")
     if facing not in ("picture-left", "picture-right"):
         return False
     return facing != f"picture-{toward}"

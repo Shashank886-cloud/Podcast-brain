@@ -730,3 +730,71 @@ def test_pictures_are_looked_for_while_the_faces_are(cc, monkeypatch):
     monkeypatch.setattr(clip_covers_stills, "at_moments", lambda *a: both.append(started.wait(5)) or 0)
     cc.make(cid, background=False)
     assert both == [True] and cc.get(cid)["status"] == "ready", cc.get(cid)["message"]
+
+
+def test_the_star_on_a_made_picture_is_never_seen(cc, tp, ready):
+    """Google Flow leaves a small star in the lower right corner of its pictures. It is not painted out: it stays behind Himeesh."""
+    f = cc.root() / "work" / "t" / "made.png"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    im = Image.new("RGB", (2688, 1512), (30, 26, 24))
+    d = ImageDraw.Draw(im)
+    d.rectangle((0, 380, 2688, 640), fill=(200, 180, 160))                            # a row from edge to edge
+    d.rectangle((2400, 1230, 2470, 1300), fill=(20, 240, 20))                         # where the star is
+    im.save(f)
+    c, x = cc.get(ready), cc.get(ready)["options"][0]
+    pic = {"file": cc._rel(f), "credit": {}, "at": [0, 0.25, 1, 0.18]}
+    a = tp._backdrop(f, 1280, 720, 1.0, pic["at"], 1.0)
+    ys, xs = np.where((a[..., 1] > 40) & (a[..., 1] > 2.5 * a[..., 0]))
+    assert len(xs) and xs.min() > 1090 and ys.min() > 520                             # under Himeesh's shoulder, not between the two
+    small, whole = (_drawn(cc, c, {**x, "template": "full", "guest_photo": "", "host_photo": "", "full": {**pic, "source": s}}) for s in ("own", "ai"))
+    assert _changed(small, whole)                                                     # only a made one has to fill the thumbnail
+
+
+def test_nearly_the_same_photo_is_not_another_photo(cc, ready):
+    with cc._lock:
+        st = cc.load()
+        c = cc._clip(st, ready)
+        base = {"person": "Himeesh", "usable": True, "face": [.3, .2, .3, .3], "face_px": 500, "head_cut": False, "gaze": "off camera left", "turn": -0.4,
+                "facing": "picture-left", "expression": "thoughtful", "talking": False}
+        still = {"clip": c["sha"], "guest": "Dean Graziosi"}
+        st["photos"] = {k: {**base, "file": f"{k}.jpg", "still": {**still, "t": t_}} for k, t_ in (("a", 10.0), ("b", 10.7), ("c", 30.0))}
+    m = {"start": 9.0, "end": 14.0, "what": ""}
+    first = cc._fresh("Himeesh", "curious", st, "host", "a", set(), c, m, "thoughtful")
+    assert first == "a" and cc._fresh("Himeesh", "curious", st, "host", "b", {"a"}, c, m, "thoughtful") == "c"
+    assert cc._fresh("Himeesh", "curious", st, "host", "b", {"a", "c"}, c, m, "thoughtful") == "b"                                  # when there is no other
+
+
+def test_a_bright_shelf_behind_a_head_leaves_no_line_of_light(cc):
+    """Clip 5: the shelf behind Himeesh stood as a thin line of light above his hair, where the cut-out itself had already ended."""
+    from app import clip_covers_youtube as yt
+    rgb = np.full((720, 1280, 3), (20, 40, 34), np.float32)                           # a dark wall
+    rgb[60:140] = (225, 210, 180)                                                     # with a bright shelf
+    rgb[130:720, 500:780] = (32, 28, 26)                                              # and somebody's dark hair in front of it
+    a = np.zeros((720, 1280), np.float32)
+    a[130:720, 500:780] = 1
+    a[126:130, 490:790] = 0.06                                                        # the breath of it the matte leaves
+    for y in range(200, 400, 9):                                                      # thin strands, lit a little, against the dark wall
+        rgb[y, 780:796], a[y, 780:796] = (120, 100, 84), 0.45
+    share, room, pre = yt._own(rgb, a)
+    assert pre[60:127, 440:840].max() < 14 and share[60:127].max() < 0.1              # nothing of the shelf
+    assert pre[200, 784:794].max(-1).min() > 40 and share[200, 784:794].min() > 0.35  # the strands are all there
+    assert (abs(pre[300, 600:700] - (32, 28, 26)) < 2).all()
+    a[126:130, 490:790] = 0.45                                                        # curls in front of it, half person, half shelf: never cut into
+    assert yt._haze(rgb, a)[126:130, 500:780].max() < 0.05
+
+
+def test_as_clear_as_before_is_not_better(cc, vw, pictured, monkeypatch, tmp_path):
+    """Clip 5: the steering wheel for "My life, my decision" gave way to a car key the stranger understood no better, and it took four minutes."""
+    from app import tools
+    _online(monkeypatch, tmp_path)
+    monkeypatch.setattr(tools, "switched_on", lambda use: ["flow"] if use == "ai_image" else [])
+    monkeypatch.setattr(tools, "make_image", lambda *a, **k: pytest.fail("no time to make one now"))
+    fake = FakeClaude(cc, [])
+    better = {"show": "a car key", "articles": ["Key"], "search": ["car key"], "who": "", "scene": "a car key in the light", "from": "x"}
+    fake.guesses = [[_guess(1, "Her own choices", 3, "why a steering wheel?"), _guess(2, "War", 4), _guess(3, "War", 4)], [_guess(1, "Buying a car", 3, "why a key?")]]
+    fake.verdicts = [[{"n": 1, "got": True, "left_picture": better}, {"n": 2, "got": True}, {"n": 3, "got": True}]]
+    monkeypatch.setattr(cc, "_ask", fake)
+    before = cc.get(pictured)["options"][0]
+    vw.check(pictured, cc.root() / "work" / pictured)
+    now = cc.get(pictured)["options"][0]
+    assert now["left"] == before["left"] and vw.said_of(now)["about"] == "Her own choices"

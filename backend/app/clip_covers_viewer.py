@@ -162,7 +162,9 @@ def check(cid: str, work: Path) -> str:
         before = {o["n"]: o for o in cc.get(cid)["options"] if o["n"] in todo}
         _change(cid, work, todo)
         again = look(cid, work, set(todo))
-        worse = [n for n in todo if n not in again or again[n]["sure"] < seen[n]["sure"]]
+        # as clear as before isn't better: a strong steering wheel once gave way to a car key nobody understood either
+        worse = [n for n in todo if n not in again or again[n]["sure"] < seen[n]["sure"]
+                 or again[n]["sure"] == seen[n]["sure"] and again[n]["unclear"] and todo[n]["got"]]
         _keep(cid, {n: {**s, "got": s["sure"] >= 3} for n, s in again.items() if n not in worse})
         for n in worse:                                # it only got less clear, or nobody could look: the first one comes back
             cc.draw_option(cid, n, {k: before[n].get(k) for k in ("hook", "accent", "lines", "said", "left", "right", "full", "wanted")})
@@ -193,7 +195,7 @@ def _change(cid: str, work: Path, todo: dict[int, dict]) -> None:
     c = cc.get(cid)
     places = [{"id": story.place_id(n, side), "n": n, "side": side, "hook": x.get("hook") or cc._opt(c, n)["hook"], "wide": side == "full", **x[side]}
               for n, x in todo.items() for side in story.PLACES if x.get(side)]
-    got = story.look(places, work / "backdrop", (cc.shown_guest(c), cc.host())) if places else {}
+    got = story.look(places, work / "backdrop", (cc.shown_guest(c), cc.host()), quick=True) if places else {}
     for n, x in todo.items():
         o = cc._opt(cc.get(cid), n)
         new: dict = {**{k: x[k] for k in ("hook", "accent") if k in x}, **({"lines": []} if "hook" in x else {})}

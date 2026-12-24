@@ -63,7 +63,7 @@ HEAVIER = 0.012                           # the letters are drawn this much of t
 GAP = 1.15                                # and this share of that further apart, so they never touch
 FRAME = 8                                 # the yellow frame, at the very edge
 LIGHT = 1.2                               # how much of the studio's own light is left behind them
-LAYER_VERSION = 1                         # bump when the cut-out below changes, so it is made again
+LAYER_VERSION = 2                         # bump when the cut-out below changes, so it is made again
 
 
 def _smooth(x, a: float, b: float):
@@ -108,10 +108,37 @@ def _take_out_wall(rgb, a, room):
     return np.minimum(mine, np.minimum(mine.min(-1, keepdims=True) + 10 + 110 * share, 60 + 500 * share) + solid)
 
 
+def _haze(rgb, a):
+    """Where the edge around a person is only something bright right behind them (0 to 1): a shelf, a lamp. A breath of it stays around a
+    head, in the matte and in what is kept for flyaway hairs: nobody sees that in the studio's own dark, but it is a thin line of light on a
+    full picture. An edge is taken for the wall when it is as bright as the wall itself a little further out. Only where the matte sees next
+    to nothing of the person: inside curly hair it would cut pieces out."""
+    import cv2  # noqa: PLC0415
+    import numpy as np  # noqa: PLC0415
+    lum, thin = rgb.max(-1), 1 - _smooth(a, 0.05, 0.30)
+    around = cv2.dilate((a > 0.05).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (31, 31))) > 0
+    beside = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (max(61, a.shape[0] // 12) | 1,) * 2)
+    out = np.zeros_like(a, np.float32)
+    for lo in range(84, 256, 24):
+        here = (lum >= lo) & (lum < lo + 24) & (thin > 0) & around
+        if here.any():
+            alike = (~around & (lum >= lo - 14) & (lum < lo + 38)).astype(np.uint8)
+            out[here & (cv2.dilate(alike, beside) > 0)] = 1
+    return np.clip(cv2.GaussianBlur(out, (0, 0), 3) * 1.15, 0, 1) * thin
+
+
+def _own(rgb, a) -> tuple:
+    """(how much of each pixel is the person, the studio without them, the person's own pixels)."""
+    import cv2  # noqa: PLC0415
+    keep = 1 - _haze(rgb, a)
+    a = a * keep
+    room = _room(rgb, a)
+    return a, room, _take_out_wall(rgb, a, cv2.resize(room, (rgb.shape[1], rgb.shape[0]), interpolation=cv2.INTER_CUBIC)) * keep[..., None]
+
+
 def layers(src: Path) -> dict:
     """One photo taken apart, cached by its content: "pre" (the person's own pixels, times "a"), "a" (how much of each
     pixel is them) and "room" (the studio without them, small; None for a ready-made cut-out)."""
-    import cv2  # noqa: PLC0415
     import numpy as np  # noqa: PLC0415
     d = cc.root() / "work" / "cutouts" / f"{cc._fingerprint(src)}-yt{LAYER_VERSION}"
     if not (d / "a.png").exists():
@@ -125,8 +152,7 @@ def layers(src: Path) -> dict:
             im = im.convert("RGB")
             rgb = np.asarray(im, np.float32)
             a = np.asarray(_matte(im), np.float32) / 255
-            room = _room(rgb, a)
-            pre = _take_out_wall(rgb, a, cv2.resize(room, im.size, interpolation=cv2.INTER_CUBIC))
+            a, room, pre = _own(rgb, a)
         tmp = d.with_name(f"{d.name}.{uuid.uuid4().hex[:6]}.part")
         tmp.mkdir(parents=True)
         Image.fromarray(np.clip(pre + 0.5, 0, 255).astype("uint8"), "RGB").save(tmp / "pre.png", compress_level=1)

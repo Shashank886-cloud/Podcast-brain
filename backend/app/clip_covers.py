@@ -1516,8 +1516,16 @@ def _fresh(person: str, mood: str, st: dict, role: str, want: str, used: set, c:
     one Claude chose, else the best one left. A photo the editor added and Claude chose stays. Every cover option shows different
     photos of Himeesh and the guest (Shashank, 2026-12-15), as long as there are enough."""
     ranked = ordered_photos(person, mood, st, role, c) if person else []
-    free, photos = [k for k in ranked if k not in used], st["photos"]
-    chosen = want if want and want not in used else ""
+    photos = st["photos"]
+
+    def twin(k: str) -> bool:
+        """The same face a moment earlier or later is no other photo."""
+        a = photos[k].get("still") or {}
+        return any(a.get("t") is not None and (b := photos.get(u, {}).get("still") or {}).get("t") is not None and a.get("clip") == b.get("clip")
+                   and abs(a["t"] - b["t"]) < 4 for u in used)
+    free = [k for k in ranked if k not in used]
+    free = [k for k in free if not twin(k)] or free
+    chosen = want if want and want not in used and (want not in photos or not twin(want) or want in free) else ""
     if chosen and not photos[chosen].get("still") and looks_over(photos[chosen]):
         return chosen
 

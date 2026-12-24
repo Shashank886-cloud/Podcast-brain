@@ -143,9 +143,11 @@ def clear_old(c: dict) -> None:
             f.unlink(missing_ok=True)
 
 
-def look(places: list[dict], d: Path, here: tuple = (), fetch=None, *, exact: bool = False, notes: list | None = None) -> dict[str, list[dict]]:
+def look(places: list[dict], d: Path, here: tuple = (), fetch=None, *, exact: bool = False, quick: bool = False,
+         notes: list | None = None) -> dict[str, list[dict]]:
     """Pictures for each place ({"id", "show", "articles", "search", "who"}), best first. here: the people in the conversation.
     exact: the editor asked for this very picture, so Claude may suggest other places to look but never another picture.
+    quick: only what can be found in one go: no picture is made for it.
     notes: gets a plain sentence when the free library couldn't be asked."""
     d.mkdir(parents=True, exist_ok=True)
     lib = _Free(fetch)
@@ -153,12 +155,12 @@ def look(places: list[dict], d: Path, here: tuple = (), fetch=None, *, exact: bo
     need = [p for p in places if not got[p["id"]]]
     another = ANOTHER_THING if all(p.get("wide") for p in places) else ANOTHER
     # looked for again with what Claude suggests after seeing what was there, at last something everybody has photographed
-    for how in (SAME, "") if exact else (another, PLAIN + (" It has to be a thing, never a place or an event." if another is ANOTHER_THING else ""), ""):
+    for how in ("",) if quick else (SAME, "") if exact else (another, PLAIN + (" It has to be a thing, never a place or an event." if another is ANOTHER_THING else ""), ""):
         if not need:
             break
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
             # a picture no library has is made while the others are looked for; the check then sees both and takes the one that tells it best
-            scenes = [] if how is not another else [p for p in need if p.get("scene") and not p.get("who") and not _names(p["scene"], here)]
+            scenes = [] if quick or how is not another else [p for p in need if p.get("scene") and not p.get("who") and not _names(p["scene"], here)]
             making = pool.submit(_scenes, scenes, d)
             found = dict(zip([p["id"] for p in need], pool.map(lambda p: _photographs(p, d, lib), need)))
             for pid, pics in making.result().items():
@@ -169,7 +171,7 @@ def look(places: list[dict], d: Path, here: tuple = (), fetch=None, *, exact: bo
                 if not got.get(p["id"]) and p["id"] in other]
     if lib.busy and notes is not None and not all(got.get(p["id"]) for p in places):
         notes.append("The free picture library was too busy to answer everything, so trying again later may find more.")
-    for attempt in range(2):      # a free AI maker's first try is often turned down by the check: one more
+    for attempt in range(0 if quick else 2):      # a free AI maker's first try is often turned down by the check: one more
         still = [p for p in places if not got.get(p["id"]) and not p.get("who") and not _names(p["show"], here)]
         made = {p["id"]: _made(p, d, f"ai{attempt}") for p in still}
         if not any(made.values()):

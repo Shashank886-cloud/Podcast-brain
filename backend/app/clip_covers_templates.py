@@ -41,6 +41,7 @@ WHITE, BLACK = yt.WHITE, yt.BLACK
 QUOTE = {"cx": 975, "top": 136, "face": 418,                      # the guest: face centre, top and height
          "x": 70, "maxw": 520, "cap": 140, "small": 84, "lead": 1.27,      # the words: left edge, widest, tallest and small capitals, line to line
          "head": 104, "foot": 58, "tall": 578, "middle": 341}     # above them the quote mark, below the name; room for it all
+LEAST = 0.55                   # a full picture is never drawn smaller than this share of the thumbnail
 GAP = (335, 52, 945, 452)      # the full picture's own place: between the two, under the tab and above the words
 TAB = {"tall": 46, "most": 400}                                 # the logo and the guest's name, top middle
 FULL = {"cx": {"guest": 176, "host": 1106}, "top": 112, "face": 346,
@@ -596,7 +597,8 @@ def draw_full(c: dict, o: dict, s: float, st: dict):
     pic = o.get("full") or {}
     file = cc.root() / pic["file"] if pic.get("file") else None
     if file and file.is_file():
-        arr = _backdrop(file, w, h, s, pic.get("at"))
+        # a made picture always fills the thumbnail: the small star its maker leaves in the lower right corner is then behind Himeesh
+        arr = _backdrop(file, w, h, s, pic.get("at"), 1.0 if pic.get("source") == "ai" else LEAST)
         for p in people:                               # a soft dark around each of them lifts them off the picture
             arr *= 1 - 0.8 * _halo(p, w, h)[..., None]
     else:
@@ -654,7 +656,7 @@ def _tab(canvas: Image.Image, name: str, s: float) -> None:
     canvas.paste(logo, (x, 0), logo)
 
 
-def _backdrop(file: Path, w: int, h: int, s: float, at=None):
+def _backdrop(file: Path, w: int, h: int, s: float, at=None, least: float = LEAST):
     """The picture over the whole thumbnail: a little out of focus, like a background, and darker towards the sides. Never zoomed in on
     a face: faces on it are not people (a string puppet's was taken for one).
     at: where the thing the picture is about stands on it (x, y, width, height, as shares of the picture). Then that is what counts: it
@@ -662,7 +664,7 @@ def _backdrop(file: Path, w: int, h: int, s: float, at=None):
     import cv2  # noqa: PLC0415
     import numpy as np  # noqa: PLC0415
     if at:
-        im = np.asarray((_calmed(file, at) or _placed(file, w, h, at)).resize((w, h), Image.LANCZOS), np.float32)
+        im = np.asarray((_calmed(file, at, least) or _placed(file, w, h, at, least)).resize((w, h), Image.LANCZOS), np.float32)
         return im * 1.06
     im = np.asarray((_calmed(file) or _whole(file, w, h)).resize((w, h), Image.LANCZOS), np.float32)
     im = cv2.GaussianBlur(im, (0, 0), 0.8 * s)
@@ -670,9 +672,10 @@ def _backdrop(file: Path, w: int, h: int, s: float, at=None):
     return im * (0.95 - 0.50 * np.abs(xs) ** 2.2)
 
 
-def _placed(file: Path, w: int, h: int, at) -> Image.Image:
+def _placed(file: Path, w: int, h: int, at, least: float = LEAST) -> Image.Image:
     """The picture drawn so that its thing fills the gap between the two people. Where the picture ends, its own colours go on, out of
-    focus; and what isn't the thing goes dark when it is bright, because behind the two and the words it would only shout."""
+    focus; and what isn't the thing goes dark when it is bright, because behind the two and the words it would only shout. least: how small the
+    picture may be drawn, 1 being just large enough to fill the thumbnail."""
     import cv2  # noqa: PLC0415
     import numpy as np  # noqa: PLC0415
     im = ImageOps.exif_transpose(Image.open(file)).convert("RGB")
@@ -680,7 +683,7 @@ def _placed(file: Path, w: int, h: int, at) -> Image.Image:
     gx0, gy0, gx1, gy1 = GAP
     cover = max(W / im.width, H / im.height)
     k = min((gx1 - gx0) / max(1.0, bw * im.width), (gy1 - gy0) / max(1.0, bh * im.height))
-    k = max(0.55 * cover, min(2.2 * cover, k))
+    k = max(least * cover, min(2.2 * cover, k))
     left, tall = (gx0 + gx1) / 2 - (x + bw / 2) * im.width * k, bh * im.height * k
     # up or down inside the gap, if the picture then reaches the top and the words
     top = (gy0 + gy1) / 2 - (y + bh / 2) * im.height * k
@@ -719,15 +722,15 @@ def _whole(file: Path, w: int, h: int) -> Image.Image:
     return cc._fit(ImageOps.exif_transpose(Image.open(file)).convert("RGB"), w, h, (0.5, 0.4))
 
 
-def _calmed(file: Path, at=None) -> Image.Image | None:
+def _calmed(file: Path, at=None, least: float = LEAST) -> Image.Image | None:
     """A grainy photo without its grain, which would show between two clean faces (free photos taken in the dark often have it). None for
     a clean one. Made once for each picture, always at the same size, so a draft and its 4K look the same."""
     import cv2  # noqa: PLC0415
     import numpy as np  # noqa: PLC0415
-    where = "-" + hashlib.sha1(json.dumps([round(float(v), 3) for v in at]).encode()).hexdigest()[:8] if at else ""
+    where = "-" + hashlib.sha1(json.dumps([least, *(round(float(v), 3) for v in at)]).encode()).hexdigest()[:8] if at else ""
     keep = cc.root() / "work" / "cutouts" / f"{cc._fingerprint(file)}-calm{CALM_VERSION}{where}.png"
     if not keep.exists():
-        im = np.asarray(_placed(file, W, H, at) if at else _whole(file, W, H))
+        im = np.asarray(_placed(file, W, H, at, least) if at else _whole(file, W, H))
         grey = cv2.resize(cv2.cvtColor(im, cv2.COLOR_RGB2GRAY), (960, 540), interpolation=cv2.INTER_AREA).astype(np.float32)
         fine = np.abs(cv2.filter2D(grey, -1, np.float32([[1, -2, 1], [-2, 4, -2], [1, -2, 1]]))) * 1.2533 / 6
         # in the calmest fifth of a picture there are no edges: what is left there is grain (about 6 in grainy photos, 2 at most in others)

@@ -121,7 +121,7 @@ function ToolRow({ t, uses, refresh }: { t: R; uses: Record<string, string>; ref
               )}
               <div className="space-y-2 rounded-lg border border-line bg-surface p-3">
                 <p className="font-semibold">Second Google account</p>
-                <p className="text-muted">Used when the first one fails or has no credits left, and never before. It has its own Flow window and its own credits.</p>
+                <p className="text-muted">Used when the first one fails or has no credits left, and never before. The first one is then left alone until the next day. The second one has its own Flow window and its own credits.</p>
                 <button className={btn} disabled={!!busy || !t.installed} onClick={() => run('backup', () => call('/api/tools/flow/backup', 'POST'))}>{t.backup.ok ? 'Sign in to another one' : 'Sign in to a second account'}</button>
                 {t.backup.text && (
                   <p role="status" className={`flex items-center gap-1.5 ${t.backup.ok ? 'text-ok-fg' : 'text-muted'}`}>{t.backup.ok && <CheckCircle2 size={15} />}{t.backup.text}</p>

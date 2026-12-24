@@ -73,7 +73,8 @@ list and a first guess in `FIRST`.
 answers with the smallest set of settings, the code checks them, changes those and nothing else, redraws only the covers they
 touch, and says plainly what changed and what couldn't be done. If anything fails the covers stay as they were.
 
-State lives in `Podcast Brain/Clip Covers/covers.json` in the workspace. Nothing is written into episode folders.
+State lives in `Podcast Brain/Clip Covers/covers.json` in the workspace, and the covers worked on before in `earlier.json` beside it.
+Nothing is written into episode folders.
 
 ## The designer's master prompt (YouTube thumbnails)
 
@@ -145,6 +146,24 @@ thumbnails where the user can change the design".
 - **A fourth template:** a name in `TEMPLATES`, a drawing in `DRAW`, its picture places in `PICTURES`, what Claude is asked for in `ask_for`, and
   its labels in `labels`. The page shows it by itself. The three other examples he saw (a yellow-framed picture, side by side, a big
   number) are on his Mac in `Clip Cover Bot/Console preview/Template ideas (2026-12-23)`.
+
+## Earlier thumbnails (Shashank, 2026-12-24)
+
+"There should be a section where the thumbnails I have worked on previously can be loaded back into the dock in order to make changes
+if required and I should be able to name them." Until then a clip taken off the page, or covers replaced by new ones, left only their
+finished pictures behind. `clip_covers_earlier.py`:
+
+- **What is kept** (`keep`): every cover that is downloaded, taken off the page with its clip, or replaced by new covers. It is kept as
+  the design it is (words, photos, pictures, template, and what the bot needs to know of the clip), with a picture of it.
+- **Once for each look** (`look_of`). A kept cover never changes: a changed copy is kept as another one, so nothing gets lost. Its
+  number, its name and what can't be seen on it don't make it another look.
+- **Loading one back** (`load_back`) puts a copy on the page as a clip record of its own with that one cover (`loaded`), so everything
+  that works on a cover works on it. It keeps the number it had. One that is on the page as it is isn't added again.
+- **Names** (`rename`, `rename_cover`): a cover goes by its headline until someone names it. The name goes along with every version made
+  from it. It doesn't change the names of the files in Final Covers.
+- **What this needs from the rest:** `clear_old` spares the pictures a kept cover still uses; a clip's number, and so its folder, is never
+  used again (`next_number`); `set_guest` names every card of the same clip and the kept covers; the credits file of a clip counts what
+  was saved from every card of it (`_write_credits`).
 
 ## The rules (Shashank's decisions so far; the editor can change them)
 
@@ -226,7 +245,7 @@ Mac. On the new one:
   for a test console. Don't run anything that triggers `crossep.recover()` against the live workspace.
 - **No tests, restarts or heavy jobs while a compilation cut (ffmpeg) is running** on the machine; check first.
 - Run only the relevant test files: `.venv/bin/python -m pytest backend/tests/test_clip_covers*.py
-  backend/tests/test_clip_drive.py backend/tests/test_tools.py -q` (about 200 tests). The full suite is slow on low-power machines.
+  backend/tests/test_clip_drive.py backend/tests/test_tools.py -q` (about 230 tests). The full suite is slow on low-power machines.
 - After changing `ClipCovers.tsx`, run `npx tsc -b` and `npm run build` in `frontend/`.
 - Keys are pasted by a person in Settings; never write keys into code, logs or commits.
 - Two things stay fixed whoever is deciding, because they protect people rather than the design: never put AI-made

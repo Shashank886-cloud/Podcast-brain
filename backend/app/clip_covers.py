@@ -276,6 +276,12 @@ def set_settings(*, inbox_path: str | None = None, style: str | None = None, bra
 
 # ------------------------------------------------------------------ clips
 
+def next_number(st: dict) -> int:
+    """A number no clip has had, also none that has left the page: its folder still holds the pictures of its earlier covers."""
+    had = [int(m[1]) for d in (root() / "work").glob("clip-*") if (m := re.fullmatch(r"clip-(\d+)", d.name))]
+    return 1 + max([0, *had, *(c["number"] for c in st["clips"])])
+
+
 def check_inbox() -> dict:
     """List clips dropped in the inbox that aren't on the page yet (matched by their content, not their name)."""
     d = inbox()
@@ -294,7 +300,7 @@ def check_inbox() -> dict:
                 continue
             if sha in known:
                 continue
-            n = 1 + max([c["number"] for c in st["clips"]] or [0])
+            n = next_number(st)
             st["clips"].insert(0, {"id": f"clip-{n}", "number": n, "name": p.stem, "file": str(p.resolve()), "sha": sha,
                                    "added_at": now(), "status": "new", "message": "Waiting for you to press Make covers.",
                                    "transcript": None, "guest": "", "plan": None, "options": [], "backdrop": None,
@@ -306,12 +312,14 @@ def check_inbox() -> dict:
 
 
 def remove(cid: str) -> dict:
-    """Take a clip off the page (its files stay where they are)."""
+    """Take a clip off the page. Its covers are kept (clip_covers_earlier.py) and its files stay where they are."""
+    from . import clip_covers_earlier as earlier
     with _lock:
         st = load()
         c = _clip(st, cid)
         if c["status"] == "working":
             raise CoverProblem("Claude is working on this clip. Wait for it to finish.")
+        earlier.keep(cid)
         st["clips"] = [x for x in st["clips"] if x["id"] != cid]
         save(st)
     return status()
@@ -437,6 +445,7 @@ def seconds_of(video: Path) -> float:
 
 
 def _make(cid: str):
+    from . import clip_covers_earlier as earlier
     from . import clip_covers_progress as progress
     from . import clip_covers_stills
     from . import clip_covers_story
@@ -479,6 +488,7 @@ def _make(cid: str):
     bd = _find_pictures(cid, plan, work, guest)
     _step(cid, "draw", "Drawing the covers…")
     with _lock:
+        earlier.keep(cid)                              # the covers these replace can be loaded back
         st = load()
         c = _clip(st, cid)
         c["plan"], c["backdrop"], c["guest"] = plan, bd, guest
@@ -1622,7 +1632,9 @@ def set_layout(cid: str, n: int, layout: str) -> dict:
 
 def set_guest(cid: str, guest: str) -> dict:
     """Who the guest in this clip is: someone with a folder, or a new name. The stills taken from this clip show them, so
-    those move to that name; the covers keep their words, and their photos too as far as they still show the guest."""
+    those move to that name; the covers keep their words, and their photos too as far as they still show the guest. An earlier cover
+    that was loaded back is a card of its own: it is of the same clip, so it gets the name as well."""
+    from . import clip_covers_earlier as earlier
     from . import clip_covers_stills
     guest = clean_name(guest) if guest else ""
     if guest.lower() == host().lower():
@@ -1630,7 +1642,8 @@ def set_guest(cid: str, guest: str) -> dict:
     guest = next((x["name"] for x in people() if x["name"].lower() == guest.lower()), guest)
     with _lock:
         c = get(cid)
-        if c["status"] == "working":
+        same = [x["id"] for x in load()["clips"] if x["sha"] == c["sha"]]
+        if any(get(x)["status"] == "working" for x in same):
             raise CoverProblem("Claude is working on this clip. Wait for it to finish.")
         if guest:
             theirs = [v for v in scan_photos().values() if v["person"] == guest
@@ -1640,16 +1653,18 @@ def set_guest(cid: str, guest: str) -> dict:
             (photos_dir() / guest).mkdir(exist_ok=True)
             clip_covers_stills.rename_guest(c, guest)
         st = load()
-        c = _clip(st, cid)
-        c["guest"] = guest
-        if c.get("plan"):
-            keys = ordered_photos(guest, c["plan"]["mood"], st, "guest", c) if guest else []
-            for i, o in enumerate(c["options"]):
-                if o.get("guest_photo") not in keys:
-                    o["guest_photo"] = keys[i % len(keys)] if keys else ""
+        for c in (_clip(st, x) for x in same):
+            c["guest"] = guest
+            if c.get("plan"):
+                keys = ordered_photos(guest, c["plan"]["mood"], st, "guest", c) if guest else []
+                for i, o in enumerate(c["options"]):
+                    if o.get("guest_photo") not in keys:
+                        o["guest_photo"] = keys[i % len(keys)] if keys else ""
         save(st)
-    for o in get(cid).get("options") or []:
-        draw_option(cid, o["n"])
+        earlier.guest_is(c["sha"], guest)
+    for x in same:
+        for o in get(x).get("options") or []:
+            draw_option(x, o["n"])
     return get(cid)
 
 
@@ -1709,7 +1724,9 @@ def is_saved(c: dict, o: dict) -> bool:
 def save_covers(cid: str, numbers: list[int] | None = None) -> dict:
     """These covers (all of them when none are named) in 4K in Final Covers, each in a file of its own. They used to share one
     name, so the second one picked replaced the first (Shashank, 2026-12-23: "i am only able to pick one thumbnail at a time but
-    i need to download all three"). A cover that is saved as it looks now isn't drawn again."""
+    i need to download all three"). A cover that is saved as it looks now isn't drawn again. Each is also kept as the design it is, so it
+    can be loaded back later."""
+    from . import clip_covers_earlier as earlier
     with _lock:
         st, c = _editable(cid)
         opts = [_opt(c, n) for n in numbers] if numbers else list(c["options"])
@@ -1736,7 +1753,7 @@ def save_covers(cid: str, numbers: list[int] | None = None) -> dict:
             if o["n"] in new:
                 o["saved"] = new[o["n"]]
                 _credit(c, o, o["saved"]["files"])
-        credit = _write_credits(c, clip)
+        credit = _write_credits(st, c, clip)
         if c["status"] != "working":
             ns = [o["n"] for o in opts]
             what = (f"Cover {ns[0]} is" if len(ns) == 1 else "All three covers are" if len(ns) == OPTIONS
@@ -1744,6 +1761,7 @@ def save_covers(cid: str, numbers: list[int] | None = None) -> dict:
             c.update(status="picked", picked_at=now(), message=f"{what} saved in 4K in Clip Covers/Final Covers."
                      + (f" Some pictures need a credit: copy the lines in \"{credit}\" into the post's description." if credit else ""))
         save(st)
+        earlier.keep(cid, [o["n"] for o in opts], downloaded=True)
     return get(cid)
 
 
@@ -1772,9 +1790,15 @@ def _credit(c: dict, o: dict, files: dict) -> None:
             "asked": any(str(p["credit"].get("license") or "").startswith("CC BY") for p in used)}
 
 
-def _write_credits(c: dict, clip: str) -> str:
-    """The credits for the pictures on this clip's saved covers, in one file beside them. Its name, when a licence asks for them."""
-    c["credited"] = {name: x for name, x in (c.get("credited") or {}).items() if (final_dir() / name).is_file()}
+def _write_credits(st: dict, c: dict, clip: str) -> str:
+    """The credits for the pictures on this clip's saved covers, in one file beside them. Its name, when a licence asks for them. Covers
+    of the same clip that were saved from another card, or have left the page, are in that same file."""
+    from . import clip_covers_earlier as earlier
+    known: dict = {}
+    for x in (*earlier.load()["clips"].values(), *st["clips"], c):
+        if (_in_a_name(x["name"]) or x.get("id")) == clip:
+            known.update(x.get("credited") or {})
+    c["credited"] = {name: x for name, x in known.items() if (final_dir() / name).is_file()}
     covers: dict[str, dict] = {}
     for x in c["credited"].values():
         if x["lines"]:
@@ -2647,10 +2671,17 @@ def set_pillar(cid: str, pillar: str) -> dict:
     return get(cid)
 
 
+def _sample_clip(st: dict) -> dict | None:
+    """The newest clip with covers. An earlier thumbnail that was loaded back stands in only when there is no other: drawing the samples
+    again with other photos takes a while."""
+    made = [c for c in st["clips"] if c.get("options")]
+    return next((c for c in made if not c.get("loaded")), made[0] if made else None)
+
+
 def style_samples() -> dict:
     """The newest clip's first cover in each topic colour, so the page can show how the four look side by side."""
     st = load()
-    c = next((c for c in st["clips"] if c.get("options")), None)
+    c = _sample_clip(st)
     if not c:
         return {}
     out = {}
@@ -2667,7 +2698,7 @@ def font_samples() -> dict:
     """The newest clip's first reel cover in each font (its words, cropped), so the page can show them side by side.
     YouTube thumbnails always use the tall, narrow font, so the choice is shown on the reel cover."""
     st = load()
-    c = next((c for c in st["clips"] if c.get("options")), None)
+    c = _sample_clip(st)
     if not c:
         return {}
     out = {}
@@ -2744,6 +2775,7 @@ def install_cutouts(*, background: bool = True) -> dict:
 # ------------------------------------------------------------------ the page
 
 def status() -> dict:
+    from . import clip_covers_earlier as earlier
     from . import clip_covers_progress as progress
     from . import clip_covers_story
     from . import clip_covers_templates as templates
@@ -2784,7 +2816,7 @@ def status() -> dict:
             "moods": list(MOODS), "layouts": list(LAYOUTS), "max_words": MAX_WORDS,
             "word_colours": {k: v["label"] for k, v in yt.COLOURS.items()}, "boxes": yt.BOXES, "photos": photo_list(st),
             "people": people(), "clips": clips, "busy": bool(busy()), "cutouts": {**cut, "size": SEG_SIZE},
-            "drive": _drive_state()}
+            "drive": _drive_state(), "earlier": earlier.version()}
 
 
 def photo_list(st: dict) -> dict:

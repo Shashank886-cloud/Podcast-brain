@@ -645,6 +645,12 @@ def tools_remove(tid: str):
     return {"ok": True}
 
 
+@app.post("/api/tools/flow/backup")
+def tools_flow_backup():
+    from . import tools
+    return _tools_call(tools.flow_second_account)
+
+
 @app.post("/api/tools/{tid}/test")
 def tools_test(tid: str):
     from . import tools

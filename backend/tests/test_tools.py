@@ -377,3 +377,85 @@ def test_flow_check_says_what_to_do(tools):
     assert "project" in flow_broll.check(lambda m, b, t: {"flow": {"signedIn": True, "inProject": False}})["text"]
     assert flow_broll.check(lambda m, b, t: {"flow": {"signedIn": True, "inProject": True}})["ok"]
     assert flow_broll.length(3.2) == 4 and flow_broll.length(5) == 6 and flow_broll.length(12) == 8
+
+
+# ------------------------------------------------------------------ a second Google account for Flow
+
+def _backup(tools, ok=True):
+    tools.update("flow", {"on": True})
+    tools._set("flow", backup={"ok": ok, "text": "x", "when": "now"})
+
+
+def test_flow_goes_to_the_second_account_when_the_first_one_fails(tools, tmp_path, flow_installed):
+    """Shashank, 2026-12-24: "when flow fails on my office google id, switch to ... my personal flow, when the credits run out"."""
+    main, second = [], []
+    accounts = {"main": fake_flow(main, status="failed", tmp=tmp_path), "backup": fake_flow(second, tmp=tmp_path)}
+    tools.update("flow", {"on": True})
+    assert tools.make_video("flow", "city", 4, tmp_path / "a.mp4", http=accounts) is None and not second      # nobody has signed in to a second one yet
+    tools._set("flow", rests={})
+    _backup(tools)
+    main.clear()
+    got = tools.make_video("flow", "city", 4, tmp_path / "a.mp4", http=accounts)
+    assert got and [m for m, _ in main if m == "generate"] and [m for m, _ in second if m == "generate"]
+    f = tools.one("flow")
+    assert f["spent_today"] == 0 and f["backup"]["spent_today"] == 12                                          # each account has its own credits
+    # the first one rests for a while: the next clip doesn't wait for it to fail again
+    main.clear()
+    assert tools.make_video("flow", "city", 4, tmp_path / "b.mp4", http=accounts) and not main
+    tools._set("flow", rests={"main": "2020-01-01T00:00:00+05:30"})                                            # an hour later it is asked again
+    assert tools.make_video("flow", "city", 4, tmp_path / "c.mp4", http=accounts) is None or main
+
+
+def test_flow_goes_to_the_second_account_when_the_credits_are_used_up(tools, tmp_path, flow_installed):
+    _backup(tools)
+    tools.update("flow", {"daily_limit": 12, "max_per_clip": 12})
+    main, second = [], []
+    accounts = {"main": fake_flow(main, tmp=tmp_path), "backup": fake_flow(second, tmp=tmp_path)}
+    assert tools.make_video("flow", "city", 4, tmp_path / "a.mp4", http=accounts) and not second
+    assert tools.make_video("flow", "city", 4, tmp_path / "b.mp4", http=accounts) and second                    # today's 12 are gone on the first
+    n = len(second)
+    assert tools.make_video("flow", "city", 4, tmp_path / "c.mp4", http=accounts) is None and len(second) == n   # and on the second
+    assert (tools.one("flow")["spent_today"], tools.one("flow")["backup"]["spent_today"]) == (12, 12)
+
+
+def test_flow_pictures_use_the_second_account_too(tools, tmp_path, flow_installed):
+    from PIL import Image
+    _backup(tools)
+
+    def gone(*a):
+        raise OSError("signed out")
+
+    def works(method, body=None, timeout=0):
+        f = tmp_path / "p.png"
+        Image.new("RGB", (2688, 1512)).save(f)
+        return {"jobs": [{"id": "1", "status": "done", "files": [str(f)], "credits": 0}], "finished": True}
+    assert tools.make_image("flow", "a drum", tmp_path / "d.png", "16:9", http={"main": gone, "backup": works})["cost"] == 0
+    assert (tmp_path / "d.png").exists() and "main" in tools._read()["tools"]["flow"]["rests"]
+
+
+def test_the_second_account_lives_in_its_own_flow(tools, monkeypatch, tmp_path):
+    from app import flow_broll as fb
+    monkeypatch.setenv("FLOW_MCP_HOME", str(tmp_path / ".flow-mcp"))
+    a, b = fb.where("main"), fb.where("backup")
+    assert a["home"] != b["home"] and a["port"] != b["port"] and a["cdp"] != b["cdp"] and b["home"].name == ".flow-mcp-backup"
+    ran = []
+    monkeypatch.setattr(fb.subprocess, "Popen", lambda args, **k: ran.append((args, k["env"])))
+    monkeypatch.setattr(fb, "node", lambda: "/usr/bin/node")
+    monkeypatch.setattr(fb, "installed", lambda: True)
+    assert "sign in" in fb.sign_in("backup").lower()
+    args, env = ran[0]
+    assert args[-1].endswith("login.js") and env["FLOW_MCP_HOME"] == str(b["home"]) and env["FLOW_MCP_CDP_PORT"] == str(b["cdp"]) and env["FLOW_MCP_PORT"] == str(b["port"])
+
+
+def test_the_page_can_open_the_second_sign_in_and_check_it(tools, monkeypatch, flow_installed):
+    from fastapi.testclient import TestClient
+    from app import flow_broll as fb
+    from app.main import app
+    web = TestClient(app)
+    monkeypatch.setattr(fb, "sign_in", lambda account: "Sign in there.")
+    r = web.post("/api/tools/flow/backup")
+    assert r.status_code == 200 and r.json()["backup"]["text"] == "Sign in there." and not r.json()["backup"]["ok"]
+    asked = []
+    monkeypatch.setattr(fb, "check", lambda call=None, account="main": asked.append(account) or {"ok": True, "text": f"{account} works"})
+    got = tools.test("flow")
+    assert asked == ["main", "backup"] and got["check"]["ok"] and got["backup"]["ok"] and "backup works" in got["backup"]["text"]

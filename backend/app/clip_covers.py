@@ -1027,6 +1027,8 @@ Then work out:
      figure. The name of a song, film, book or show goes in quote marks and counts as one word (“3 Peg” written in 5 minutes;
      Pizza boy inspired “Aatte Di Chiri”). Names keep their own language, in Latin letters; every other word is in ENGLISH ONLY: no
      Hinglish and no Devanagari, even when the clip is in Hindi (translate the idea into natural English).
+     It has to sound like something a person would say out loud. When five words don't hold the thought, say it another way; never drop a
+     word that is missed ("Pizza dough became song", "The line nearly cut").
      Tell a small story and leave its question open. Never a vague claim ("Five minutes, billion views": of what?), a general
      topic ("The secret of success"), words that could stand on any clip, or a teaser that hides what it is about ("Nobody knows
      this"). It may ask, but must never claim something the clip doesn't say. No hashtags, no emojis. Sentence case.

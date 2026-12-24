@@ -154,13 +154,27 @@ def look(places: list[dict], d: Path, here: tuple = (), fetch=None, *, exact: bo
     got = {p["id"]: _own(p, d, here) for p in places}
     need = [p for p in places if not got[p["id"]]]
     another = ANOTHER_THING if all(p.get("wide") for p in places) else ANOTHER
-    from . import tools
     plain = PLAIN + (" It has to be a thing, never a place or an event." if another is ANOTHER_THING else "")
-    # looked for again with what Claude suggests after seeing what was there; at last something everybody has photographed, unless the
-    # very thing can be made
-    for how in ("",) if quick else (SAME, "") if exact else (another, "") if tools.switched_on("ai_image") else (another, plain, ""):
+
+    def make() -> None:
+        began = time.monotonic()
+        for attempt in range(2):      # a free AI maker's first try is often turned down by the check: one more, if it is quick
+            if attempt and time.monotonic() - began > SCENE_TIME / 2:
+                return
+            still = [p for p in places if not got.get(p["id"]) and not p.get("who") and not _names(p["show"], here)]
+            made = _scenes(still, d, f"ai{attempt}")
+            if not any(made.values()):
+                return
+            got.update({k: v for k, v in _check(still, made, d)[0].items() if v})
+
+    # looked for again with what Claude suggests after seeing what was there; then the very thing is made, if it can be; what is empty even
+    # then gets something everybody has photographed
+    for how in ("",) if quick else (SAME, "") if exact else (another, plain, ""):
+        if not how and not quick and not exact:
+            make()
+            need = [p for p in need if not got.get(p["id"])]
         if not need:
-            break
+            continue
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
             # a picture no library has is made while the others are looked for; the check then sees both and takes the one that tells it best
             scenes = [] if quick or how is not another else [p for p in need if p.get("scene") and not p.get("who") and not _names(p["scene"], here)]
@@ -172,17 +186,10 @@ def look(places: list[dict], d: Path, here: tuple = (), fetch=None, *, exact: bo
         got.update({k: v for k, v in ok.items() if v})
         need = [{**p, **{f: v for f, v in other[p["id"]].items() if f != "show" or not exact}} for p in need
                 if not got.get(p["id"]) and p["id"] in other]
+    if exact:
+        make()
     if lib.busy and notes is not None and not all(got.get(p["id"]) for p in places):
         notes.append("The free picture library was too busy to answer everything, so trying again later may find more.")
-    began = time.monotonic()
-    for attempt in range(0 if quick else 2):      # a free AI maker's first try is often turned down by the check: one more, if it is quick
-        if attempt and time.monotonic() - began > SCENE_TIME / 2:
-            break
-        still = [p for p in places if not got.get(p["id"]) and not p.get("who") and not _names(p["show"], here)]
-        made = _scenes(still, d, f"ai{attempt}")
-        if not any(made.values()):
-            break
-        got.update({k: v for k, v in _check(still, made, d)[0].items() if v})
     return _spread(places, got)
 
 
@@ -394,7 +401,7 @@ def _scenes(places: list[dict], d: Path, tag: str = "scene") -> dict[str, list[d
 def _made(p: dict, d: Path, tag: str) -> list[dict]:
     """An AI picture of it, when an AI picture tool is switched on. Never of a real person."""
     from . import tools
-    for tid in tools.switched_on("ai_image"):
+    for tid in tools.ready("ai_image"):
         dest = d / f"story-{p['id']}-{tag}.png"
         got = tools.make_image(tid, p["show"], dest, "16:9" if p.get("wide") else "4:3")
         if got and _big(dest, bool(p.get("wide"))):

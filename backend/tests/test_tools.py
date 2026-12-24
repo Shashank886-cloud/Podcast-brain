@@ -405,9 +405,11 @@ def test_flow_goes_to_the_second_account_when_the_first_one_fails(tools, tmp_pat
     assert tools.make_video("flow", "city", 4, tmp_path / "b.mp4", http=accounts) and not main
     accounts["backup"] = fake_flow(second, status="failed", tmp=tmp_path)
     assert tools.make_video("flow", "city", 4, tmp_path / "c.mp4", http=accounts) is None and not main
+    assert "backup" not in tools._read()["tools"]["flow"]["rests"] and tools.ready("ai_video") == ["flow"]      # one slip: the next picture is still asked for
     assert tools.make_video("flow", "city", 4, tmp_path / "c.mp4", http=accounts) is None and not main
     rests = tools._read()["tools"]["flow"]["rests"]
     assert rests["main"][11:16] == "00:00" and rests["main"] > rests["backup"] > tools._now()
+    assert tools.ready("ai_video") == [] and tools.switched_on("ai_video") == ["flow"]                         # both failed: nobody waits for Flow now
     tools._set("flow", rests={"main": "2020-01-01T00:00:00+05:30"})                                            # the next day it is asked first again
     accounts["main"] = fake_flow(main, tmp=tmp_path)
     assert tools.make_video("flow", "city", 4, tmp_path / "d.mp4", http=accounts) and main

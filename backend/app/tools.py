@@ -559,6 +559,14 @@ def switched_on(use: str) -> list[str]:
     return [t["id"] for t in sorted(on, key=lambda t: bool(t["paid"]))]
 
 
+def ready(use: str) -> list[str]:
+    """Those of them that can be asked right now: nobody waits for Flow while both its Google accounts are left alone."""
+    from . import flow_broll
+    rests = (_read()["tools"].get("flow") or {}).get("rests") or {}
+    asleep = one("flow")["backup"]["ok"] and all((rests.get(a) or "") > _now() for a in flow_broll.ACCOUNTS)
+    return [t for t in switched_on(use) if t != "flow" or not asleep]
+
+
 # ------------------------------------------------------------------ Claude sets up a tool from its help pages
 
 SETUP_PROMPT = """A video team wants their editing app, Podcast Brain, to use a tool called "{name}" to find b-roll
@@ -718,7 +726,7 @@ def flow_cap(t: dict, account: str = "main") -> int:
     return max(0, min(int(t["max_per_clip"]), int(t["daily_limit"]) - int((t if account == "main" else t[account])["spent_today"])))
 
 
-FLOW_REST = 600      # seconds the second account isn't asked again after it failed
+FLOW_REST = 600      # seconds the second account isn't asked again after it failed twice in a row
 
 
 def _flow_turns(t: dict, http, go) -> dict | None:
@@ -738,15 +746,23 @@ def _flow_turns(t: dict, http, go) -> dict | None:
             got = go(account, call or flow_broll.caller(account))
         except Exception:  # noqa: BLE001 - Flow window closed, signed out, flow-mcp stopped: the other account, or none
             got = None
+        if not two:
+            if got:
+                return got
+            continue
+        now = dt.datetime.fromisoformat(_now())
+        with _lock:
+            d = _read()
+            flow = d["tools"].setdefault("flow", {})
+            slips = flow.setdefault("slips", {})
+            slips[account] = 0 if got else slips.get(account, 0) + 1
+            if not got and account == "main":
+                flow.setdefault("rests", {})[account] = (now + dt.timedelta(days=1)).replace(hour=0, minute=0, second=0).isoformat()
+            elif not got and slips[account] > 1:        # one slip is no reason to leave a whole clip without its pictures
+                flow.setdefault("rests", {})[account] = (now + dt.timedelta(seconds=FLOW_REST)).isoformat()
+            _write(d)
         if got:
             return got
-        if two:
-            now = dt.datetime.fromisoformat(_now())
-            until = (now + dt.timedelta(days=1)).replace(hour=0, minute=0, second=0) if account == "main" else now + dt.timedelta(seconds=FLOW_REST)
-            with _lock:
-                d = _read()
-                d["tools"].setdefault("flow", {}).setdefault("rests", {})[account] = until.isoformat()
-                _write(d)
     return None
 
 

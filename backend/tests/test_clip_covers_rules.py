@@ -610,6 +610,30 @@ def test_a_place_that_stays_empty_is_tried_once_more_with_something_plain(cc, mo
     assert len(checks) == 3 and "plainest" in checks[1] and "plainest" not in checks[0] and "Wanted: a notebook" in checks[2]
 
 
+def test_when_nothing_can_be_made_the_search_for_real_photos_goes_on(cc, monkeypatch, tmp_path):
+    """2026-12-24: both Google accounts had failed, and after two searches two of the three thumbnails came out without their pictures."""
+    from app import clip_covers_story as story, tools
+    _online(monkeypatch, tmp_path)
+    monkeypatch.setattr(tools, "switched_on", lambda use: ["flow"] if use == "ai_image" else [])
+    wished = []
+    monkeypatch.setattr(tools, "make_image", lambda tid, prompt, dest, *a, **k: wished.append(prompt))                  # nothing comes back
+    fake = FakeClaude(cc, [])
+    fake.other = {"1-right-bb": {"articles": ["Notebook"], "search": ["notebook"], "show": "a notebook"}}
+
+    def ask(folder, text):
+        fake.reject_all = sum("You check pictures" in x for x in fake.asked) < 2                                        # the first two searches bring nothing good
+        return fake(folder, text)
+    monkeypatch.setattr(cc, "_ask", ask)
+    place = {"id": "1-right-bb", "show": "the first draft of the song", "scene": "", "articles": ["Song"], "search": ["draft"], "who": "", "from": "x"}
+    got = story.look([place], cc.root() / "work" / "t")
+    assert wished == ["the first draft of the song"]                                    # the very picture is tried first, then the plainest thing
+    assert [x["source"] for x in got["1-right-bb"]][:1] == ["commons"]
+
+
+def test_a_headline_sounds_like_something_a_person_says(cc):
+    assert "say out loud" in cc.PLAN_PROMPT and "Pizza dough became song" in cc.PLAN_PROMPT
+
+
 def test_claude_says_where_the_thing_is_on_a_full_picture(cc, monkeypatch, tmp_path):
     from app import clip_covers_story as story
     _online(monkeypatch, tmp_path, size=(1600, 900))

@@ -43,7 +43,7 @@ def test_the_template_used_so_far_is_the_default_and_looks_as_it_did(cc, tp, rea
     before = {k: v for k, v in o.items() if k not in ("template", "said", "full")}         # a cover made before there were templates
     assert tp.of(before) == "prints" and tp.of({"template": "nonsense"}) == "prints"
     assert _changed(_drawn(cc, c, before), _drawn(cc, c, o, template="prints", said=QUOTE["said"])) is None
-    assert cc.DRAW_VERSION == 17                                                           # so nobody's finished covers are drawn again
+    assert cc.DRAW_VERSION == 18                                                           # 18: their own logo and the frame at the edge, on every cover
 
 
 # ------------------------------------------------------------------ one quote
@@ -126,7 +126,7 @@ def test_a_full_picture_fills_the_thumbnail_behind_them_both(cc, tp, ready):
     assert _near(im, YELLOW, (300, 560, 980, 700)) > 20000 and _near(im, WHITE, (300, 480, 980, 560)) > 3000
     # both of them are there, each on their own side
     st = cc.load()
-    for person, field, x0, x1 in (("Dean Graziosi", "guest_photo", 0, 520), ("Himeesh", "host_photo", 760, 1280)):
+    for person, field, x0, x1 in (("Dean Graziosi", "guest_photo", 0, 520), ("Himeesh", "host_photo", 740, 1280)):
         other = next(k for k, v in st["photos"].items() if v["person"] == person and k != o[field])
         box = _changed(im, _drawn(cc, c, o, **{field: other}))
         assert box and box[0] >= x0 and box[2] <= x1, (person, box)

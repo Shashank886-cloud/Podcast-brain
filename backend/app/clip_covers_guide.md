@@ -5,20 +5,27 @@ These are the show's rules for the covers of its clips, from Shashank (2026-12-1
 ## What a cover is for
 A cover has one job: make someone scrolling stop and tap. On Discover and on the profile grid it is small, seen for half a second, next to dozens of others. Every cover must also look like **Himeesh's**, so the clips page reads as one show.
 
+## First: what is this clip really about?
+The podcast team's head (2026-12-24): "show what the clip is really about". The bot used to hear a word and grab a picture: "views" became a concert crowd, and nothing on the thumbnail said that the clip was about the song “3 Peg”.
+- **Name the subject before anything else:** the song, film, person, place, event, product or figure, by its real name.
+- **Then find the strongest true moment.** We compared 363 recent clips of 14 Indian podcast channels, each with its own channel's usual views. What is shown mattered more than how it looks: two clips of one interview, out on the same day in the same design, got 366,000 ("Yash as Ravana") and 1,500 views ("Benefits of marriage").
+- **What the best had** (about 3 in 4 of them, against 4 in 10 of the weakest): a person, place, event, thing or figure people already know. One concrete thing beats a general topic: "Fastest way to 12% body fat" against "What is real success?".
+- **Three covers are three different moments,** never three wordings of one.
+- **The test:** someone who sees only the thumbnail, for one second, can say what the clip is about and wants to know the rest.
+
 ## The words: the golden rule
-- **At most 4 words.** Never more.
-- The words must **make the viewer curious or feel they need to watch**. They open a loop that only the clip closes.
-- A question is one way, not the only way. Good patterns:
-  - **A question the clip answers:** "World War 3?", "Why he quit?"
-  - **A shock or stakes statement:** "He lost everything", "₹50 crore gone"
-  - **A half-reveal:** "The real reason...", "Nobody tells you this"
-  - **A blunt verdict or warning:** "Stop saving money", "Don't trust them"
-  - **A specific number or detail:** "3 AM habit", "Age 19, broke"
+- **At most 5 words,** and fewer is better. The name of a song, film, book or show goes in quote marks and counts as one word: “3 Peg” written in 5 minutes.
+- **Plain and concrete.** Name the thing, tell a small story, leave its question open:
+  - "Pizza boy inspired “Aatte Di Chiri”", "A news story became “3 Peg”"
+  - **A question the clip answers:** "World War 3?", "Why Dhoni said no"
+  - **What is at stake:** "₹50 crore gone", "He lost his voice"
+  - **A figure or a detail:** "Age 19, broke", "3 AM habit"
   - **The guest's own sharpest phrase**, when it already hooks (a short quote, as said)
+- **What doesn't work:** vague claims ("Five minutes, billion views": of what?), general topics ("The secret of success"), teasers that hide what the clip is about ("Nobody tells you this"), and words that could stand on any clip.
 - **Never claim what the clip doesn't say.** The words may ask or tease, but a statement must be true to the clip. If the guest says "it could lead to war", "World War 3?" is fine; "War starts tomorrow" is not.
-- **English only** (Shashank: "avoid hinglish texts, use only english"). No Hinglish and no Devanagari, even when the clip is in Hindi: translate the idea into natural, punchy English. "Poora 20s kat gaya" becomes "I lost my 20s".
+- **English only, except names** (Shashank: "avoid hinglish texts, use only english"). No Hinglish and no Devanagari, even when the clip is in Hindi: translate the idea into natural, punchy English. "Poora 20s kat gaya" becomes "I lost my 20s". A name keeps its own language, in Latin letters.
 - Use sentence case, no hashtags and no emojis. Don't repeat the reel's title word for word.
-- **The payoff is the one word that carries the story.** On the YouTube thumbnail it is drawn huge, white on deep red, wherever it stands in the hook. On the reel cover the last word or two goes on the second line, big and in the topic colour, so hooks that land on the payoff work best: "Where did it / GO?". Keep it short so it can be big.
+- **The payoff is the one word that carries the story** (or the name in quote marks). On the YouTube thumbnail it is drawn huge, white on deep red, wherever it stands in the hook. On the reel cover the last word or two goes on the second line, big and in the topic colour, so hooks that land on the payoff work best: "Where did it / GO?". Keep it short so it can be big.
 - **Words the editor typed are final.** Never change them, not even a letter.
 
 ## The topic colour (pillar)
@@ -39,8 +46,8 @@ When a clip mixes two, choose the one the hook is about.
   - **funny:** laughing, big smiles.
   - **curious:** thoughtful, intrigued, a slight squint.
 - If the clip is serious, **both Himeesh and the guest** must look serious.
-- Prefer photos where the face is large, sharp and well lit, the eyes are visible, and the person looks at the camera or at the other person.
-- Most photos are stills from the clip itself: the real reactions of that conversation. Pick the moment that carries the clip's emotion, and hands that stay near the face or the body, not an arm stretched out to the side.
+- **The two look at each other** (Shashank, 2026-12-24: "it should be a rule of thumb"): the guest to the right, Himeesh to the left, eyes level. Not at the camera, not up, down or away. Prefer photos where the face is large, sharp and well lit and the eyes are visible.
+- Most photos are stills from the clip itself: the real reactions of that conversation. Take them from the very moment the cover is about, with the expression that fits what is told there, and hands that stay near the face or the body, not an arm stretched out to the side.
 - In a duo, the guest is usually the bigger presence. Himeesh is the anchor that makes it "our" show.
 
 ## The curiosity picture
@@ -63,14 +70,14 @@ two pictures: see below.)
 
 ## The YouTube thumbnail: the designer's master prompt
 Read master_prompt.md. It describes the "Two photos" template; the two others are below. The bot draws the thumbnail, so its look is fixed: the guest on the left, Himeesh on the right, both real photos in their own studio, the headline in the middle in bold condensed capitals, and two supporting pictures at the bottom. The theme is Shashank's (four example thumbnails, 2026-12-23): both faces close and large, one huge payoff word, a red box behind it or behind the first line, a brush stroke under the words, and two tilted photo prints that tell the story, joined by a hand-drawn arrow. You decide what goes in it:
-- **The story (section 7).** All four examples tell a change, so look for one first: failure to success, old to new, middle class to wealth, rejection to success, movie to real life. Then the left picture is the "before" (shown in black and white), the right one the "after", and an arrow joins them. If the clip tells no such change, don't invent one: use "two sides", the two concrete things the clip is about.
+- **The story (section 7).** All four examples tell a change, so look for one first: failure to success, old to new, middle class to wealth, rejection to success, movie to real life, or how something began and what came of it (an empty page, then the party the song became). Then the left picture is the "before" (shown in black and white), the right one the "after", and an arrow joins them. If the clip tells no such change, don't invent one: use "two sides", the two concrete things the clip is about.
 - **The two pictures.** Each is about 2 cm wide on a phone, so one clear subject: a place, an object, an event, an achievement. Name what a photographer could point a camera at ("a steel glass of whisky on a bar", "the Golden Temple at night"), not a feeling. Real photographs are looked for first, because the thumbnail must not look AI-made, so prefer things that have been photographed. Read together with the hook, the two must tell the story in a second.
 - **Real people (section 3).** Only real photos, never redrawn, never AI. A famous guest belongs in the story: ask for a real photo of them at another moment (an award, a premiere, on stage), best as the "after". Free ones are found by their name, and their face is checked. A film still or a childhood photo of the guest has to come from the editor: if the story needs one, name it plainly in "show" with the person in "who", and the editor will be asked for it.
-- **Headlines.** The show's own rules above still count: at most 4 words, English only (the prompt's Hinglish is for talking with the editor, not for the thumbnail).
+- **Headlines.** The show's own rules above still count: at most 5 words, English only except names (the prompt's Hinglish is for talking with the editor, not for the thumbnail).
 
 ### The other two templates
 Shashank chose them on 2026-12-23. The editor picks a template before the covers are made and can switch any finished thumbnail, which keeps its words. So give every option the pictures for both designs that have some, and take the most care over the template that is asked for.
-- **One quote** (only when it is asked for): the guest alone, close up, with their own words large beside them, in quote marks and with their name underneath. The marks are a promise: only what the guest really says in the clip, never Himeesh's words, never a better version of theirs. Said in English: word for word. Said in Hindi or Punjabi: a faithful translation. The 4-word rule counts here too, so look for the short, personal lines: a belief, a refusal, a confession ("My life, my decision."). The console looks the line up in the transcript, and a quote it can't find is thrown away.
+- **One quote** (only when it is asked for): the guest alone, close up, with their own words large beside them, in quote marks and with their name underneath. The marks are a promise: only what the guest really says in the clip, never Himeesh's words, never a better version of theirs. Said in English: word for word. Said in Hindi or Punjabi: a faithful translation. The 5-word rule counts here too, so look for the short, personal lines: a belief, a refusal, a confession ("My life, my decision."). The console looks the line up in the transcript, and a quote it can't find is thrown away.
 - **Full picture:** one photo fills the whole thumbnail behind the two of them, and the hook stands at the bottom on two lines, the second on yellow. Only the middle of the picture is seen, so it is one thing, or a row of the same thing, large and in strong colours: string puppets for "Who controls your life?". Never a place or an event: a wedding or a stadium behind them would say they were there, and they weren't. The hook works best when both lines are short.
 
 ## Layouts (the reel cover)

@@ -11,6 +11,7 @@ import pytest
 def tools(tmp_path, monkeypatch):
     monkeypatch.setenv("PB_TOOLS", str(tmp_path / "data" / "tools.json"))
     monkeypatch.setenv("PB_WORKSPACE", str(tmp_path / "ws"))
+    monkeypatch.setenv("FLOW_MCP_HOME", str(tmp_path / ".flow-mcp"))       # never the real Flow windows of this computer
     from app import tools as t
     return t
 
@@ -377,3 +378,123 @@ def test_flow_check_says_what_to_do(tools):
     assert "project" in flow_broll.check(lambda m, b, t: {"flow": {"signedIn": True, "inProject": False}})["text"]
     assert flow_broll.check(lambda m, b, t: {"flow": {"signedIn": True, "inProject": True}})["ok"]
     assert flow_broll.length(3.2) == 4 and flow_broll.length(5) == 6 and flow_broll.length(12) == 8
+
+
+# ------------------------------------------------------------------ a second Google account for Flow
+
+def _backup(tools, ok=True):
+    tools.update("flow", {"on": True})
+    tools._set("flow", backup={"ok": ok, "text": "x", "when": "now"})
+
+
+def test_flow_goes_to_the_second_account_when_the_first_one_fails(tools, tmp_path, flow_installed):
+    """Shashank, 2026-12-24: "when flow fails on my office google id, switch to ... my personal flow, when the credits run out"."""
+    main, second = [], []
+    accounts = {"main": fake_flow(main, status="failed", tmp=tmp_path), "backup": fake_flow(second, tmp=tmp_path)}
+    tools.update("flow", {"on": True})
+    assert tools.make_video("flow", "city", 4, tmp_path / "a.mp4", http=accounts) is None and not second      # nobody has signed in to a second one yet
+    assert "rests" not in tools._read()["tools"]["flow"]                                                       # with one account there is nothing to switch to
+    _backup(tools)
+    main.clear()
+    got = tools.make_video("flow", "city", 4, tmp_path / "a.mp4", http=accounts)
+    assert got and [m for m, _ in main if m == "generate"] and [m for m, _ in second if m == "generate"]
+    f = tools.one("flow")
+    assert f["spent_today"] == 0 and f["backup"]["spent_today"] == 12                                          # each account has its own credits
+    # "why are you still writing prompts on the office account": it is left alone for the rest of the day, even when the second one fails too
+    main.clear()
+    assert tools.make_video("flow", "city", 4, tmp_path / "b.mp4", http=accounts) and not main
+    accounts["backup"] = fake_flow(second, status="failed", tmp=tmp_path)
+    assert tools.make_video("flow", "city", 4, tmp_path / "c.mp4", http=accounts) is None and not main
+    assert "backup" not in tools._read()["tools"]["flow"]["rests"] and tools.ready("ai_video") == ["flow"]      # one slip: the next picture is still asked for
+    assert tools.make_video("flow", "city", 4, tmp_path / "c.mp4", http=accounts) is None and not main
+    rests = tools._read()["tools"]["flow"]["rests"]
+    assert rests["main"][11:16] == "00:00" and rests["main"] > rests["backup"] > tools._now()
+    assert tools.ready("ai_video") == [] and tools.switched_on("ai_video") == ["flow"]                         # both failed: nobody waits for Flow now
+    tools._set("flow", rests={"main": "2020-01-01T00:00:00+05:30"})                                            # the next day it is asked first again
+    accounts["main"] = fake_flow(main, tmp=tmp_path)
+    assert tools.make_video("flow", "city", 4, tmp_path / "d.mp4", http=accounts) and main
+
+
+def test_flow_goes_to_the_second_account_when_the_credits_are_used_up(tools, tmp_path, flow_installed):
+    _backup(tools)
+    tools.update("flow", {"daily_limit": 12, "max_per_clip": 12})
+    main, second = [], []
+    accounts = {"main": fake_flow(main, tmp=tmp_path), "backup": fake_flow(second, tmp=tmp_path)}
+    assert tools.make_video("flow", "city", 4, tmp_path / "a.mp4", http=accounts) and not second
+    assert tools.make_video("flow", "city", 4, tmp_path / "b.mp4", http=accounts) and second                    # today's 12 are gone on the first
+    n = len(second)
+    assert tools.make_video("flow", "city", 4, tmp_path / "c.mp4", http=accounts) is None and len(second) == n   # and on the second
+    assert (tools.one("flow")["spent_today"], tools.one("flow")["backup"]["spent_today"]) == (12, 12)
+
+
+def test_flow_pictures_use_the_second_account_too(tools, tmp_path, flow_installed):
+    from PIL import Image
+    _backup(tools)
+
+    def gone(*a):
+        raise OSError("signed out")
+
+    def works(method, body=None, timeout=0):
+        f = tmp_path / "p.png"
+        Image.new("RGB", (2688, 1512)).save(f)
+        return {"jobs": [{"id": "1", "status": "done", "files": [str(f)], "credits": 0}], "finished": True}
+    assert tools.make_image("flow", "a drum", tmp_path / "d.png", "16:9", http={"main": gone, "backup": works})["cost"] == 0
+    assert (tmp_path / "d.png").exists() and "main" in tools._read()["tools"]["flow"]["rests"]
+
+
+def test_the_second_account_lives_in_its_own_flow(tools, monkeypatch, tmp_path):
+    from app import flow_broll as fb
+    monkeypatch.setenv("FLOW_MCP_HOME", str(tmp_path / ".flow-mcp"))
+    a, b = fb.where("main"), fb.where("backup")
+    assert a["home"] != b["home"] and a["port"] != b["port"] and a["cdp"] != b["cdp"] and b["home"].name == ".flow-mcp-backup"
+    ran = []
+    monkeypatch.setattr(fb.subprocess, "Popen", lambda args, **k: ran.append((args, k["env"])))
+    monkeypatch.setattr(fb, "node", lambda: "/usr/bin/node")
+    monkeypatch.setattr(fb, "installed", lambda: True)
+    assert "sign in" in fb.sign_in("backup").lower()
+    args, env = ran[0]
+    assert args[-1].endswith("login.js") and env["FLOW_MCP_HOME"] == str(b["home"]) and env["FLOW_MCP_CDP_PORT"] == str(b["cdp"]) and env["FLOW_MCP_PORT"] == str(b["port"])
+
+
+def test_the_page_can_open_the_second_sign_in_and_check_it(tools, monkeypatch, flow_installed):
+    from fastapi.testclient import TestClient
+    from app import flow_broll as fb
+    from app.main import app
+    web = TestClient(app)
+    monkeypatch.setattr(fb, "sign_in", lambda account: "Sign in there.")
+    r = web.post("/api/tools/flow/backup")
+    assert r.status_code == 200 and r.json()["backup"]["text"] == "Sign in there." and not r.json()["backup"]["ok"]
+    asked = []
+    monkeypatch.setattr(fb, "check", lambda call=None, account="main": asked.append(account) or {"ok": True, "text": f"{account} works"})
+    tools._set("flow", backup=None)
+    assert tools.test("flow")["check"]["ok"] and asked == ["main"]                    # nobody has a second one
+    asked.clear()
+    fb.where("backup")["home"].mkdir(parents=True)                                    # signed in, on a console that doesn't know it yet
+    got = tools.test("flow")
+    assert asked == ["main", "backup"] and got["check"]["ok"] and got["backup"]["ok"] and "backup works" in got["backup"]["text"]
+
+
+def test_a_picture_flow_made_but_did_not_hand_over_is_fetched(tools, tmp_path, flow_installed):
+    """On a busy Mac Flow's menu opened too slowly: the picture was in Flow, and the bot gave it up and asked the next account."""
+    from PIL import Image
+    tools.update("flow", {"on": True})
+    asked, error = [], "Flow's tile menu did not open."
+
+    def flow(method, body=None, timeout=0):
+        asked.append(method)
+        if method == "assets":
+            return [{"name": n, "kind": "image"} for n in ("White masks lined", "Lassi in a tumbler")]      # the newest first
+        if method == "generate":
+            return {"jobs": [{"id": "1", "status": "queued", "files": []}]}
+        if method == "download":
+            assert body["assets"] == ["White masks lined"] and body["quality"] == "upscaled"
+            f = tmp_path / "clip-01.png"
+            Image.new("RGB", (1344, 756)).save(f)
+            return {"files": [str(f)]}
+        return {"finished": True, "jobs": [{"id": "1", "status": "failed", "error": error, "files": []}]}
+    assert tools.make_image("flow", "masks", tmp_path / "d.png", "16:9", http=flow) and (tmp_path / "d.png").exists()
+    assert asked == ["generate", "wait", "assets", "download"]        # nothing is made twice, and the project is only looked through when it has to be
+    asked.clear()
+    error = "You've reached your usage limit. Please try again later."                       # really not made: an old picture isn't taken for it
+    assert tools.make_image("flow", "masks", tmp_path / "e.png", "16:9", http=flow) is None and not (tmp_path / "e.png").exists()
+    assert "assets" not in asked and "download" not in asked

@@ -183,11 +183,12 @@ PRESETS: dict[str, dict] = {
     "flow": {
         "name": "Google Flow (your daily Flow credits)",
         "about": "Makes a short AI video clip in Google Flow for moments no stock clip fits, using the Flow credits on "
-                 "the Google account signed in on this Mac (50 free a day). It works through flow-mcp in ~/flow-mcp and "
+                 "the Google account signed in on this Mac (50 free a day), and pictures for YouTube thumbnails, which cost no "
+                 "credits (Flow makes about twenty a day). It works through flow-mcp in ~/flow-mcp and "
                  "its own Chrome window, so that window has to stay open and signed in. No key needed. Tried before Veo.",
         "get_key": "https://flow.google.com/",
         "how": "flow",
-        "uses": ["ai_video"],
+        "uses": ["ai_video", "ai_image"],
         "credits": True,
         "cost": "Flow shows the price of each clip before making it: about 7 to 15 credits for a 4 to 8 second 720p clip "
                 "(360p is about a third of that). A clip quoted above your limits is skipped, so nothing is spent past them.",
@@ -266,7 +267,8 @@ def _entry(tid: str, saved: dict) -> dict:
                    daily_limit=int(saved.get("daily_limit") if saved.get("daily_limit") is not None else pre.get("daily_limit") or 0),
                    max_per_clip=int(saved.get("max_per_clip") if saved.get("max_per_clip") is not None else pre.get("max_per_clip") or 0),
                    resolution=saved.get("resolution") or pre.get("resolution") or "720p",
-                   spent_today=_credits_today(saved))
+                   spent_today=_credits_today(saved),
+                   backup={"ok": False, "text": "", **(saved.get("backup") or {}), "spent_today": _credits_today(saved, "backup")})
     if how == "folder":
         out["folders"] = {k: str(v) for k, v in folders(out["name"]).items()}
     return out
@@ -277,8 +279,12 @@ def _spent(saved: dict) -> float:
     return round(float((saved.get("spend") or {}).get(month) or 0), 2)
 
 
-def _credits_today(saved: dict) -> int:
-    return int((saved.get("credits_used") or {}).get(dt.date.today().isoformat()) or 0)
+def _used(account: str) -> str:
+    return "credits_used" if account == "main" else f"credits_used_{account}"
+
+
+def _credits_today(saved: dict, account: str = "main") -> int:
+    return int((saved.get(_used(account)) or {}).get(dt.date.today().isoformat()) or 0)
 
 
 def all_tools() -> list[dict]:
@@ -473,6 +479,10 @@ def test(tid: str, fetch=None) -> dict:
     if (PRESETS.get(tid) or {}).get("how") == "flow":
         from . import flow_broll
         result = {**flow_broll.check(), "when": _now()}
+        if saved.get("backup") or flow_broll.where("backup")["home"].is_dir():      # somebody has begun to sign in to a second account
+            _set(tid, backup={**flow_broll.check(account="backup"), "when": _now()})
+        if result["ok"]:
+            _set(tid, rests={})                        # it works again: no need to wait
     elif (saved.get("how") or "api") == "folder":
         fs = folders(one(tid)["name"])
         for f in fs.values():
@@ -547,6 +557,14 @@ def switched_on(use: str) -> list[str]:
     """Free-to-the-show tools first: Flow's daily credits are tried before Veo, which Google bills."""
     on = [t for t in all_tools() if t["on"] and use in t["uses"]]
     return [t["id"] for t in sorted(on, key=lambda t: bool(t["paid"]))]
+
+
+def ready(use: str) -> list[str]:
+    """Those of them that can be asked right now: nobody waits for Flow while both its Google accounts are left alone."""
+    from . import flow_broll
+    rests = (_read()["tools"].get("flow") or {}).get("rests") or {}
+    asleep = one("flow")["backup"]["ok"] and all((rests.get(a) or "") > _now() for a in flow_broll.ACCOUNTS)
+    return [t for t in switched_on(use) if t != "flow" or not asleep]
 
 
 # ------------------------------------------------------------------ Claude sets up a tool from its help pages
@@ -692,10 +710,10 @@ def spend(tid: str, dollars: float) -> None:
         _write(d)
 
 
-def use_credits(tid: str, n: int) -> None:
+def use_credits(tid: str, n: int, account: str = "main") -> None:
     with _lock:
         d = _read()
-        used = d["tools"].setdefault(tid, {}).setdefault("credits_used", {})
+        used = d["tools"].setdefault(tid, {}).setdefault(_used(account), {})
         today = dt.date.today().isoformat()
         used[today] = int(used.get(today) or 0) + int(n)
         for day in sorted(used)[:-14]:      # two weeks is plenty to look back on
@@ -703,9 +721,60 @@ def use_credits(tid: str, n: int) -> None:
         _write(d)
 
 
-def flow_cap(t: dict) -> int:
-    """The most credits Flow may spend on the next clip: per-clip limit, and what is left of today's."""
-    return max(0, min(int(t["max_per_clip"]), int(t["daily_limit"]) - int(t["spent_today"])))
+def flow_cap(t: dict, account: str = "main") -> int:
+    """The most credits Flow may spend on the next clip: per-clip limit, and what is left of today's on that account."""
+    return max(0, min(int(t["max_per_clip"]), int(t["daily_limit"]) - int((t if account == "main" else t[account])["spent_today"])))
+
+
+FLOW_REST = 600      # seconds the second account isn't asked again after it failed twice in a row
+
+
+def _flow_turns(t: dict, http, go) -> dict | None:
+    """Something from Flow, with the first Google account, or with the second one when that fails or has no credits left (Shashank,
+    2026-12-24: "when flow fails on my office google id, switch to ... my personal flow, when the credits run out"). go(account, call) ->
+    what was made, or None. Once the first one has failed it is left alone until the next day ("why are you still writing prompts on the
+    office account"): Flow's limits start again then. With one account only, it is simply asked every time.
+    http: call(method, body, timeout) for tests, or one for each account."""
+    from . import flow_broll
+    two = bool(t["backup"]["ok"])
+    rests = (_read()["tools"].get("flow") or {}).get("rests") or {}
+    for account in flow_broll.ACCOUNTS if two else ("main",):
+        if two and (rests.get(account) or "") > _now():
+            continue
+        call = http.get(account) if isinstance(http, dict) else http
+        try:
+            got = go(account, call or flow_broll.caller(account))
+        except Exception:  # noqa: BLE001 - Flow window closed, signed out, flow-mcp stopped: the other account, or none
+            got = None
+        if not two:
+            if got:
+                return got
+            continue
+        now = dt.datetime.fromisoformat(_now())
+        with _lock:
+            d = _read()
+            flow = d["tools"].setdefault("flow", {})
+            slips = flow.setdefault("slips", {})
+            slips[account] = 0 if got else slips.get(account, 0) + 1
+            if not got and account == "main":
+                flow.setdefault("rests", {})[account] = (now + dt.timedelta(days=1)).replace(hour=0, minute=0, second=0).isoformat()
+            elif not got and slips[account] > 1:        # one slip is no reason to leave a whole clip without its pictures
+                flow.setdefault("rests", {})[account] = (now + dt.timedelta(seconds=FLOW_REST)).isoformat()
+            _write(d)
+        if got:
+            return got
+    return None
+
+
+def flow_second_account() -> dict:
+    """Opens the Flow window for a second Google account, for its owner to sign in. It counts once Check says it works."""
+    from . import flow_broll
+    try:
+        text = flow_broll.sign_in("backup")
+    except flow_broll.FlowProblem as e:
+        raise ToolProblem(str(e))
+    _set("flow", backup={"ok": False, "text": text, "when": _now()})
+    return one("flow")
 
 
 def _make_with_flow(prompt: str, need_s: float, dest: Path, call=None) -> dict | None:
@@ -713,18 +782,16 @@ def _make_with_flow(prompt: str, need_s: float, dest: Path, call=None) -> dict |
     t = one("flow")
     if not (t["on"] and "ai_video" in t["uses"] and prompt.strip()):
         return None
-    cap = flow_cap(t)
-    if cap <= 0:
-        return None
     text = f"Cinematic b-roll shot, no recognisable real people, no logos: {prompt.strip()}. Natural light, slow camera move."
-    try:
-        got = flow_broll.make(text, need_s, dest, cap, t["resolution"], call=call)
-    except Exception:  # noqa: BLE001 - Flow window closed, signed out, flow-mcp stopped: the speaker stays on screen
-        return None
-    if not got:
-        return None
-    use_credits("flow", got["credits"])
-    return {**got, "cost": 0.0, "cost_text": f"{got['credits']} Flow credits"}
+
+    def go(account: str, ask) -> dict | None:
+        cap = flow_cap(t, account)
+        got = flow_broll.make(text, need_s, dest, cap, t["resolution"], call=ask) if cap > 0 else None
+        if got:
+            use_credits("flow", got["credits"], account)
+        return got
+    got = _flow_turns(t, call, go)
+    return {**got, "cost": 0.0, "cost_text": f"{got['credits']} Flow credits"} if got else None      # else the speaker stays on screen
 
 
 def make_video(tid: str, prompt: str, need_s: float, dest: Path, http=None, wait_s: int = 600, poll_s: int = 10) -> dict | None:
@@ -875,6 +942,13 @@ def _free_image(tid: str, prompt: str, dest: Path, aspect: str, key: str, http=N
         return None
 
 
+# Always asked wide with the subject in the middle: a print shows only the middle, and the Gemini star in the corner stays outside it.
+FLOW_PICTURE = ("Realistic wide photograph, as if taken by a professional photographer: {what}. The subject is exactly in the middle of the frame, "
+                "large, sharp, complete and brightly lit, with strong contrast, so it is understood when the picture is only two centimetres wide; the "
+                "left and right quarters of the picture are calm and darker. Natural, cinematic light. No text, "
+                "no letters, no logos, no number plates, and nobody's face can be recognised.")
+
+
 def make_image(tid: str, prompt: str, dest: Path, aspect: str = "9:16", http=None) -> dict | None:
     """One AI picture (Shashank, 2026-12-15: "for generic scenes you have full creative AI liberty"), if the tool is
     on, has a key, is set for AI pictures and the month's limit allows it. Never for real people: the prompt says so.
@@ -883,6 +957,18 @@ def make_image(tid: str, prompt: str, dest: Path, aspect: str = "9:16", http=Non
     saved, key, _recipe = _secret(tid)
     pre = PRESETS.get(tid) or {}
     t = one(tid)
+    if tid == "flow":
+        if not (t["on"] and "ai_image" in t["uses"] and prompt.strip()):
+            return None
+        from . import flow_broll
+
+        def go(account: str, ask) -> dict | None:
+            text, shape = FLOW_PICTURE.format(what=prompt.strip().rstrip(".")), "9:16" if aspect == "9:16" else "16:9"
+            got = flow_broll.picture(text, dest, shape, aspect == "16:9", call=ask)      # a print is small: no need for 2K
+            if got and got["credits"]:
+                use_credits("flow", got["credits"], account)
+            return got
+        return {"file": dest, "cost": 0.0} if _flow_turns(t, http, go) else None      # else another picture or none
     if tid in ("cloudflare", "pollinations"):
         if not (t["on"] and "ai_image" in t["uses"] and prompt.strip()) :
             return None

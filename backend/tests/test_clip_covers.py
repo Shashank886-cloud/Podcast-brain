@@ -43,15 +43,20 @@ def cc(tmp_path, monkeypatch):
     monkeypatch.setenv("PB_TOOLS", str(tmp_path / "tools.json"))
     monkeypatch.setenv("PB_TRANSCRIBE_WORKER", str(HERE / "fake_whisper.py"))
     monkeypatch.setenv("PB_TRANSCRIBE_ENGINE", "faster")
-    from app import clip_covers, clip_covers_stills, clip_covers_story, reel_broll
+    from app import clip_covers, clip_covers_names, clip_covers_stills, clip_covers_story, reel_broll
     monkeypatch.setattr(clip_covers_stills, "_look", lambda *a: [])        # those clips aren't real videos (test_clip_covers_stills.py)
     monkeypatch.setattr(reel_broll, "from_commons", lambda *a, **k: [])   # never online in tests
     monkeypatch.setattr(clip_covers_story, "_web", lambda url: {})
+    monkeypatch.setattr(clip_covers_names, "_web", lambda url: {})
     monkeypatch.setattr(clip_covers_story, "PAUSE", 0)
     monkeypatch.setattr(clip_covers, "_matte", _once(clip_covers._matte))
     monkeypatch.setattr(clip_covers, "_ask", _nobody)                      # and Claude is never really asked
+    monkeypatch.setattr(clip_covers, "_face_box_haar", lambda im: HEAD if abs(im.width / im.height - 0.75) < 0.01 else None)
     clip_covers._running.clear()
     return clip_covers
+
+
+HEAD = (0.367, 0.1875, 0.267, 0.25)     # where _photo draws the head, which is no face for the real face finder
 
 
 def _photo(path: Path, colour=(180, 140, 120)):
@@ -90,6 +95,11 @@ class FakeClaude:
             exprs = ["serious", "thoughtful"]
             return "```json\n" + json.dumps({"photos": [{"key": k, "expression": exprs[i % 2], "angle": "front", "facing": "picture-left",
                                                          "gaze": "camera", "usable": True, "note": "ok"} for i, k in enumerate(keys)]}) + "\n```"
+        if "You are an ordinary viewer" in text:
+            return json.dumps({"thumbnails": self.guesses.pop(0) if getattr(self, "guesses", None) else
+                               [{"file": p.name, "about": "The threat of a nuclear war", "sure": 4, "unclear": ""} for p in sorted(folder.iterdir())]})
+        if "A viewer who knows nothing" in text:
+            return json.dumps({"thumbnails": self.verdicts.pop(0) if getattr(self, "verdicts", None) else [{"n": n, "got": True} for n in (1, 2, 3)]})
         if "You check pictures" in text:
             files = next(x for x in text.splitlines() if x.startswith("Files: "))[7:].split(", ")
             self.checked = getattr(self, "checked", []) + files
@@ -102,15 +112,16 @@ def _plan(cc, hooks=("World War 3?", "Putin's real plan", "Nobody saw this")):
     st = cc.load()
     dean = cc.ordered_photos("Dean Graziosi", "serious", st, "guest")   # a serious clip gets serious faces
     him = cc.ordered_photos("Himeesh", "serious", st, "host")
-    return {"mood": "serious", "pillar": "other", "why": "Nuclear threat talk.", "line": "वो न्यूक्लियर यूज़ कर सकते हैं", "guest": "Dean Graziosi",
+    return {"mood": "serious", "subject": {"is": "the threat of a nuclear war", "known": "Putin", "why": "fear"}, "pillar": "other", "why": "Nuclear threat talk.", "line": "वो न्यूक्लियर यूज़ कर सकते हैं", "guest": "Dean Graziosi",
             "backdrop": {"famous": ["Vladimir Putin"], "scene": "a nuclear mushroom cloud over a dark city", "scene_search": "nuclear explosion"},
-            "options": [{"layout": lay, "hook": h, "accent": h.split()[-1], "host_photo": him[0] if lay != "solo" else "",
+            "options": [{"moment": {"time": when, "until": "", "what": "x"}, "guest_face": "serious", "host_face": "thoughtful",
+                         "layout": lay, "hook": h, "accent": h.split()[-1], "host_photo": him[0] if lay != "solo" else "",
                          "guest_photo": dean[0], "why": "fear", "story": "two sides",
                          "left_picture": {"show": "an empty city street at night", "articles": ["Street"],
                                           "search": ["empty street"], "who": "", "from": "x"},
                          "right_picture": {"show": "a closed bunker door", "articles": ["Bunker"],
                                            "search": ["bunker door"], "who": "", "from": "x"}}
-                        for lay, h in zip(("duo", "solo", "scene"), hooks)]}
+                        for lay, h, when in zip(("duo", "solo", "scene"), hooks, ("0:00", "0:04", "0:20"))]}
 
 
 _MADE: dict = {}      # workspaces with finished covers, one per kind, made once per test run
@@ -136,13 +147,13 @@ def prepared(cc, tmp_path, tmp_path_factory, kind: str, make) -> str:
 
 # ------------------------------------------------------------------ the words
 
-def test_four_words_at_most_in_english_only(cc):
+def test_five_words_at_most_in_english_only(cc):
     assert cc.hook_problem("World War 3?") is None
     assert cc.hook_problem("Where did it go?") is None
     assert cc.hook_problem("The main log lies") is None      # English words that look like Hindi ones are fine
     assert "English only" in cc.hook_problem("Paisa kahan gaya?")
     assert "English only" in cc.hook_problem("Ek hi life hai")
-    assert "at most 4" in cc.hook_problem("This is far too many words")
+    assert "at most 5" in cc.hook_problem("This is far too many words")
     assert "English" in cc.hook_problem("पैसा कहाँ गया")
     assert cc.hook_problem("  ") == "The words are empty."
     # punctuation alone isn't a word
@@ -218,7 +229,7 @@ def test_a_plan_that_breaks_the_word_rule_goes_back_then_the_hook_alone_then_fai
     cc.make(cid, background=False)
     c = cc.get(cid)
     assert c["status"] == "failed" and "cover rules" in c["message"]
-    assert any("Fix them" in t and "at most 4" in t for t in fake.asked) and not fake.plans
+    assert any("Fix them" in t and "at most 5" in t for t in fake.asked) and not fake.plans
 
     fixed = _plan(cc)
     fake.plans = [bad, fixed]
@@ -294,8 +305,8 @@ def test_swaps_words_and_layout(cc, ready):
     c = cc.swap_photo(ready, 1, "guest")
     assert c["options"][0]["guest_photo"] != o["guest_photo"]
     assert cc.swap_photo(ready, 1, "guest")["options"][0]["guest_photo"] == o["guest_photo"]   # two photos: back round
-    with pytest.raises(cc.CoverProblem, match="at most 4"):
-        cc.set_words(ready, 1, "one two three four five")
+    with pytest.raises(cc.CoverProblem, match="at most 5"):
+        cc.set_words(ready, 1, "one two three four five six")
     with pytest.raises(cc.CoverProblem, match="English only"):
         cc.set_words(ready, 1, "Kya hoga ab?", "ab?")
     c = cc.set_words(ready, 1, "What happens now?", "now?")
@@ -436,22 +447,22 @@ def test_settings(cc, tmp_path):
 
 
 def test_one_headline_that_is_too_long_never_ends_the_job(cc, monkeypatch):
-    """Claude gave the same five-word hook twice (Sharry Mann, clip 7): only that headline is asked for again."""
+    """Claude gave the same hook twice, one word too long (Sharry Mann, clip 7): only that headline is asked for again."""
     _people(cc)
     _clip(cc)
     cc.check_inbox()
     cc.scan_photos()
     fake = FakeClaude(cc, [])
     monkeypatch.setattr(cc, "_ask", fake)
-    long = ("Pizza dough made a hit?", "Putin's real plan", "Nobody saw this")
-    fake.plans = [_plan(cc, long), _plan(cc, long), {"options": [{"n": 1, "hook": "Still far too many words", "accent": "x"}]},
+    long = ("Pizza dough became a very big hit?", "Putin's real plan", "Nobody saw this")
+    fake.plans = [_plan(cc, long), _plan(cc, long), {"options": [{"n": 1, "hook": "Still far too many words here", "accent": "x"}]},
                   {"options": [{"n": 1, "hook": "A hit from dough", "accent": "dough"}, {"n": 2, "hook": "Not asked for", "accent": "Not"}]}]
     cid = cc.load()["clips"][0]["id"]
     cc.make(cid, background=False)
     c = cc.get(cid)
     assert c["status"] == "ready", c["message"]
     assert [o["hook"] for o in c["options"]] == ["A hit from dough", "Putin's real plan", "Nobody saw this"]
-    assert c["options"][0]["accent"] == "dough" and "5 words" in next(x for x in fake.asked if "break a rule" in x)
+    assert c["options"][0]["accent"] == "dough" and "7 words" in next(x for x in fake.asked if "break a rule" in x)
 
 
 def test_no_download_is_asked_for_when_the_portrait_model_is_there(cc, monkeypatch, tmp_path):
@@ -496,7 +507,7 @@ def test_routes(cc, monkeypatch, tmp_path):
     _clip(cc)
     assert api.post("/api/clip-covers/check").json()["added"] == 1
     d = api.get("/api/clip-covers").json()
-    assert d["max_words"] == 4 and set(d["styles"]) == {"Blueprint"}
+    assert d["max_words"] == 5 and set(d["styles"]) == {"Blueprint"}
     assert set(d["pillars"]) == {"relationships", "money", "mindset", "other"}
     cid = d["clips"][0]["id"]
     r = api.post(f"/api/clip-covers/{cid}/1/words", json={"hook": "a b c d e"})
@@ -539,8 +550,8 @@ def test_every_option_has_a_youtube_thumbnail_and_the_text_checklist(cc, ready):
         assert Image.open(cc.root() / o["youtube_draft"]).size == (1280, 720)     # quick to draw, so sharp on the page
         for fmt in cc.FORMATS:
             assert set(o["checks"][fmt]) == ({"leading", "alignment", "contrast", "hierarchy", "tracking", "mobile"}
-                                             | ({"spacing"} if fmt == "youtube" else set()))
-            assert all(v["ok"] for v in o["checks"][fmt].values()), o["checks"][fmt]
+                                             | ({"spacing", "faces", "pictures"} if fmt == "youtube" else set()))
+            assert all(v["ok"] for k, v in o["checks"][fmt].items() if k != "pictures"), o["checks"][fmt]      # nothing is found offline
 
 
 def test_the_guest_is_left_himeesh_right_and_their_faces_the_same_size(cc):

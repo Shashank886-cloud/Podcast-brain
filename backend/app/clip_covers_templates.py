@@ -41,6 +41,9 @@ WHITE, BLACK = yt.WHITE, yt.BLACK
 QUOTE = {"cx": 975, "top": 136, "face": 418,                      # the guest: face centre, top and height
          "x": 70, "maxw": 520, "cap": 140, "small": 84, "lead": 1.27,      # the words: left edge, widest, tallest and small capitals, line to line
          "head": 104, "foot": 58, "tall": 578, "middle": 341}     # above them the quote mark, below the name; room for it all
+LEAST = 0.55                   # a full picture is never drawn smaller than this share of the thumbnail
+GAP = (335, 52, 945, 452)      # the full picture's own place: between the two, under the tab and above the words
+TAB = {"tall": 46, "most": 400}                                 # the logo and the guest's name, top middle
 FULL = {"cx": {"guest": 176, "host": 1106}, "top": 112, "face": 346,
         "bottom": 691, "maxw": 800, "cap": 80, "line": 60, "gap": 25}      # the yellow box's lowest edge, the words' sizes
 NARROW = 0.8                                                      # how narrow a long line may be drawn, so it stays tall
@@ -50,7 +53,7 @@ CALM_VERSION = 1
 STAND_INS = Path(__file__).with_name("stand_ins")
 DUMMY_FACE = (0.30, 0.152, 0.41, 0.365)
 SAMPLE_SCALE = 0.75
-SAMPLE_VERSION = 1                                                # bump when a template's drawing changes, so the menu shows it as it is
+SAMPLE_VERSION = 2                                                # bump when a template's drawing changes, so the menu shows it as it is
 
 
 def of(o: dict) -> str:
@@ -113,9 +116,11 @@ QUOTE_ASK = """quote: {{"words": "...", "accent": "...", "from": "..."}}, for th
          it is spoken ("My life, my decision.").
        * accent: the one word of it that carries it, copied from words. It is drawn in yellow, on a line of its own.
      Short and personal is strongest: a belief, a refusal, a confession. Every option has a different one."""
-FULL_ASK = """full_picture: {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}}, filled in like left_picture
+FULL_ASK = """full_picture: {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "scene": "", "from": "..."}}, filled in like left_picture
      (show: exactly what is in the picture; articles: 3 to 5 exact titles of English Wikipedia articles whose own photos show it; search: 2
-     searches of 1 or 2 plain English nouns; from: the words in the transcript it comes from), for the "Full picture" design: ONE wide
+     searches of 1 or 2 plain English nouns; scene: ALWAYS, the picture that would tell this moment best, described exactly for an AI picture
+     maker: the one thing in the middle, what is behind it, the light, dark and moody around it; from: the words in the transcript it comes
+     from), for the "Full picture" design: ONE wide
      photo fills the whole thumbnail behind the guest and {host}, with the hook under it. Their heads cover the left and the right
      third and the words the bottom, so only the middle is seen.
        * One thing, or a row of the same thing, large and in strong colours, that tells the story with the hook in half a second
@@ -138,7 +143,7 @@ Answer with one JSON block and nothing after it:
 ```json
 {{"options": [{{"n": 1, {shape}}}]}}
 ```"""
-PICTURE = '{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}'
+PICTURE = '{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "scene": "", "from": "..."}'
 SHAPE = {"prints": f'"story": "...", "left_picture": {PICTURE}, "right_picture": {PICTURE}',
          "quote": '"quote": {"words": "...", "accent": "...", "from": "..."}', "full": f'"full_picture": {PICTURE}'}
 PICTURES = {"prints": ("left", "right"), "quote": (), "full": ("full",)}      # the places with a picture in each design
@@ -403,9 +408,10 @@ def _wide(text: str, name: str, weight: str) -> float:
     return (m[2] - m[0]) / cc._cap(f)
 
 
-def quote_lines(words: str, accent: str) -> list[tuple[str, bool]]:
+def quote_lines(words: str, accent: str, planned: list | None = None) -> list[tuple[str, bool]]:
     """The quote on up to five lines, as large as its place allows: [(line, whether it is the main one)]. The main word has a line of
-    its own, and a line rather ends where the sentence pauses."""
+    its own, and a line rather ends where the sentence pauses. planned: the lines Claude would break it into, so words that belong
+    together stay together ("a news story"); used when they are these very words and hardly smaller."""
     top, big, bottom = (cc._caps_text(t) for t in cc.three_lines(words, accent))
     best, score = [], None
     for a, b in itertools.product(_breaks(top), _breaks(bottom)):
@@ -416,6 +422,11 @@ def quote_lines(words: str, accent: str) -> list[tuple[str, bool]]:
         s = (round(cap / 4), pauses, -len(lines), -uneven)
         if score is None or s > score:
             best, score = [(t, False) for t in a] + ([(big, True)] if big else []) + [(t, False) for t in b], s
+    mine = [cc._caps_text(" ".join(str(x).split())) for x in planned or []]
+    if len(mine) > 1 and " ".join(mine) == cc._caps_text(" ".join(words.split())) and big in mine and best \
+            and _quote_cap(mine) >= 0.8 * _quote_cap([t for t, _ in best]):
+        at = mine.index(big)
+        return [(t, i == at) for i, t in enumerate(mine)]
     return best
 
 
@@ -524,7 +535,7 @@ def draw_quote(c: dict, o: dict, s: float, st: dict):
     del arr
 
     words, accent, marks = words_on(o)
-    lines = quote_lines(words, accent) or [("", False)]
+    lines = quote_lines(words, accent, o.get("lines")) or [("", False)]
     cap = _quote_cap([t for t, _ in lines]) if words else 0
     step = cap * QUOTE["lead"]
     head = QUOTE["head"] if marks else 0              # without the marks the words take their place
@@ -534,12 +545,12 @@ def draw_quote(c: dict, o: dict, s: float, st: dict):
     y += head
     drawn = []
     for text, main in lines if words else []:
-        drawn.append(_line(canvas, text, QUOTE["x"], y, cap, YELLOW if main else WHITE, s, font="Oswald", weight="Bold", most=QUOTE["maxw"],
+        drawn.append(_line(canvas, yt.apart(text), QUOTE["x"], y, cap, YELLOW if main else WHITE, s, font="Oswald", weight="Bold", most=QUOTE["maxw"],
                            heavier=yt.HEAVIER))
         y += step
     d = ImageDraw.Draw(canvas)
-    logo = cc.hm_mark(round(27 * s), WHITE)
-    canvas.paste(logo, (round(QUOTE["x"] * s), round((y + 26) * s)), logo)
+    logo = cc.hm_plate(42 * s)
+    canvas.paste(logo, (round(QUOTE["x"] * s), round((y + 18) * s)), logo)
     name = cc.shown_guest(c)
     if name:
         x = QUOTE["x"] + logo.width / s + 16
@@ -559,6 +570,7 @@ def draw_quote(c: dict, o: dict, s: float, st: dict):
         "contrast": {"ok": worst >= cc.MIN_CONTRAST, "note": f"at least {worst:.1f} to 1"},
         "spacing": {"ok": clear, "note": "the words are clear of the guest" if clear else "a hand or a sleeve of the guest shows behind the words: "
                     "choose another photo", "who": [] if clear else ["guest"]},
+        "_people": ([("guest", guest, QUOTE["face"], "left")] if guest else [], st, {"guest": o.get("guest_photo") or ""}),
         "_caps": (0, tall)}, "youtube", w, QUOTE["face"] * s if guest else 0)
 
 
@@ -585,7 +597,8 @@ def draw_full(c: dict, o: dict, s: float, st: dict):
     pic = o.get("full") or {}
     file = cc.root() / pic["file"] if pic.get("file") else None
     if file and file.is_file():
-        arr = _backdrop(file, w, h, s)
+        # a made picture always fills the thumbnail: the small star its maker leaves in the lower right corner is then behind Himeesh
+        arr = _backdrop(file, w, h, s, pic.get("at"), 1.0 if pic.get("source") == "ai" else LEAST)
         for p in people:                               # a soft dark around each of them lifts them off the picture
             arr *= 1 - 0.8 * _halo(p, w, h)[..., None]
     else:
@@ -609,10 +622,7 @@ def draw_full(c: dict, o: dict, s: float, st: dict):
     del arr
     A = _line(canvas, first, W / 2, y1, small, WHITE, s, font="Inter", weight="Black", most=FULL["maxw"], centred=True) if first else None
     B = _line(canvas, last, W / 2, y, cap, BLACK, s, font="Inter", weight="Black", most=FULL["maxw"], centred=True, box=YELLOW) if last else None
-    logo = cc.hm_mark(round(17 * s), BLACK)            # the HM logo on a small yellow tab, where no face can be under it
-    half = logo.width / 2 + 15 * s
-    ImageDraw.Draw(canvas).rectangle((round(w / 2 - half), 0, round(w / 2 + half), round(35 * s)), fill=YELLOW)
-    canvas.paste(logo, (round((w - logo.width) / 2), round(8 * s)), logo)
+    _tab(canvas, cc.shown_guest(c), s)
 
     worst = min((x["contrast"] for x in (A, B) if x), default=99.0)
     a, b = A["cap"] if A else 0, B["cap"] if B else 0
@@ -623,32 +633,104 @@ def draw_full(c: dict, o: dict, s: float, st: dict):
         "alignment": {"ok": True, "note": "both lines centred"},
         "contrast": {"ok": worst >= cc.MIN_CONTRAST, "note": f"at least {worst:.1f} to 1"},
         "spacing": {"ok": True, "note": "the words are below both faces", "who": []},
+        "pictures": yt.told(o, ("full",)),
+        "_people": ([(p["who"], p, FULL["face"], "right" if p["who"] == "guest" else "left") for p in people], st,
+                    {"host": host_key, "guest": o.get("guest_photo") or ""}),
         "_caps": (a, b)}, "youtube", w, FULL["face"] * s if people else 0)
 
 
-def _backdrop(file: Path, w: int, h: int, s: float):
+def _tab(canvas: Image.Image, name: str, s: float) -> None:
+    """At the top, where no face can be under it: the HM logo, and the guest's name beside it on yellow."""
+    tall = round(TAB["tall"] * s)
+    logo = cc.hm_plate(tall)
+    d = ImageDraw.Draw(canvas)
+    text, z, side = f"FT. {name.upper()}" if name else "", 27, 17 * s
+    while text and z > 16 and logo.width + d.textlength(text, font=cc.font("Oswald", round(z * s), "SemiBold")) + 2 * side > TAB["most"] * s:
+        z -= 1
+    f = cc.font("Oswald", round(z * s), "SemiBold")
+    wide = logo.width + (d.textlength(text, font=f) + 2 * side if text else 0)
+    x = round((canvas.width - wide) / 2)
+    if text:
+        d.rectangle((x, 0, round(x + wide) - 1, tall - 1), fill=YELLOW)
+        d.text((round(x + logo.width + side), round(tall / 2 + cc._cap(f) / 2)), text, font=f, fill=BLACK, anchor="ls")
+    canvas.paste(logo, (x, 0), logo)
+
+
+def _backdrop(file: Path, w: int, h: int, s: float, at=None, least: float = LEAST):
     """The picture over the whole thumbnail: a little out of focus, like a background, and darker towards the sides. Never zoomed in on
-    a face: faces on it are not people (a string puppet's was taken for one)."""
+    a face: faces on it are not people (a string puppet's was taken for one).
+    at: where the thing the picture is about stands on it (x, y, width, height, as shares of the picture). Then that is what counts: it
+    goes in the gap between the two, large and in focus, because behind someone's head nobody sees it."""
     import cv2  # noqa: PLC0415
     import numpy as np  # noqa: PLC0415
+    if at:
+        im = np.asarray((_calmed(file, at, least) or _placed(file, w, h, at, least)).resize((w, h), Image.LANCZOS), np.float32)
+        return im * 1.06
     im = np.asarray((_calmed(file) or _whole(file, w, h)).resize((w, h), Image.LANCZOS), np.float32)
     im = cv2.GaussianBlur(im, (0, 0), 0.8 * s)
     xs = np.linspace(-1, 1, w, dtype=np.float32)[None, :, None]
     return im * (0.95 - 0.50 * np.abs(xs) ** 2.2)
 
 
+def _placed(file: Path, w: int, h: int, at, least: float = LEAST) -> Image.Image:
+    """The picture drawn so that its thing fills the gap between the two people. Where the picture ends, its own colours go on, out of
+    focus; and what isn't the thing goes dark when it is bright, because behind the two and the words it would only shout. least: how small the
+    picture may be drawn, 1 being just large enough to fill the thumbnail."""
+    import cv2  # noqa: PLC0415
+    import numpy as np  # noqa: PLC0415
+    im = ImageOps.exif_transpose(Image.open(file)).convert("RGB")
+    x, y, bw, bh = (float(v) for v in at)
+    gx0, gy0, gx1, gy1 = GAP
+    cover = max(W / im.width, H / im.height)
+    k = min((gx1 - gx0) / max(1.0, bw * im.width), (gy1 - gy0) / max(1.0, bh * im.height))
+    k = max(least * cover, min(2.2 * cover, k))
+    left, tall = (gx0 + gx1) / 2 - (x + bw / 2) * im.width * k, bh * im.height * k
+    # up or down inside the gap, if the picture then reaches the top and the words
+    top = (gy0 + gy1) / 2 - (y + bh / 2) * im.height * k
+    room = max(0.0, (gy1 - gy0 - tall) / 2)
+    top += min(room, max(0.0, gy1 - top - im.height * k)) if top <= 0 else -min(room, top)
+    s = w / W
+    size = max(2, round(im.width * k * s)), max(2, round(im.height * k * s))
+    px, py = round(left * s), round(top * s)
+    x0, y0, x1, y1 = max(0, px), max(0, py), min(w, px + size[0]), min(h, py + size[1])
+    seen = np.asarray(im.resize(size, Image.LANCZOS).crop((x0 - px, y0 - py, x1 - px, y1 - py)), np.float32)
+    a = cv2.copyMakeBorder(seen, y0, h - y1, x0, w - x1, cv2.BORDER_REFLECT_101)
+
+    def edge(n: int, start: int, end: int):            # 1 inside the picture, 0 outside, softly over 60 units
+        v = np.arange(n, dtype=np.float32)
+        near = np.clip((v - start) / (60 * s), 0, 1) if start > 0 else np.ones_like(v)
+        return near * np.clip((end - 1 - v) / (60 * s), 0, 1) if end < n else near
+    inside = edge(w, x0, x1)[None, :, None] * edge(h, y0, y1)[:, None, None]
+    if inside.min() < 1:                               # a blur this wide is worked out small
+        small = cv2.GaussianBlur(cv2.resize(a, (W // 8, H // 8), interpolation=cv2.INTER_AREA), (0, 0), 4.5)
+        a = a * inside + cv2.resize(small, (w, h), interpolation=cv2.INTER_CUBIC) * (1 - inside)
+    # how far each point is from the gap, 0 to 1 over 170 units
+    xs, ys = np.arange(w, dtype=np.float32) / s, np.arange(h, dtype=np.float32) / s
+    dx = np.maximum(np.maximum(gx0 - xs, xs - gx1), 0)[None, :]
+    dy = np.maximum(np.maximum(gy0 - ys, ys - gy1), 0)[:, None]
+    far = np.clip(np.hypot(dx, dy) / 170, 0, 1)
+    around = float(np.percentile(a.max(-1)[far >= 1], 90)) if (far >= 1).any() else 0.0
+    dark = min(1.0, 62 / max(1.0, around))
+    a *= 1 - (1 - dark) * (far * far * (3 - 2 * far))[..., None]
+    sky = float(np.percentile(a[: max(1, round(60 * s)), round(gx0 * s): round(gx1 * s)].max(-1), 80))      # bright behind the logo's white plate
+    if sky > 90:
+        a *= 1 - (1 - 90 / sky) * (1 - yt._smooth(ys, 40, 130))[:, None, None]
+    return Image.fromarray(np.clip(a, 0, 255).astype("uint8"), "RGB")
+
+
 def _whole(file: Path, w: int, h: int) -> Image.Image:
     return cc._fit(ImageOps.exif_transpose(Image.open(file)).convert("RGB"), w, h, (0.5, 0.4))
 
 
-def _calmed(file: Path) -> Image.Image | None:
+def _calmed(file: Path, at=None, least: float = LEAST) -> Image.Image | None:
     """A grainy photo without its grain, which would show between two clean faces (free photos taken in the dark often have it). None for
     a clean one. Made once for each picture, always at the same size, so a draft and its 4K look the same."""
     import cv2  # noqa: PLC0415
     import numpy as np  # noqa: PLC0415
-    keep = cc.root() / "work" / "cutouts" / f"{cc._fingerprint(file)}-calm{CALM_VERSION}.png"
+    where = "-" + hashlib.sha1(json.dumps([least, *(round(float(v), 3) for v in at)]).encode()).hexdigest()[:8] if at else ""
+    keep = cc.root() / "work" / "cutouts" / f"{cc._fingerprint(file)}-calm{CALM_VERSION}{where}.png"
     if not keep.exists():
-        im = np.asarray(_whole(file, W, H))
+        im = np.asarray(_placed(file, W, H, at, least) if at else _whole(file, W, H))
         grey = cv2.resize(cv2.cvtColor(im, cv2.COLOR_RGB2GRAY), (960, 540), interpolation=cv2.INTER_AREA).astype(np.float32)
         fine = np.abs(cv2.filter2D(grey, -1, np.float32([[1, -2, 1], [-2, 4, -2], [1, -2, 1]]))) * 1.2533 / 6
         # in the calmest fifth of a picture there are no edges: what is left there is grain (about 6 in grainy photos, 2 at most in others)
@@ -659,16 +741,6 @@ def _calmed(file: Path) -> Image.Image | None:
         Image.fromarray(cv2.fastNlMeansDenoisingColored(im, None, 9, 10, 5, 15)).save(part, compress_level=1)
         part.replace(keep)
     return Image.open(keep).convert("RGB")
-
-
-def covered(file: Path, w: int, h: int) -> Image.Image:
-    """A full picture as Claude judges it: what the two heads and the words will cover is grey, because only the rest is seen."""
-    im, k = _whole(file, w, h), w / W
-    d = ImageDraw.Draw(im)
-    for x in FULL["cx"].values():
-        d.ellipse([v * k for v in (x - 190, 34, x + 190, 520)], fill=(128, 128, 128))
-    d.rectangle((0, 484 * k, w, h), fill=(128, 128, 128))
-    return im
 
 
 def _halo(p: dict, w: int, h: int):

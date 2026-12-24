@@ -43,7 +43,7 @@ DEFAULT_COLOURS = "white-red"
 BOXES = {"main": "the main word", "first": "the first line"}
 # The stories two supporting pictures can tell (section 7 of the prompt), and whether an arrow joins them.
 STORIES = {"failure to success": True, "old to new": True, "middle class to wealth": True, "rejection to success": True,
-           "movie to real life": True, "two sides": False}
+           "movie to real life": True, "beginning to result": True, "two sides": False}
 
 FACE_H, FACE_TOP = 330, 124               # both faces, always the same size: close, with the hair just inside the frame
 SPOTS = {"guest": 208, "host": 1118}      # face centres
@@ -61,8 +61,9 @@ PRINTS = {"left": (503, 551, 232, 262, 7.5), "right": (798, 551, 256, 280, -6.5)
 EDGE = 7                                  # their white edge
 HEAVIER = 0.012                           # the letters are drawn this much of their size wider on both sides
 GAP = 1.15                                # and this share of that further apart, so they never touch
+FRAME = 8                                 # the yellow frame, at the very edge
 LIGHT = 1.2                               # how much of the studio's own light is left behind them
-LAYER_VERSION = 1                         # bump when the cut-out below changes, so it is made again
+LAYER_VERSION = 2                         # bump when the cut-out below changes, so it is made again
 
 
 def _smooth(x, a: float, b: float):
@@ -107,10 +108,37 @@ def _take_out_wall(rgb, a, room):
     return np.minimum(mine, np.minimum(mine.min(-1, keepdims=True) + 10 + 110 * share, 60 + 500 * share) + solid)
 
 
+def _haze(rgb, a):
+    """Where the edge around a person is only something bright right behind them (0 to 1): a shelf, a lamp. A breath of it stays around a
+    head, in the matte and in what is kept for flyaway hairs: nobody sees that in the studio's own dark, but it is a thin line of light on a
+    full picture. An edge is taken for the wall when it is as bright as the wall itself a little further out. Only where the matte sees next
+    to nothing of the person: inside curly hair it would cut pieces out."""
+    import cv2  # noqa: PLC0415
+    import numpy as np  # noqa: PLC0415
+    lum, thin = rgb.max(-1), 1 - _smooth(a, 0.05, 0.30)
+    around = cv2.dilate((a > 0.05).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (31, 31))) > 0
+    beside = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (max(61, a.shape[0] // 12) | 1,) * 2)
+    out = np.zeros_like(a, np.float32)
+    for lo in range(84, 256, 24):
+        here = (lum >= lo) & (lum < lo + 24) & (thin > 0) & around
+        if here.any():
+            alike = (~around & (lum >= lo - 14) & (lum < lo + 38)).astype(np.uint8)
+            out[here & (cv2.dilate(alike, beside) > 0)] = 1
+    return np.clip(cv2.GaussianBlur(out, (0, 0), 3) * 1.15, 0, 1) * thin
+
+
+def _own(rgb, a) -> tuple:
+    """(how much of each pixel is the person, the studio without them, the person's own pixels)."""
+    import cv2  # noqa: PLC0415
+    keep = 1 - _haze(rgb, a)
+    a = a * keep
+    room = _room(rgb, a)
+    return a, room, _take_out_wall(rgb, a, cv2.resize(room, (rgb.shape[1], rgb.shape[0]), interpolation=cv2.INTER_CUBIC)) * keep[..., None]
+
+
 def layers(src: Path) -> dict:
     """One photo taken apart, cached by its content: "pre" (the person's own pixels, times "a"), "a" (how much of each
     pixel is them) and "room" (the studio without them, small; None for a ready-made cut-out)."""
-    import cv2  # noqa: PLC0415
     import numpy as np  # noqa: PLC0415
     d = cc.root() / "work" / "cutouts" / f"{cc._fingerprint(src)}-yt{LAYER_VERSION}"
     if not (d / "a.png").exists():
@@ -124,8 +152,7 @@ def layers(src: Path) -> dict:
             im = im.convert("RGB")
             rgb = np.asarray(im, np.float32)
             a = np.asarray(_matte(im), np.float32) / 255
-            room = _room(rgb, a)
-            pre = _take_out_wall(rgb, a, cv2.resize(room, im.size, interpolation=cv2.INTER_CUBIC))
+            a, room, pre = _own(rgb, a)
         tmp = d.with_name(f"{d.name}.{uuid.uuid4().hex[:6]}.part")
         tmp.mkdir(parents=True)
         Image.fromarray(np.clip(pre + 0.5, 0, 255).astype("uint8"), "RGB").save(tmp / "pre.png", compress_level=1)
@@ -159,15 +186,16 @@ def _matte(im: Image.Image) -> Image.Image:
 
 
 def _person(st: dict, key: str, toward: str) -> tuple[dict, tuple] | None:
-    """One person's photo taken apart, turned so that they look to that side, and where their face is in it."""
+    """One person's photo taken apart, turned so that they look to that side, and where their face is in it. None when no face
+    was found in it: a guess once put a face over the headline, twice as large as it should be."""
     rec = st["photos"].get(key or "")
-    if not rec:
+    if not rec or not rec.get("face"):
         return None
     try:
         lay = layers(cc.root() / rec["file"])
     except OSError:
         return None
-    x, y, w, h = rec.get("face") or (0.4, 0.15, 0.22, 0.3)
+    x, y, w, h = rec["face"]
     if cc._faces_away(st, key, toward=toward):
         lay = {"pre": ImageOps.mirror(lay["pre"]), "a": ImageOps.mirror(lay["a"]),
                "room": lay["room"][:, ::-1] if lay["room"] is not None else None}
@@ -293,12 +321,17 @@ def box_for(hook: str, accent: str, n: int) -> str:
     return "first" if n % 2 and top and not bottom and top.upper() not in ("A", "AN") else "main"
 
 
+def apart(text: str) -> str:
+    """Drawn heavier, the two halves of an Oswald quote mark grow into one blot: as two single ones they keep their distance."""
+    return text.replace("“", "‘‘").replace("”", "’’")
+
+
 def _headline(canvas: Image.Image, hook: str, accent: str, colours: str, s: float, boxed: str = "main") -> tuple[dict, tuple]:
     """The words in up to three lines, the payoff word huge, by the text checklist (leading, alignment, contrast, hierarchy,
     tracking). No shadow, outline or glow. They keep their place when the pictures below change or are taken off.
     Returns the checklist and the box the words take."""
     import numpy as np  # noqa: PLC0415
-    top, big, bottom = (cc._caps_text(t) for t in cc.three_lines(hook, accent))
+    top, big, bottom = (apart(cc._caps_text(t)) for t in cc.three_lines(hook, accent))
     if top in ("A", "AN"):                             # never a lone "A" on a line of its own
         top, big = "", f"{top} {big}"
     look = COLOURS.get(colours) or COLOURS[DEFAULT_COLOURS]
@@ -529,17 +562,80 @@ def pictures(c: dict, o: dict) -> list[dict]:
     return [p for p in cc._pictures_used(c, o, "instagram") if "name" not in p][:1]
 
 
+def told(o: dict, sides: tuple) -> dict:
+    """Whether the thumbnail has every picture its story needs. Shashank, 2026-12-24, about one with a single print: "there should be two
+    images here right? at the bottom that do visual storytelling"."""
+    gone = [side for side in sides if not o.get(side) and ((o.get("wanted") or {}).get(side) or any(o.get(x) for x in sides))]
+    what = "the picture behind them is missing" if sides == ("full",) else \
+        "both pictures are missing" if len(gone) > 1 else f"only one picture: two of them tell the story, and the {gone[0]} one is missing" if gone else ""
+    return {"ok": not gone, "note": what + ". Put in your own with Use my own, or press Next picture" if gone else "every picture its story needs is there"}
+
+
 def _frame(canvas: Image.Image, s: float) -> None:
-    """The thin yellow frame."""
-    m = round(9 * s)
-    ImageDraw.Draw(canvas).rectangle((m, m, canvas.width - m - 1, canvas.height - m - 1), outline=cc.STYLES["Blueprint"]["band"],
-                                     width=max(2, round(4 * s)))
+    """The yellow frame, at the very edge: further in it ran across the ear of whoever stands there."""
+    ImageDraw.Draw(canvas).rectangle((0, 0, canvas.width - 1, canvas.height - 1), outline=cc.STYLES["Blueprint"]["band"],
+                                     width=max(2, round(FRAME * s)))
 
 
 def render(c: dict, o: dict, s: float, st: dict):
     """(the thumbnail at scale s, the checklist), in the template this cover is in."""
     from . import clip_covers_templates as templates
-    return templates.DRAW.get(templates.of(o), draw_prints)(c, o, s, st)
+    im, rep = templates.DRAW.get(templates.of(o), draw_prints)(c, o, s, st)
+    rep["faces"] = looked_at(im, *rep.pop("_people"), s)
+    return im, rep
+
+
+def looked_at(im: Image.Image, people: list[tuple], st: dict, keys: dict, s: float) -> dict:
+    """The finished thumbnail, looked at as a viewer would: every face is there, in its place and as large as the other one, nothing
+    lies over it, and the two look at each other. people: (who, where they were put, how tall the face should be, the side they
+    look to); keys: whose photo should be on it. A face the finder can't see in the photo itself (a profile) is no alarm."""
+    said, who = [], []
+
+    def no(w: str, what: str) -> None:
+        said.append(what.format("the guest" if w == "guest" else cc.host()))
+        who.append(w)
+    here = {w for w, *_ in people}
+    for w, key in keys.items():
+        if key and key in st["photos"] and w not in here:
+            no(w, "no face was found in the photo of {}")
+    for w, p, tall, toward in people:
+        got = _seen(im, p, tall, s)
+        if got is None:
+            if cc._find_face(p["lay"]["pre"]):
+                no(w, "the face of {} isn't where it should be, or something lies over it")
+            continue
+        (dx, dy), size, turn = got
+        if abs(dx) > 0.2 or abs(dy) > 0.2 or not 0.75 < size < 1.33:
+            no(w, "the face of {} isn't in its place or not the right size")
+        elif not _over(turn if toward == "right" else -turn, st["photos"].get(keys.get(w)) or {}):
+            no(w, "{} doesn't look at the other one" if len(people) > 1 else "{} doesn't look at the words")
+    return {"ok": not said, "note": "; ".join(said) or "every face is in its place, and they look at each other", "who": list(dict.fromkeys(who))}
+
+
+def _over(turn: float, v: dict) -> bool:
+    """Whether someone looks to the side they should. turn: how far the head is turned that way. With the head straight it is up to the eyes,
+    which only Claude can tell (the tags of the photo)."""
+    if abs(turn) >= 0.12:
+        return turn > 0
+    return v.get("facing") in ("picture-left", "picture-right") and v.get("gaze") not in ("camera", "up", "down")
+
+
+def _seen(im: Image.Image, p: dict, tall: float, s: float) -> tuple | None:
+    """What the face finder sees where this person's face should be: (how far off, how large, which way it turns), in faces."""
+    for more in (0.55, 1.0):                           # once close, once with more around it
+        x0, y0 = p["cx"] - (0.5 + more) * tall, p["top"] - more * tall
+        x1, y1 = p["cx"] + (0.5 + more) * tall, p["top"] + (1 + more) * tall
+        part = im.crop(tuple(round(v * s) for v in (x0, y0, x1, y1)))
+        got = cc._find_face(part)
+        if got:
+            break
+    else:
+        return None
+    f, (gw, _) = got
+    k = (x1 - x0) / gw                                 # thumbnail units per pixel the finder looked at
+    ex, ey, mx, my = (f[4] + f[6]) / 2, (f[5] + f[7]) / 2, (f[10] + f[12]) / 2, (f[11] + f[13]) / 2
+    d = max(1.0, float(((mx - ex) ** 2 + (my - ey) ** 2) ** 0.5))      # as clip_covers._face_landmarks measures a photo
+    return ((float(x0 + (ex + mx) / 2 * k - p["cx"]) / tall, float(y0 + (ey - d) * k - p["top"]) / tall), 2.8 * d * k / tall, cc.head_turn(f))
 
 
 def draw_prints(c: dict, o: dict, s: float, st: dict):
@@ -573,8 +669,8 @@ def draw_prints(c: dict, o: dict, s: float, st: dict):
     d = ImageDraw.Draw(canvas)
     guest = cc.shown_guest(c)
     x, y = 34, 667                                     # bottom left: the HM logo, a short bar, "FT. <GUEST>"
-    logo = cc.hm_mark(round(25 * s), WHITE)
-    canvas.paste(logo, (round(x * s), round((y - 12.5) * s)), logo)
+    logo = cc.hm_plate(36 * s)
+    canvas.paste(logo, (round(x * s), round((y - 18) * s)), logo)
     if guest:
         x += logo.width / s + 13
         d.rectangle((round(x * s), round((y - 17) * s), round((x + 5) * s), round((y + 17) * s)), fill=pal["band"])
@@ -593,4 +689,7 @@ def draw_prints(c: dict, o: dict, s: float, st: dict):
     said = ([f"the words touch {' and '.join(map(name, hit))}"] if hit else []) + \
            ([f"an arm of {' and '.join(map(name, arms))} shows behind the words: choose another photo"] if arms else [])
     rep["spacing"] = {"ok": not said, "note": "; ".join(said) or "the words are clear of both faces", "who": [p["who"] for p in hit + arms]}
+    rep["pictures"] = told(o, ("left", "right"))
+    rep["_people"] = ([(p["who"], p, FACE_H, "right" if p["who"] == "guest" else "left") for p in people], st,
+                      {"host": host_key, "guest": o.get("guest_photo") or ""})
     return canvas, cc._mobile(rep, "youtube", w, FACE_H * s if people else 0)

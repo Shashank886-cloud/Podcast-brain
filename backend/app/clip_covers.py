@@ -2,7 +2,7 @@
 
 Shashank, 2026-12-15: "give the clips to the bot, its transcript and the bot understands the emotional angle of the
 clip and based on it, gives a well defined thumbnail". His rules: Instagram covers only (the clip itself is never
-edited); at most 4 words of text, which must make the viewer curious or need to watch; Himeesh's and the guest's
+edited); at most 5 words of text, which must make the viewer curious or need to watch; Himeesh's and the guest's
 expressions match the mood ("agar baat serious hai, to expression serious rehna chahiye"); a picture of what the clip
 is about goes behind them only when it is something recognisable (his example: Putin and a mushroom cloud behind a
 serious host and guest, "World War 3?"); one theme across the clips page, so a reel on Discover reads as Himeesh's.
@@ -13,7 +13,7 @@ How it works (one job at a time, like compilations):
 2. Make covers: the clip is transcribed on this computer (the existing Whisper worker, fast model); Claude looks at
    every new photo in `People Photos/<Name>/` once and tags its expression and angle; then Claude reads the clip's
    transcript, the photo tags and the cover guide and plans three covers (mood, the line behind it, layout, a hook of
-   at most 4 words, which photo of each person). The console checks the plan and sends problems back once.
+   at most 5 words, which photo of each person). The console checks the plan and sends problems back once.
 3. The picture at the top, behind the people (his references, 2026-12-15): a generic scene made by AI when an AI
    picture tool is switched on ("for generic scenes you have full creative AI liberty"), else a stock picture; famous
    real people the clip is about only from the show's own folders ("for real people you'll pull from the folders"),
@@ -29,6 +29,7 @@ Nothing here writes to an episode. Everything lives in `Podcast Brain/Clip Cover
 """
 from __future__ import annotations
 
+import concurrent.futures
 import datetime
 import hashlib
 import io
@@ -57,7 +58,8 @@ W, H = 1080, 1920                  # Instagram reel cover
 SAFE_TOP, SAFE_BOTTOM = 240, 1680  # the profile grid shows only the middle 3:4 (1080x1440)
 DRAFT = 0.5                        # reel drafts are drawn at half size
 DRAFTS = {"instagram": DRAFT, "youtube": 1.0}   # a YouTube draft at full size is quick, and sharp on the page
-MAX_WORDS = 4                      # his golden rule
+MAX_WORDS = 5                      # his golden rule was 4; one more since 2026-12-24, and a name in quote marks counts as one
+MAX_LETTERS = 40
 OPTIONS = 3
 VIDEO = (".mp4", ".mov", ".m4v", ".webm", ".mkv")
 PHOTO = (".jpg", ".jpeg", ".png", ".webp")
@@ -446,17 +448,19 @@ def seconds_of(video: Path) -> float:
 
 def _make(cid: str):
     from . import clip_covers_earlier as earlier
+    from . import clip_covers_names as names
     from . import clip_covers_progress as progress
     from . import clip_covers_stills
     from . import clip_covers_story
     from . import clip_covers_templates as templates
+    from . import clip_covers_viewer as viewer
     c = get(cid)
     work = root() / "work" / cid
     work.mkdir(parents=True, exist_ok=True)
     template = templates.for_clip(c)
     looks = "instagram" in formats_of(c) or templates.PICTURES[template]          # beside a quote there is no picture to find
     progress.begin(cid, ([] if c.get("transcript") else ["words"]) + ([] if c.get("stills") else ["stills", "look"])
-                   + ["plan", *(["pictures"] if looks else []), "draw"],
+                   + ["plan", "moments", *(["pictures"] if looks else []), "draw", *(["viewer"] if "youtube" in formats_of(c) else [])],
                    (c.get("makes") or "both") + ("" if template == "prints" else f"-{template}"), seconds_of(Path(c["file"])))
     if not c.get("transcript"):
         _step(cid, "words", WRITING_DOWN)
@@ -478,14 +482,24 @@ def _make(cid: str):
     c = get(cid)
     _step(cid, "look", f"Claude is looking at the photos of {host()} and the guest…")
     tag_photos(work)
-    _step(cid, "plan", "Claude is reading the clip and planning three covers…")
+    _step(cid, "plan", "Claude is working out what the clip is really about and planning three covers…")
     plan = _plan(cid, work)
+    _step(cid, "moments", "Looking for the right faces in the three moments the covers are about…")
+    with concurrent.futures.ThreadPoolExecutor(1) as pool:         # the pictures take longest: they are looked for meanwhile
+        pictures = pool.submit(_find_pictures, cid, plan, work, plan.get("guest") or c.get("guest") or "", quiet=True)
+        try:
+            if clip_covers_stills.at_moments(cid, work, [o.get("moment") for o in plan["options"]]):
+                tag_photos(work)
+        except Exception as e:  # noqa: BLE001 - the photos that are there will do
+            _plain_error(e)
+        if looks:
+            _step(cid, "pictures", "Finding the two pictures that tell the story…" if template == "prints" else "Finding a strong picture for each cover…")
+        bd = pictures.result()
     guest = plan.get("guest") or c.get("guest") or ""
     none = [str(n) for n, o in enumerate(plan["options"], 1) if template == "quote" and not o.get("own_words") and not o.get("quote")]
     if none:
         unseen += (f" No line of the guest's was short and strong enough for a quote on cover {_and(none)}, so a headline stands there. "
                    "Type a quote with Edit words.")
-    bd = _find_pictures(cid, plan, work, guest)
     _step(cid, "draw", "Drawing the covers…")
     with _lock:
         earlier.keep(cid)                              # the covers these replace can be loaded back
@@ -500,30 +514,36 @@ def _make(cid: str):
         draw_option(cid, o["n"])
     _fit_phones(cid, work)
     _fit_photos(cid)
+    if "youtube" in formats_of(get(cid)):
+        _step(cid, "viewer", "A stranger is looking at the thumbnails: can they tell what the clip is about?")
+        unseen += viewer.check(cid, work)
     clip_covers_story.clear_old(get(cid))
     _update(cid, status="ready", finished_at=now(),
             message=f"Three covers are ready. The mood: {plan['mood']}; the topic: {PILLARS[plan['pillar']]['label'].lower()}. "
-                    f"Swap anything, then pick one.{unseen}{_missing(get(cid))}")
+                    f"Swap anything, then pick one.{names.reminder(plan.get('checked_names') or [])}{unseen}{_missing(get(cid))}")
 
 
-def _find_pictures(cid: str, plan: dict, work: Path, guest: str, have: dict | None = None, template: str | None = None) -> dict:
+def _find_pictures(cid: str, plan: dict, work: Path, guest: str, have: dict | None = None, template: str | None = None, quiet: bool = False) -> dict:
     """The pictures each format needs: the one behind the people on the reel cover, and what the template (this clip's, unless another is
-    given) shows on the YouTube thumbnail. have: what was found before, when a clip now needs the other format too."""
+    given) shows on the YouTube thumbnail. have: what was found before, when a clip now needs the other format too. quiet: another step is
+    on the page while this runs."""
     from . import clip_covers_progress as progress
     from . import clip_covers_story
     from . import clip_covers_templates as templates
-    progress.step(cid, "pictures")
+    say = (lambda *a, **k: None) if quiet else _update
+    if not quiet:
+        progress.step(cid, "pictures")
     bd = {"scene": [], "famous": [], "support": [], **(have or {})}
     looked = set(bd.get("looked") or [])
     formats = formats_of(get(cid))
     if "instagram" in formats and "instagram" not in looked:
         if plan["backdrop"]["scene"] or plan["backdrop"]["famous"]:
-            _update(cid, message="Making the picture behind the people on the reel cover…")
+            say(cid, message="Making the picture behind the people on the reel cover…")
         bd.update(find_backdrop(plan, work))
     if "youtube" in formats and "youtube" not in looked:
         sides = templates.PICTURES[template or templates.for_clip(get(cid))]
         if sides:
-            _update(cid, message="Finding the two pictures that tell the story…" if len(sides) == 2 else "Finding a strong picture to put behind them…")
+            say(cid, message="Finding the two pictures that tell the story…" if len(sides) == 2 else "Finding a strong picture to put behind them…")
         bd["notes"] = []
         bd["support"] = clip_covers_story.find(plan, work / "backdrop", guest, notes=bd["notes"], sides=sides)
     bd["looked"] = sorted(looked | set(formats))
@@ -704,7 +724,7 @@ def _small(key: str, rec: dict, dest: Path) -> Path:
 
 
 FACE_MODEL = Path(__file__).parent / "models" / "face_detection_yunet_2023mar.onnx"   # OpenCV's YuNet, MIT licence
-FACE_VERSION = 3   # bump when the face measure changes, so stored faces are measured again
+FACE_VERSION = 4   # bump when the face measure changes, so stored faces are measured again
 SMALL_FACE = 360   # px: a face shorter than this is enlarged about 2.5 times on a 4K thumbnail and looks soft
 
 
@@ -752,26 +772,40 @@ def _face_landmarks(img: Image.Image):
     return (float((cx - wd / 2) / gw), float(top / gh), float(wd / gw), float(h / gh))
 
 
+TURNED = 0.18      # how far the nose sits off the middle of the eyes (1: as far as the eyes are apart) when someone looks to one side
+
+
+def head_turn(f) -> float:
+    """Which way a found face points, + is to the right of the picture: how far the nose is from the middle between the eyes."""
+    return (float(f[8]) - float(f[4] + f[6]) / 2) / (abs(float(f[6] - f[4])) or 1.0)
+
+
 def facing_of(img: Image.Image) -> str:
-    """Which side of the picture a face points to, from where the nose sits between the eyes. Only for a photo the editor
-    has just put in; Claude's own look at the photo replaces it at the next Make covers."""
+    """Which side of the picture a face points to. Only for a photo the editor has just put in; Claude's own look at the photo
+    replaces it at the next Make covers."""
     got = _find_face(img)
-    if not got:
-        return "straight"
-    f = got[0]
-    apart = abs(float(f[6] - f[4])) or 1.0
-    off = (float(f[8]) - float(f[4] + f[6]) / 2) / apart
-    return "picture-right" if off > 0.18 else "picture-left" if off < -0.18 else "straight"
+    off = head_turn(got[0]) if got else 0.0
+    return "picture-right" if off > TURNED else "picture-left" if off < -TURNED else "straight"
+
+
+def looks_over(v: dict) -> bool:
+    """Whether someone in a photo looks to one side, as if at the person beside them: the head turned, the eyes level. Shashank,
+    2026-12-24: "it should be a rule of thumb ... it should look like they are looking at each other in the thumbnails"."""
+    t = v.get("turn")
+    turned = abs(t) >= TURNED if t is not None else v.get("facing") in ("picture-left", "picture-right")
+    return turned and v.get("gaze") not in ("camera", "up", "down")
 
 
 def measure(rec: dict) -> None:
-    """Where the face is in a photo, how many pixels tall it is, and whether the photo cuts the head off."""
-    rec["face"], rec["face_px"], rec["head_cut"], rec["face_v"] = None, 0, False, FACE_VERSION
+    """Where the face is in a photo, how many pixels tall it is, whether the photo cuts the head off, and which way it turns."""
+    rec["face"], rec["face_px"], rec["head_cut"], rec["turn"], rec["face_v"] = None, 0, False, None, FACE_VERSION
     try:
         im = ImageOps.exif_transpose(Image.open(root() / rec["file"]))
-        f = face_box(im)
+        f, seen = face_box(im), _find_face(im)
     except OSError:
         return
+    if seen:
+        rec["turn"] = round(head_turn(seen[0]), 2)
     if f:
         rec["face"], rec["face_px"], rec["head_cut"] = f, round(f[3] * im.height), bool(f[1] - 0.45 * f[3] < 0)
 
@@ -809,7 +843,7 @@ def tag_photos(work: Path) -> int:
         st = load()
         for k, v in photos.items():
             if k in st["photos"]:
-                st["photos"][k].update({f: v.get(f) for f in ("face", "face_px", "head_cut", "face_v")})
+                st["photos"][k].update({f: v.get(f) for f in ("face", "face_px", "head_cut", "turn", "face_v")})
         save(st)
     if not todo:
         return 0
@@ -872,26 +906,25 @@ def ordered_photos(person: str, mood: str, st: dict | None = None, role: str = "
     they are talking; reaction according to the emotion of the clip"):
     - the expression fits the clip's emotion (a serious or emotional clip never gets a smile or a laugh);
     - the guest is mid-sentence and Himeesh is listening and reacting (role "guest" or "host");
-    - turned to the side rather than straight out at the camera, eyes level, so the two can face each other;
+    - turned to the side with level eyes, so the two look at each other: before anything but the wrong emotion;
     - the whole head in the photo, and the face large enough to stay sharp in 4K;
-    - photos someone added before stills, and stills from this clip (c) before those from another with the same guest."""
+    - photos someone added before stills, and stills from this clip (c) before those from another with the same guest.
+    A photo in which no face can be found is never used: nobody can tell where to put it."""
     st = st or load()
     fits = MOODS.get(mood, MOODS["curious"])[1]
     mine = [(k, v) for k, v in st["photos"].items() if v.get("person") == person and v.get("usable", True)
-            and (c is None or fits_clip(v, c))]
+            and (c is None or fits_clip(v, c)) and v.get("face", True)]
     rank = {e: i for i, e in enumerate(fits)}
 
     def key(kv):
         v = kv[1]
         wrong = v.get("expression") in WRONG_FOR.get(mood, ())
         role_miss = (role == "guest" and v.get("talking") is False) or (role == "host" and v.get("talking") is True)
-        front = v.get("facing") not in ("picture-left", "picture-right") or v.get("gaze") == "camera"
-        eyes_away = v.get("gaze") in ("down", "up")   # eyes on the floor or the ceiling, not on the other person
         soft = 0 < (v.get("face_px") or 0) < SMALL_FACE
         still = v.get("still")
         away = 0 if not still else 1 if c and still.get("clip") == c.get("sha") else 2
-        return (wrong, rank.get(v.get("expression"), 99) + 2 * role_miss + 2 * front + eyes_away
-                + 3 * bool(v.get("head_cut")) + soft + away, v.get("face") is None, v["file"])
+        return (wrong, not looks_over(v), rank.get(v.get("expression"), 99) + 2 * role_miss
+                + 3 * bool(v.get("head_cut")) + soft + away, v["file"])
     mine.sort(key=key)
     return [k for k, _ in mine]
 
@@ -903,9 +936,14 @@ def photo_tags(names: tuple | None = None, c: dict | None = None) -> dict:
     def origin(v: dict) -> str:
         s = v.get("still")
         return "added by the editor" if not s else "this clip" if c and s.get("clip") == c.get("sha") else "another clip with this guest"
-    return {k: {**{f: v.get(f) for f in fields}, "from": origin(v)} for k, v in load()["photos"].items()
+
+    def more(v: dict) -> dict:
+        t = (v.get("still") or {}).get("t")
+        return {"looks": "at the other person" if looks_over(v) else "at the camera, up, down or away",
+                **({"taken_at": _clock(t)} if t is not None and origin(v) == "this clip" else {})}
+    return {k: {**{f: v.get(f) for f in fields}, **more(v), "from": origin(v)} for k, v in load()["photos"].items()
             if v.get("usable", True) and v.get("expression") and (names is None or v.get("person") in names)
-            and (c is None or fits_clip(v, c))}
+            and (c is None or fits_clip(v, c)) and v.get("face", True)}
 
 
 # expressions that read as the wrong emotion for a mood, whatever else fits
@@ -940,7 +978,22 @@ angle).
 
 The host is always {host}. The guests we have photos of: {guests}. {guest_hint}
 
-Work out:
+First work out what this clip is REALLY about. It decides more than anything else on the thumbnail: two clips of one
+interview, out on the same day in the same design, got 366,000 and 1,500 views, and the difference was the moment they showed.
+   subject: {{"is": "...", "known": "...", "why": "..."}}
+     is: what a viewer would say this clip is about: the song, film, person, place, event, product or figure, by its REAL
+     NAME, spelled the way its audience knows it (the song “3 Peg”, not "a hit song"). The transcript was written down by a
+     machine that garbles names: put them right from what you know, and never make one up. known: what most viewers already
+     know about it ("" if nothing). why: why someone who has never heard of the guest would stop for it.
+   moments: the strongest TRUE moments of the clip, 4 to 6 of them, the strongest first, each {{"time": "1:42", "until": "2:19",
+     "what": "...", "pull": "..."}}: when it is told, what happens or is said there in one plain sentence, and the question it
+     leaves open. Strong: a person, place, event, thing or figure people know; something nobody expects; one concrete story.
+     Weak: advice, a general topic, an opinion anybody could have.
+
+   names: every name you use in a hook, each {{"name": "Aate Di Chiri", "what": "song", "by": "Sharry Mann"}}. what: song, film, show, book,
+     person, place, company or event; by: who made it ("" if nobody did). The bot looks up how they are really spelled.
+
+Then work out:
 1. mood: the clip's emotional angle, one of {moods}.
    pillar: what the clip is about, one of: {pillars}. This sets the colour of the cover's words.
 2. why: one plain sentence on why, and line: the words from the transcript that carry it (as said).
@@ -963,39 +1016,59 @@ Work out:
          fine; NEVER a real or famous person, never the guest or {host}, and no text, lettering or numbers drawn in.
      Best idea first. [] only when the clip names nothing that can be shown.
    - scene_search: 2 to 4 plain English words to find a stock photo of the same scene if AI can't make it.
-5. options: exactly {n} different covers. This time the YouTube thumbnails are made in the "{template}" design, {focus}. Give the
+5. options: exactly {n} different covers, about THREE DIFFERENT moments from your list, never three wordings of one. This time the
+   YouTube thumbnails are made in the "{template}" design, {focus}. Give the
    other designs' pictures too: the editor can switch a finished thumbnail to another design, with the same words. Each option has:
+   - moment: {{"time": "1:42", "until": "2:19", "what": "..."}}: the moment this cover is about. Its words, its pictures and both
+     faces all tell this one moment.
    - layout: duo ({host} and the guest together), solo (the guest alone, large) or scene (the backdrop leads; people smaller)
-   - hook: AT MOST {max_words} WORDS, in ENGLISH ONLY: no Hinglish and no Devanagari, even when the clip is in Hindi
-     (translate the idea into natural English). It must make the viewer curious or feel they need to watch. A question is one way, not the only way.
-     It may ask, but must never claim something the clip doesn't say. No hashtags, no emojis. Sentence case.
+   - hook: AT MOST {max_words} WORDS, plain and concrete. Someone who sees only this thumbnail, for one second and without its title, must
+     be able to say what the clip is about, and want to know the rest. So NAME the thing: the person, the song, the place, the
+     figure. The name of a song, film, book or show goes in quote marks and counts as one word (“3 Peg” written in 5 minutes;
+     Pizza boy inspired “Aatte Di Chiri”). Names keep their own language, in Latin letters; every other word is in ENGLISH ONLY: no
+     Hinglish and no Devanagari, even when the clip is in Hindi (translate the idea into natural English).
+     It has to sound like something a person would say out loud. When five words don't hold the thought, say it another way; never drop a
+     word that is missed ("Pizza dough became song", "The line nearly cut").
+     Tell a small story and leave its question open. Never a vague claim ("Five minutes, billion views": of what?), a general
+     topic ("The secret of success"), words that could stand on any clip, or a teaser that hides what it is about ("Nobody knows
+     this"). It may ask, but must never claim something the clip doesn't say. When the moment is a tale about somebody else (two sons of a drunk
+     father), nobody may take it for {host}'s, the guest's or their family's own: say whose story it is, or choose another moment. No hashtags, no emojis. Sentence case.
+   - lines: the hook broken into 2 or 3 short lines the way one would say it, words that belong together on one line and the
+     accent on a line of its own (["A news story", "became", "“3 Peg”"]).
    - accent: the payoff word of the hook, copied exactly: ONE word (two only if they can't be split, like "20s" is
-     one and "₹50 crore" is two). Short words go biggest. On the YouTube thumbnail they go HUGE in the middle, white on
+     one and "₹50 crore" is two; a name in quote marks is taken whole). Short words go biggest. On the YouTube thumbnail they go HUGE in the middle, white on
      a deep red block, with the words before them small above and the words after them below ("I became a STAR
      by accident"), so they can be anywhere in the hook; pick the word that carries the story. On the reel cover the
      last 1 or 2 words go on the second line.
    - host_photo and guest_photo: keys from photos.json. The two must feel like they're in a conversation:
      the guest_photo is mid-sentence (talking: true) and the host_photo is {host} listening and reacting (talking:
-     false); both are turned to the side (facing picture-left or picture-right, not looking at the camera); and both
+     false); both look at each other ("looks" says "at the other person"), never at the camera, up or down; and both
      faces show the clip's emotion: a serious or emotional clip gets serious, pained or thoughtful faces and never a
      smile or a laugh, a funny clip gets laughing ones. "" when the layout doesn't show that person.
      Every option uses a DIFFERENT host_photo and a DIFFERENT guest_photo from the other options (Shashank: "every
      cover option should use different images of Himeesh and the guest"), so the three covers look different.
      Take photos with a large face (face_px of 400 or more is best), and never one with head_cut true while another fits.
      "from" says where a photo comes from: one "added by the editor" goes first when its expression fits, then the
-     stills from "this clip" (its real reactions), then "another clip with this guest".
+     stills from "this clip" (its real reactions; "taken_at" says when, so take those from this option's moment), then "another
+     clip with this guest".
+   - guest_face and host_face: the expression this moment asks for, each one of {expressions}: what the guest shows while
+     telling it, and how {host} takes it (a funny turn: smiling and laughing; a shock: intense and shocked). The bot then looks
+     through exactly this part of the video for these two faces.
 {ideas}
    - why: a few words on the psychology this option uses
    Make the three options genuinely different (a different hook angle, and a different layout or photo).
 {changes}
 Answer with one JSON block and nothing after it:
 ```json
-{{"mood": "...", "pillar": "...", "why": "...", "line": "...", "guest": "...",
+{{"subject": {{"is": "...", "known": "...", "why": "..."}},
+  "moments": [{{"time": "0:00", "until": "0:00", "what": "...", "pull": "..."}}], "names": [{{"name": "...", "what": "...", "by": "..."}}],
+  "mood": "...", "pillar": "...", "why": "...", "line": "...", "guest": "...",
   "backdrop": {{"famous": [], "scene_ideas": [{{"picture": "...", "from": "..."}}], "scene_search": ""}},
-  "options": [{{"layout": "duo", "hook": "...", "accent": "...", "host_photo": "...", "guest_photo": "...",
-    "story": "two sides", "left_picture": {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}},
-    "right_picture": {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}},
-{quote_shape}    "full_picture": {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}}, "why": "..."}}]}}
+  "options": [{{"moment": {{"time": "0:00", "until": "0:00", "what": "..."}}, "layout": "duo", "hook": "...", "lines": ["..."],
+    "accent": "...", "host_photo": "...", "guest_photo": "...", "host_face": "...", "guest_face": "...",
+    "story": "two sides", "left_picture": {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "scene": "", "from": "..."}},
+    "right_picture": {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "scene": "", "from": "..."}},
+{quote_shape}    "full_picture": {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "scene": "", "from": "..."}}, "why": "..."}}]}}
 ```"""
 
 
@@ -1008,8 +1081,32 @@ def _and(items: list[str]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
+NAMED = re.compile(r'[“"]([^“”"]+)[”"]')      # the name of a song, a film or a book, in quote marks
+
+
 def words(hook: str) -> list[str]:
-    return [w for w in re.split(r"\s+", (hook or "").strip()) if re.search(r"\w", w)]
+    """The words of a headline. A name in quote marks counts as one, however many it has (up to four): “3 Peg” is one thing to a
+    viewer who knows it."""
+    h = NAMED.sub(lambda m: " (name) " if len(m[1].split()) <= 4 else m[0], (hook or "").strip())
+    return [w for w in re.split(r"\s+", h) if re.search(r"\w", w)]
+
+
+def curly(text: str) -> str:
+    """Typed quote marks as they are printed: "3 Peg" becomes “3 Peg”."""
+    return re.sub(r'"([^"]+)"', r"“\1”", text or "")
+
+
+def seconds(at) -> float | None:
+    """A time as it stands in the transcript ("1:42") or a number of seconds; None when it is neither."""
+    if isinstance(at, (int, float)) and not isinstance(at, bool):
+        return at if at >= 0 else None
+    parts = str(at or "").strip().split(":")
+    if not all(re.fullmatch(r"\d+(\.\d+)?", x) for x in parts) or len(parts) > 3:
+        return None
+    out = 0.0
+    for x in parts:
+        out = out * 60 + float(x)
+    return out
 
 
 # Shashank, 2026-12-15: "avoid hinglish texts, use only english". Common Hindi words written in Roman letters, so a
@@ -1025,14 +1122,14 @@ def hook_problem(hook: str) -> str | None:
     if not words(h):
         return "The words are empty."
     if DEVA.search(h):
-        return "The words must be in English, not Devanagari."
+        return "The words must be in English, not Devanagari. Write a name in Latin letters."
     hindi = [w for w in words(h) if w.lower().strip("?!.,'\"") in HINDI_WORDS]
     if hindi:
         return f"The words must be in English only, not Hinglish ({', '.join(hindi)})."
     if len(words(h)) > MAX_WORDS:
         return f"{len(words(h))} words: the cover takes at most {MAX_WORDS}."
-    if len(h) > 34:
-        return "Too long to read on a small cover: keep it under 34 letters."
+    if len(h) > MAX_LETTERS:
+        return f"Too long to read on a small cover: keep it under {MAX_LETTERS} letters."
     return None
 
 
@@ -1066,12 +1163,16 @@ def check_plan(p: dict, st: dict, c: dict | None = None, *, parts: bool = True) 
         probs.append(f"mood must be one of {', '.join(MOODS)}.")
     if p.get("pillar") not in PILLARS:
         probs.append(f"pillar must be one of {', '.join(PILLARS)}.")
+    if c and not (isinstance(p.get("subject"), dict) and str(p["subject"].get("is") or "").strip()):
+        probs.append('subject needs "is": what the clip is really about, by its real name.')
     names = {x["name"] for x in people()}
     if p.get("guest") and p["guest"] not in names:
         probs.append(f"guest \"{p['guest']}\" isn't one of the people with photos.")
     opts = p.get("options") or []
     if len(opts) != OPTIONS:
         probs.append(f"Give exactly {OPTIONS} options.")
+    if c:
+        probs += _moment_problems(opts, c)
     for i, o in enumerate(opts, 1):
         if o.get("layout") not in LAYOUTS:
             probs.append(f"Option {i}: layout must be duo, solo or scene.")
@@ -1085,16 +1186,56 @@ def check_plan(p: dict, st: dict, c: dict | None = None, *, parts: bool = True) 
             elif k and st["photos"][k].get("expression") in WRONG_FOR.get(p.get("mood"), ()):
                 probs.append(f"Option {i}: {role} \"{k}\" is {st['photos'][k]['expression']}, which is the wrong emotion "
                              f"for a {p.get('mood')} clip.")
+            elif k and c and not looks_over(st["photos"][k]) and _looking_over(st, person, p.get("mood"), c) >= OPTIONS:
+                probs.append(f"Option {i}: {role} \"{k}\" doesn't look at the other person. Take one whose \"looks\" is \"at the other person\".")
         if parts:
             probs += clip_covers_story.problems(o, i) if template == "prints" else templates.problems(o, i, template, templates.said_in(c))
     return probs
+
+
+def _looking_over(st: dict, person: str, mood: str, c: dict) -> int:
+    """How many photos of someone could face the other person on this clip's covers."""
+    return sum(looks_over(v) and v.get("person") == person and v.get("usable", True) and v.get("face", True) and fits_clip(v, c)
+               and v.get("expression") not in WRONG_FOR.get(mood, ()) for v in st["photos"].values())
+
+
+def _moment_problems(opts: list, c: dict) -> list[str]:
+    """Three covers show three different moments of the clip, not three wordings of one."""
+    end = max((t["end"] for t in c.get("transcript") or []), default=0)
+    out, at = [], {}
+    for i, o in enumerate(opts, 1):
+        m = o.get("moment") if isinstance(o.get("moment"), dict) else {}
+        t = seconds(m.get("time", m.get("start")))
+        if t is None or end and t > end + 5:
+            out.append(f"Option {i}: moment needs \"time\", when it starts in the transcript (\"1:42\").")
+            continue
+        same = next((j for j, x in at.items() if abs(x - t) < (5 if end >= 60 else 1)), None)
+        if same and not o.get("own_words"):
+            out.append(f"Option {i} shows the same moment as option {same}. Take three different moments.")
+        at[i] = t
+    return out
+
+
+def _tidy_moment(o: dict, c: dict) -> None:
+    """The planned moment as seconds, and the expressions it asks for."""
+    m = o.get("moment") if isinstance(o.get("moment"), dict) else {}
+    start, until = seconds(m.get("time", m.get("start"))), seconds(m.get("until", m.get("end")))
+    end = max((t["end"] for t in c.get("transcript") or []), default=0)
+    ok = start is not None and start <= end + 5
+    o["moment"] = {"start": float(start), "end": float(until) if until and start < until <= start + 90 else start + 12.0,
+                   "what": str(m.get("what") or "").strip()[:300]} if ok else None
+    for who in ("guest_face", "host_face"):
+        o[who] = str(o.get(who) or "").lower() if str(o.get(who) or "").lower() in EXPRESSIONS else ""
+    lines = o.get("lines")
+    o["lines"] = [curly(str(x)).strip() for x in lines][:5] if isinstance(lines, list) else []
 
 
 HOOKS_PROMPT = """These cover hooks for a podcast clip break a rule. transcript.txt in this folder is what is said in the clip.
 The clip: {why}
 
 Write a new hook for each one below, keeping its idea and using only what is actually said. English only, and AT MOST
-{max_words} words: count them. Name the ONE payoff word, copied from the hook (it is drawn huge).
+{max_words} words: count them. The name of a song, film, book or show stays as it is, in quote marks (“3 Peg”), and counts as one
+word. Name the ONE payoff word, copied from the hook (it is drawn huge).
 
 {items}
 
@@ -1121,6 +1262,7 @@ def _fix_hooks(plan: dict, folder: Path, typed: dict) -> None:
 
 
 def _plan(cid: str, work: Path) -> dict:
+    from . import clip_covers_names
     from . import clip_covers_story
     from . import clip_covers_templates as templates
     c = get(cid)
@@ -1146,6 +1288,7 @@ def _plan(cid: str, work: Path) -> dict:
 
     def with_typed(plan: dict) -> dict:
         for n, o in enumerate(plan.get("options") or [], 1):
+            o["hook"], o["accent"] = curly(str(o.get("hook") or "")), curly(str(o.get("accent") or ""))
             o.pop("said", None)                        # whether a line is said is looked up, never taken from the plan
             if n in typed:
                 o.update(hook=typed[n]["hook"], accent=typed[n].get("accent") or "", own_words=True, said=typed[n].get("said"))
@@ -1158,8 +1301,9 @@ def _plan(cid: str, work: Path) -> dict:
                               focus=templates.FOCUS[template],
                               ideas="\n".join(f"   - {templates.ask_for(k)}" for k in templates.TEMPLATES if k != "quote" or template == "quote"),
                               quote_shape=f"    {templates.SHAPE['quote']},\n" if template == "quote" else "",
-                              pillars="; ".join(f"{k} ({v['about']})" for k, v in PILLARS.items()))
+                              pillars="; ".join(f"{k} ({v['about']})" for k, v in PILLARS.items()), expressions=", ".join(EXPRESSIONS))
     plan = with_typed(_json(_ask(folder, text)))
+    plan["checked_names"] = clip_covers_names.put_right(plan, typed)
     for _ in range(MAX_FIX_TURNS):
         probs = check_plan(plan, st, c)
         if not probs:
@@ -1167,6 +1311,7 @@ def _plan(cid: str, work: Path) -> dict:
         plan = with_typed(_json(_ask(folder, text + "\n\nYour last answer was:\n```json\n" + json.dumps(plan, ensure_ascii=False)
                                      + "\n```\nYour plan has these problems. Fix them and answer with the whole plan again as one JSON block:\n"
                                      + "\n".join(f"- {x}" for x in probs))))
+        plan["checked_names"] = clip_covers_names.put_right(plan, typed)
     _fix_hooks(plan, folder, typed)
     hard = [x for x in check_plan(plan, st, c, parts=False) if "hook" in x or "layout" in x or "exactly" in x or x.startswith("mood")]
     if plan.get("pillar") not in PILLARS:
@@ -1184,7 +1329,10 @@ def _plan(cid: str, work: Path) -> dict:
     plan["backdrop"] = {"famous": [str(x).strip() for x in b.get("famous") or [] if str(x).strip()][:2],
                         "scene_ideas": ideas[:3], "scene": ideas[0]["picture"] if ideas else "",
                         "scene_search": str(b.get("scene_search") or "").strip()[:60]}
+    s = plan.get("subject") if isinstance(plan.get("subject"), dict) else {}
+    plan["subject"] = {k: str(s.get(k) or "").strip()[:200] for k in ("is", "known", "why")}
     for o in plan["options"]:
+        _tidy_moment(o, c)
         clip_covers_story.tidy(o)
         templates.tidy(o, templates.said_in(c))
     if template != "prints":                           # what this design can't do without is asked for once more, on its own
@@ -1360,13 +1508,41 @@ def find_backdrop(plan: dict, work: Path, fetch=None) -> dict:
             "famous": [_famous(n, i, d, fetch) for i, n in enumerate(b["famous"])]}
 
 
-def _fresh(person: str, mood: str, st: dict, role: str, want: str, used: set, c: dict) -> str:
-    """The photo Claude chose, unless an earlier option already uses it: then the best one not used yet. Every cover
-    option shows different photos of Himeesh and the guest (Shashank, 2026-12-15), as long as there are enough."""
+# expressions that can stand in for one another
+NEAR = {"smiling": ("laughing",), "laughing": ("smiling",), "surprised": ("shocked",), "shocked": ("surprised",), "serious": ("intense", "thoughtful"),
+        "intense": ("serious",), "thoughtful": ("serious", "neutral"), "sad": ("thoughtful",), "neutral": ("thoughtful",), "confident": ("smiling",)}
+
+
+def _fresh(person: str, mood: str, st: dict, role: str, want: str, used: set, c: dict, moment: dict | None = None, face: str = "") -> str:
+    """The photo of one person for one cover. The podcast team's head, 2026-12-24: the expressions look random. So it comes from the
+    very moment the cover is about, with the expression that moment asks for (face) and the eyes on the other person. Else it is the
+    one Claude chose, else the best one left. A photo the editor added and Claude chose stays. Every cover option shows different
+    photos of Himeesh and the guest (Shashank, 2026-12-15), as long as there are enough."""
     ranked = ordered_photos(person, mood, st, role, c) if person else []
-    if want and want not in used:
-        return want
-    return next((k for k in ranked if k not in used), want or (ranked[0] if ranked else ""))
+    photos = st["photos"]
+
+    def twin(k: str) -> bool:
+        """The same face a moment earlier or later is no other photo."""
+        a = photos[k].get("still") or {}
+        return any(a.get("t") is not None and (b := photos.get(u, {}).get("still") or {}).get("t") is not None and a.get("clip") == b.get("clip")
+                   and abs(a["t"] - b["t"]) < 4 for u in used)
+    free = [k for k in ranked if k not in used]
+    free = [k for k in free if not twin(k)] or free
+    chosen = want if want and want not in used and (want not in photos or not twin(want) or want in free) else ""
+    if chosen and not photos[chosen].get("still") and looks_over(photos[chosen]):
+        return chosen
+
+    def there(k: str) -> bool:
+        s = photos[k].get("still") or {}
+        return bool(moment) and s.get("clip") == c.get("sha") and moment["start"] - 2 <= (s.get("t") or -9) <= moment["end"] + 4
+    now = [k for k in free if there(k) and looks_over(photos[k]) and photos[k].get("expression") not in WRONG_FOR.get(mood, ())]
+    for fits in ((face,), NEAR.get(face, ())):
+        k = next((k for k in now if photos[k].get("expression") in fits), None)
+        if k:
+            return k
+    if chosen and (looks_over(photos[chosen]) or not any(looks_over(photos[k]) for k in free)):
+        return chosen
+    return next(iter(now + free), chosen or want or (ranked[0] if ranked else ""))
 
 
 def _option_from(o: dict, n: int, bd: dict, plan: dict, c: dict, st: dict, used: dict | None = None) -> dict:
@@ -1377,14 +1553,15 @@ def _option_from(o: dict, n: int, bd: dict, plan: dict, c: dict, st: dict, used:
     gp = o.get("guest_photo") if o.get("guest_photo") in st["photos"] else ""
     lay = o.get("layout") if o.get("layout") in LAYOUTS else "duo"
     # always a Himeesh photo of its own: the YouTube thumbnail shows both even when the reel cover shows the guest alone
-    hp = _fresh(host(), mood, st, "host", hp, used["host"], c)
+    hp = _fresh(host(), mood, st, "host", hp, used["host"], c, o.get("moment"), o.get("host_face") or "")
     if guest:
-        gp = _fresh(guest, mood, st, "guest", gp, used["guest"], c)
+        gp = _fresh(guest, mood, st, "guest", gp, used["guest"], c, o.get("moment"), o.get("guest_face") or "")
     used["host"].add(hp)
     used["guest"].add(gp)
     k = len(bd["scene"])
     return {"n": n, "layout": lay, "hook": (o.get("hook") or "").strip(), "accent": (o.get("accent") or "").strip(),
             "own_words": bool(o.get("own_words")), "said": o.get("said"), "why": o.get("why") or "", "host_photo": hp, "guest_photo": gp,
+            "moment": o.get("moment"), "lines": o.get("lines") or [],
             "scene": (n - 1) % k if k else None,      # each option its own picture idea
             "famous": [0 if f["pictures"] else None for f in bd["famous"]], "draft": None,
             **_story_of(o, n, bd, templates.for_clip(c, st))}
@@ -1503,8 +1680,9 @@ Instagram profile grid) their words come out too small to read. transcript.txt i
 The clip: {why}
 
 Write a shorter hook for each one below, keeping its idea and using only what is actually said. English only, at most
-{max_words} words, and as short as you can: one big payoff word plus at most two short words around it reads best. Name
-the ONE payoff word (it is drawn huge).
+{max_words} words, and as short as you can: one big payoff word plus at most two short words around it reads best. Keep the name of what it is
+about (a song, a person, a place): a name in quote marks (“3 Peg”) stays as it is and counts as one word. Name the ONE payoff word (it is
+drawn huge).
 
 {items}
 
@@ -1517,13 +1695,14 @@ def _fails_phone(o: dict) -> list[str]:
 
 
 def _fit_photos(cid: str) -> None:
-    """On covers just made, a photo that touches the words or stretches an arm behind them gives way to the next best one that
-    no other cover uses, a few times at most. A photo someone chooses stays: the check just says so."""
+    """On covers just made, a photo that touches the words, stretches an arm behind them or doesn't pass the look at the finished
+    thumbnail (looked_at) gives way to the next best one that no other cover uses, a few times at most. A photo someone chooses stays: the check just says so."""
     if "youtube" not in formats_of(get(cid)):
         return
 
     def in_the_way(o: dict) -> list[str]:
-        return (((o.get("checks") or {}).get("youtube") or {}).get("spacing") or {}).get("who") or []
+        rep = (o.get("checks") or {}).get("youtube") or {}
+        return list(dict.fromkeys(w for k in ("spacing", "faces") for w in (rep.get(k) or {}).get("who") or []))
     for n in [o["n"] for o in get(cid)["options"]]:
         first = {f: _opt(get(cid), n).get(f) for f in ("host_photo", "guest_photo")}
         tried = set(first.values())
@@ -1600,6 +1779,7 @@ def _fit_phones(cid: str, work: Path) -> None:
 def set_words(cid: str, n: int, hook: str, accent: str | None = None) -> dict:
     """The editor's own words, for this cover in every template. Typed beside a guest alone, they are the editor's quote."""
     from . import clip_covers_templates as templates
+    hook = curly(hook)
     p = hook_problem(hook)
     if p:
         raise CoverProblem(p)
@@ -1608,7 +1788,7 @@ def set_words(cid: str, n: int, hook: str, accent: str | None = None) -> dict:
         o = _opt(c, n)
         o["hook"], o["own_words"] = hook.strip(), True      # typed by the editor: the bot never rewrites these
         if accent is not None:
-            o["accent"] = accent.strip()
+            o["accent"] = curly(accent.strip())
         if templates.of(o) == "quote" and "youtube" in formats_of(c):
             o["said"] = templates.typed_quote(o["hook"])
         save(st)
@@ -1721,6 +1901,21 @@ def is_saved(c: dict, o: dict) -> bool:
             and all((root() / f).is_file() for f in files.values()))
 
 
+def _like_its_preview(im: Image.Image, draft: str | None) -> bool:
+    """Whether a cover in 4K shows what its preview shows. On 2026-12-24 one didn't: a face was far too large and behind the words,
+    and it was sent because only its preview had been looked at."""
+    import numpy as np  # noqa: PLC0415
+    f = root() / draft if draft else None
+    if f is None or not f.is_file():
+        return True
+    with Image.open(f) as d:
+        if im.width < d.width:                         # drawn smaller than its preview (in tests): nothing to compare
+            return True
+        size = (160, round(160 * d.height / d.width))
+        a, b = (np.asarray(x.convert("RGB").resize(size, Image.BOX), np.float32) for x in (im, d))
+    return float(np.abs(a - b).max(-1).mean()) < 6
+
+
 def save_covers(cid: str, numbers: list[int] | None = None) -> dict:
     """These covers (all of them when none are named) in 4K in Final Covers, each in a file of its own. They used to share one
     name, so the second one picked replaced the first (Shashank, 2026-12-23: "i am only able to pick one thumbnail at a time but
@@ -1740,7 +1935,10 @@ def save_covers(cid: str, numbers: list[int] | None = None) -> dict:
         files = {}
         for fmt in formats_of(c):
             dest = final_dir() / f"{clip} - {FILE_LABEL[fmt]} {o['n']} - {_in_a_name(o.get('hook') or '') or 'cover'}{_design(o, fmt, ' - {}')} (4K).jpg"
-            save_4k(render(c, o, scale=K4_SCALE[fmt], st=st, fmt=fmt), dest)
+            im = render(c, o, scale=K4_SCALE[fmt], st=st, fmt=fmt)
+            if not _like_its_preview(im, o.get("draft" if fmt == "instagram" else "youtube_draft")):
+                raise CoverProblem(f"Cover {o['n']} came out different from its preview, so it wasn't saved. Press the button again.")
+            save_4k(im, dest)
             files[fmt] = _rel(dest)
         new[o["n"]] = {"files": files, "look": [o.get("draft"), o.get("youtube_draft")]}
     with _lock:
@@ -2227,7 +2425,9 @@ def _place_person(canvas: Image.Image, key: str, st: dict, pal: dict, *, cx: flo
     except OSError:
         return False
     im = cut if cut is not None else photo
-    face = rec.get("face") or (0.4, 0.15, 0.22, 0.3)
+    face = rec.get("face")
+    if not face:      # nobody knows where the face is: never a guess
+        return False
     if cut is None:   # soft oval vignette around the face instead of a cut-out
         m = Image.new("L", im.size, 0)
         fx, fy, fw, fh = face[0] * im.width, face[1] * im.height, face[2] * im.width, face[3] * im.height
@@ -2551,24 +2751,32 @@ def _render_instagram(c: dict, o: dict, s: float, st: dict):
 
 
 
-def hm_mark(h: float, col=(255, 255, 255)) -> Image.Image:
-    """Himeesh's HM logo, drawn sharp at any size: an H and an M sharing the middle stem, the M's V reaching near the
-    bottom. Redrawn from the logo Shashank sent (2026-12-16), which was only a small screenshot."""
-    st_, hw, mw, vb, ss = 0.155 * h, 0.74 * h, 0.98 * h, 0.86 * h, 4
-    wd = hw + mw - st_
-    im = Image.new("RGBA", (max(1, round(wd * ss)), max(1, round(h * ss))), (*col, 0))
-    d = ImageDraw.Draw(im)
+# The HM logo, traced from the file Shashank sent on 2026-12-24 to a fraction of a pixel (its own pixels, 1280 x 720). "This is our branding,
+# it should remain like this only": it is never redrawn or restyled, and always black on white, as in the file.
+HM = ((300.05, 163.3), (368.95, 163.3), (368.95, 295.3), (514.3, 295.3), (514.3, 163.3), (598.1, 163.3), (690.6, 394.0), (691.5, 394.0),
+      (784.0, 163.3), (863.4, 163.3), (863.4, 489.0), (802.1, 489.0), (802.1, 268.5), (801.4, 268.5), (712.7, 485.8), (669.4, 485.8),
+      (583.1, 275.0), (583.1, 489.0), (514.3, 489.0), (514.3, 352.1), (368.95, 352.1), (368.95, 489.0), (300.05, 489.0))
 
-    def poly(pts):
-        d.polygon([(x * ss, y * ss) for x, y in pts], fill=(*col, 255))
-    poly([(0, 0), (st_, 0), (st_, h), (0, h)])
-    poly([(0, h * 0.45), (hw, h * 0.45), (hw, h * 0.45 + st_ * 0.95), (0, h * 0.45 + st_ * 0.95)])
-    x, xr = hw - st_, hw - st_ + mw
-    poly([(x, 0), (hw, 0), (hw, h), (x, h)])
-    poly([(xr - st_, 0), (xr, 0), (xr, h), (xr - st_, h)])
-    mid, dd = (x + xr) / 2, st_ * 1.15
-    poly([(x, 0), (x + dd, 0), (mid, vb - st_ * 1.55), (xr - dd, 0), (xr, 0), (mid + st_ * 0.45, vb), (mid - st_ * 0.45, vb)])
-    return im.resize((max(1, round(wd)), max(1, round(h))), Image.LANCZOS)
+
+def hm_mark(h: float, col=(0, 0, 0)) -> Image.Image:
+    """The HM logo, this tall, sharp at any size."""
+    ss, left, top = 8, min(x for x, _ in HM), min(y for _, y in HM)
+    wide, tall = max(x for x, _ in HM) - left, max(y for _, y in HM) - top
+    size = max(1, round(wide * h / tall)), max(1, round(h))
+    a = Image.new("L", (size[0] * ss, size[1] * ss), 0)
+    ImageDraw.Draw(a).polygon([((x - left) * a.width / wide, (y - top) * a.height / tall) for x, y in HM], fill=255)
+    im = Image.new("RGBA", size, (*col, 0))
+    im.putalpha(a.resize(size, Image.LANCZOS))
+    return im
+
+
+def hm_plate(h: float) -> Image.Image:
+    """The logo black on a white plate this tall, for on top of a picture."""
+    h = max(4, round(h))
+    mark, side = hm_mark(0.56 * h), round(0.3 * h)
+    im = Image.new("RGBA", (mark.width + 2 * side, h), (255, 255, 255, 255))
+    im.alpha_composite(mark, (side, round((h - mark.height) / 2)))
+    return im
 
 
 def three_lines(hook: str, accent: str) -> tuple[str, str, str]:
@@ -2589,8 +2797,12 @@ def three_lines(hook: str, accent: str) -> tuple[str, str, str]:
 def _faces_away(st: dict, key: str, toward: str) -> bool:
     """True if the person in the photo looks away from where the other person stands, so the photo is mirrored and the
     two look at each other (Shashank: "speaker and guest should look at each other"). toward is the side of the cover
-    the other person is on. Uses the picture-side facing Claude records; a photo looking straight out stays as it is."""
-    facing = (st["photos"].get(key) or {}).get("facing")
+    the other person is on. The measured turn of the head counts when it is clear, else the side Claude saw; a photo looking
+    straight out stays as it is."""
+    v = st["photos"].get(key) or {}
+    if abs(v.get("turn") or 0) >= 0.1:
+        return (v["turn"] > 0) != (toward == "right")
+    facing = v.get("facing")
     if facing not in ("picture-left", "picture-right"):
         return False
     return facing != f"picture-{toward}"
@@ -2626,7 +2838,7 @@ def draw_option(cid: str, n: int, new: dict | None = None) -> None:
         save(st)
 
 
-DRAW_VERSION = 17   # bump when the drawing changes, so old drafts are drawn again
+DRAW_VERSION = 18   # bump when the drawing changes, so old drafts are drawn again
 
 
 def _refresh_drafts() -> None:
@@ -2646,11 +2858,15 @@ def _refresh_drafts() -> None:
 
 
 def redraw_all():
+    from . import clip_covers_viewer as viewer
     for c in load()["clips"]:
         if c["status"] in ("ready", "picked") and c.get("options"):
             for o in c["options"]:
                 try:
+                    said = viewer.said_of(o)           # it is still the same thumbnail, so what a stranger said of it still counts
                     draw_option(c["id"], o["n"])
+                    if said:
+                        viewer._keep(c["id"], {o["n"]: said})
                 except Exception:  # noqa: BLE001 - one cover that can't be drawn doesn't stop the others
                     pass
 
@@ -2779,6 +2995,7 @@ def status() -> dict:
     from . import clip_covers_progress as progress
     from . import clip_covers_story
     from . import clip_covers_templates as templates
+    from . import clip_covers_viewer as viewer
     from . import clip_covers_youtube as yt
     busy()
     st = load()
@@ -2804,6 +3021,7 @@ def status() -> dict:
             o["word_count"] = len(words(o.get("hook") or ""))
             o["pictures"] = _pictures_used(c, o, "instagram")
             o["is_saved"] = is_saved(c, o)
+            o["viewer"] = viewer.said_of(o)
             for side in clip_covers_story.PLACES:
                 o[f"{side}_found"] = len(clip_covers_story._found(c, o["n"], side))
         clips.append(x)

@@ -85,9 +85,9 @@ function ToolRow({ t, uses, refresh }: { t: R; uses: Record<string, string>; ref
           {t.how === 'flow' ? (
             <div className="space-y-3">
               <div className="rounded-lg border border-line bg-surface p-3">
-                <p className="font-semibold">Each clip uses Flow credits, and you see the price first.</p>
+                <p className="font-semibold">Each clip uses Flow credits, and you see the price first. Pictures for thumbnails use none.</p>
                 {t.cost && <p className="mt-1 text-muted">{t.cost}</p>}
-                <p className="mt-2 font-medium">Used today: {t.spent_today} of {t.daily_limit} credits.</p>
+                <p className="mt-2 font-medium">Used today: {t.spent_today} of {t.daily_limit} credits{t.backup.ok ? `, and ${t.backup.spent_today} of ${t.daily_limit} on the second account` : ''}.</p>
                 <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <label className="flex flex-col">Credits a day, at most
                     <input type="number" min={0} step={1} aria-label="Flow credits a day" value={daily} onChange={(e) => setDaily(e.target.value)}
@@ -119,6 +119,14 @@ function ToolRow({ t, uses, refresh }: { t: R; uses: Record<string, string>; ref
                   {t.check.ok ? <CheckCircle2 size={15} /> : <XCircle size={15} />}{t.check.text} <span className="text-muted">Checked {when(t.check.when)}.</span>
                 </p>
               )}
+              <div className="space-y-2 rounded-lg border border-line bg-surface p-3">
+                <p className="font-semibold">Second Google account</p>
+                <p className="text-muted">Used when the first one fails or has no credits left, and never before. The first one is then left alone until the next day. The second one has its own Flow window and its own credits.</p>
+                <button className={btn} disabled={!!busy || !t.installed} onClick={() => run('backup', () => call('/api/tools/flow/backup', 'POST'))}>{t.backup.ok ? 'Sign in to another one' : 'Sign in to a second account'}</button>
+                {t.backup.text && (
+                  <p role="status" className={`flex items-center gap-1.5 ${t.backup.ok ? 'text-ok-fg' : 'text-muted'}`}>{t.backup.ok && <CheckCircle2 size={15} />}{t.backup.text}</p>
+                )}
+              </div>
             </div>
           ) : t.how === 'folder' ? (
             <div className="space-y-2">

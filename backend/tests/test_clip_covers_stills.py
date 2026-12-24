@@ -16,8 +16,9 @@ from test_clip_covers import FakeClaude, _photo, _plan, cc  # noqa: F401 - cc is
 
 
 @pytest.fixture()
-def cs(cc):
+def cs(cc, monkeypatch):
     from app import clip_covers_stills
+    monkeypatch.setattr(cc, "_face_box_haar", lambda im: (0.4, 0.15, 0.22, 0.3))      # no face is in these generated pictures: say one is
     assert clip_covers_stills.works()        # both models ship with the code
     return clip_covers_stills
 
@@ -383,3 +384,61 @@ def test_a_still_in_the_way_gives_way_to_the_next_best(cc, cs, bot, video, monke
     was = cc.get(cid)["options"][1]["guest_photo"]
     cc._fit_photos(cid)
     assert cc.get(cid)["options"][1]["guest_photo"] == was and cc.get(cid)["options"][1]["checks"]["youtube"]["spacing"]["who"] == ["guest"]
+
+
+# ------------------------------------------------------------------ stills from the very moments the covers are about
+
+def test_stills_come_from_the_very_moments(cc, cs, video, monkeypatch):
+    """The podcast team's head, 2026-12-24: the expressions look random, so someone has to check them by hand."""
+    import shutil
+    shutil.copyfile(video, cc.inbox() / "talk.mp4")
+    c = cc.check_inbox()["clips"][0]
+    cc._update(c["id"], guest="Dean Graziosi", transcript=[{"start": 0, "end": 60, "text": "x"}])
+    for name in ("Himeesh", "Dean Graziosi"):
+        cs.remember(name, [face(name, -i)["sig"] for i in range(1, 8)])
+    asked = []
+
+    def between(video, d, a, b, eyes):
+        asked.append((a, b))
+        out = []
+        for i, t in enumerate(np.arange(a, b, 0.25)):
+            out += [face("Dean Graziosi", t, turn=0.4 if i % 3 else 0.02), face("Himeesh", t, turn=-0.4), face("a passer-by", t, turn=0.4)]
+        return out
+    monkeypatch.setattr(cs, "_between", between)
+    n = cs.at_moments(c["id"], cc.root() / "work" / c["id"], [{"start": 10.0, "end": 16.0, "what": ""}, None, {"start": 40.0, "end": 130.0, "what": ""}])
+    st = cc.load()["photos"].values()
+    assert n == len(st) and 8 <= n <= 4 * cs.MOMENT and {v["person"] for v in st} == {"Himeesh", "Dean Graziosi"}
+    times = [v["still"]["t"] for v in st]
+    assert all(9 <= t <= 19 or 39 <= t <= 40 + cs.LONGEST + 3 for t in times) and any(t < 20 for t in times) and any(t > 38 for t in times)
+    assert len(asked) == 2 and all((v["still"]["t"] - asked[v["still"]["t"] > 30][0]) / 0.25 % 3 != 0 for v in st if v["person"] == "Dean Graziosi")      # never the ones at the camera
+    # two covers about nearly the same stretch: it is looked through once
+    asked.clear()
+    cs.at_moments(c["id"], cc.root() / "work" / c["id"], [{"start": 10.0, "end": 16.0, "what": ""}, {"start": 14.0, "end": 20.0, "what": ""}])
+    assert len(asked) == 1
+
+
+def test_a_moment_nobody_can_be_seen_in_is_no_problem(cc, cs, video, monkeypatch):
+    import shutil
+    shutil.copyfile(video, cc.inbox() / "talk.mp4")
+    c = cc.check_inbox()["clips"][0]
+    m = [{"start": 10.0, "end": 12.0, "what": ""}]
+    assert cs.at_moments(c["id"], cc.root() / "work" / c["id"], m) == 0            # nobody is remembered yet
+    cs.remember("Himeesh", [face("Himeesh", 1)["sig"]])
+    assert cs.at_moments(c["id"], cc.root() / "work" / c["id"], m) == 0            # and nobody is in this video
+    assert cs.at_moments(c["id"], cc.root() / "work" / c["id"], [None]) == 0
+
+
+def test_frames_of_one_stretch_come_with_the_clips_own_times(cc, cs, video, tmp_path):
+    got = cs._pull(video, tmp_path, 0.25, False, 30.0, 3.0)
+    times = [t for t, _ in got]
+    assert len(got) == pytest.approx(11, abs=2) and times[0] == pytest.approx(30, abs=0.15) and times[-1] == pytest.approx(32.8, abs=0.3)
+    # the still taken at that time is that very frame
+    from PIL import Image, ImageChops, ImageStat
+    t, small = got[5]
+    assert cs._grab(video, t, tmp_path / "one.jpg")
+    with Image.open(tmp_path / "one.jpg") as a, Image.open(small) as b:
+        same = ImageStat.Stat(ImageChops.difference(a.convert("RGB"), b.convert("RGB").resize(a.size))).mean
+    cs._grab(video, t + 1, tmp_path / "other.jpg")
+    with Image.open(tmp_path / "other.jpg") as a, Image.open(small) as b:
+        other = ImageStat.Stat(ImageChops.difference(a.convert("RGB"), b.convert("RGB").resize(a.size))).mean
+    assert max(same) < 6 and max(other) > 1.2 * max(same)

@@ -32,15 +32,18 @@ from .clip_covers_youtube import STORIES, card_crop, print_size
 SIDES = ("left", "right")
 PLACES = (*SIDES, "full")     # "full": the one picture behind them both, in the "Full picture" template
 ASK = """story: the story the two photo prints at the BOTTOM of the YouTube thumbnail tell, one of: {stories}. Look for a
-     change first: where the guest, their family or the thing they talk about was, and where it is now. It makes the
+     change first: where the guest, their family or the thing they talk about was, and where it is now; or how something began and
+     what came of it ("beginning to result": an empty page, then the party the song became). It makes the
      strongest thumbnail: the left print is the "before", in black and white, and an arrow runs to the right one, the
      "after". The clip must really tell it, in that order. Only when it tells none: "two sides", two concrete things the
      clip is about.
-   - left_picture and right_picture: those two pictures, each {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "from": "..."}}.
+   - left_picture and right_picture: those two pictures, each {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "scene": "", "from": "..."}}.
      Real photographs are used wherever one can be found. Each is an upright print, a little taller than wide.
        * show: exactly what is in the picture: ONE clear subject that can be photographed and is understood when it is
          2 cm wide (a place, an object, an event, an achievement). Together with the hook, the two must tell the story in
-         a second. Meaning before decoration: nothing generic, no symbols, no text in it. Name a thing or a place many
+         a second. Meaning before decoration: nothing generic, no symbols, no text in it. It is the very thing the words are about,
+         never something that only shares a word with them: views are not a concert crowd, and a song about whisky is not a
+         microphone. Name a thing or a place many
          people have photographed, not a count, an arrangement or a staged moment ("a glass of whisky", not "three
          glasses in a row"; "a city at night from above", not "a torn letter on a doorstep").
        * articles: 3 to 5 exact titles of English Wikipedia articles whose own photos show it: the thing, the place or the
@@ -52,10 +55,15 @@ ASK = """story: the story the two photo prints at the BOTTOM of the YouTube thum
          another moment of their life is the strongest "after" (receiving an award, at a premiere, on stage). Then who is
          the guest, their own article comes first in articles, and show says the occasion ("Taapsee Pannu at a film
          award"). At most one of the two prints shows the guest, and never {host}.
+       * scene: only when the strongest picture for this part of the story is one no photo library has (three glasses of whisky on
+         the open boot of a car, people dancing behind it): that picture, described exactly, for an AI picture maker: what is in
+         the middle, what is behind it, the light, and where it is (a Punjabi wedding, a street in Mumbai: this show is Indian). Things and places; people only from behind and out of focus, never the guest,
+         {host} or anyone real, and no text. "" when an ordinary photo tells it as well.
        * from: the exact words in the transcript it comes from.
      The three options use different pictures."""
 PER_PLACE = 12                # pictures Claude looks at for one place
 ENOUGH = 4                    # with this many already found, the slow search isn't asked
+SCENE_TIME = 150              # seconds: no further picture is begun after this. Google Flow makes one at a time, about two minutes each with its pauses
 SEARCHES = 3                  # different words tried for one picture
 ARTICLES = 5                  # Wikipedia articles looked in for one picture (all in one question, so more costs nothing)
 WIKIPEDIA = "https://en.wikipedia.org/w/api.php"
@@ -87,7 +95,7 @@ def wanted(p: dict) -> dict | None:
     if not show:
         return None
     return {"show": show, "articles": searches(p.get("articles"), ARTICLES), "search": searches(p.get("search")),
-            "who": str(p.get("who") or "").strip()[:60], "from": str(p.get("from") or "").strip()[:200]}
+            "who": str(p.get("who") or "").strip()[:60], "scene": str(p.get("scene") or "").strip()[:500], "from": str(p.get("from") or "").strip()[:200]}
 
 
 def searches(v, most: int = SEARCHES) -> list[str]:
@@ -135,31 +143,55 @@ def clear_old(c: dict) -> None:
             f.unlink(missing_ok=True)
 
 
-def look(places: list[dict], d: Path, here: tuple = (), fetch=None, *, exact: bool = False, notes: list | None = None) -> dict[str, list[dict]]:
+def look(places: list[dict], d: Path, here: tuple = (), fetch=None, *, exact: bool = False, quick: bool = False,
+         notes: list | None = None) -> dict[str, list[dict]]:
     """Pictures for each place ({"id", "show", "articles", "search", "who"}), best first. here: the people in the conversation.
     exact: the editor asked for this very picture, so Claude may suggest other places to look but never another picture.
+    quick: only what can be found in one go: no picture is made for it.
     notes: gets a plain sentence when the free library couldn't be asked."""
     d.mkdir(parents=True, exist_ok=True)
     lib = _Free(fetch)
     got = {p["id"]: _own(p, d, here) for p in places}
     need = [p for p in places if not got[p["id"]]]
-    for again in (False, True):              # the second time with the words Claude suggests after seeing what was there
+    another = ANOTHER_THING if all(p.get("wide") for p in places) else ANOTHER
+    plain = PLAIN + (" It has to be a thing, never a place or an event." if another is ANOTHER_THING else "")
+
+    want = {p["id"]: p for p in places}
+
+    def make() -> None:
+        began = time.monotonic()
+        for attempt in range(2):      # a free AI maker's first try is often turned down by the check: one more, if it is quick
+            if attempt and time.monotonic() - began > SCENE_TIME / 2:
+                return
+            still = [p for p in want.values() if not got.get(p["id"]) and not p.get("who") and not _names(p["show"], here)]
+            made = _scenes(still, d, f"ai{attempt}")
+            if not any(made.values()):
+                return
+            got.update({k: v for k, v in _check(still, made, d)[0].items() if v})
+
+    # what nobody has photographed is made, if it can be: it tells the story better than a photo of something else (a disco ball for "a packed
+    # dance floor"). What is empty even then is looked for again with what Claude suggests, at last as something everybody has photographed
+    for i, how in enumerate(("",) if quick else (SAME, "") if exact else (another, plain, "")):
+        if i == 1 and not exact:
+            make()
+            need = [p for p in need if not got.get(p["id"])]
         if not need:
-            break
-        with concurrent.futures.ThreadPoolExecutor(3) as pool:
+            continue
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            # a picture no library has is made while the others are looked for; the check then sees both and takes the one that tells it best
+            scenes = [] if quick or how is not another else [p for p in need if p.get("scene") and not p.get("who") and not _names(p["scene"], here)]
+            making = pool.submit(_scenes, scenes, d)
             found = dict(zip([p["id"] for p in need], pool.map(lambda p: _photographs(p, d, lib), need)))
-        ok, other = _check(need, found, d, suggest="" if again else SAME if exact else ANOTHER_THING if all(p.get("wide") for p in need) else ANOTHER)
+            for pid, pics in making.result().items():
+                found[pid] = found[pid] + pics
+        ok, other = _check(need, found, d, suggest=how)
         got.update({k: v for k, v in ok.items() if v})
-        need = [{**p, **{f: v for f, v in other[p["id"]].items() if f != "show" or not exact}} for p in need
-                if not got.get(p["id"]) and p["id"] in other]
+        need = [_instead(p, other[p["id"]], here, exact) for p in need if not got.get(p["id"]) and p["id"] in other]
+        want.update({p["id"]: p for p in need if want[p["id"]].get("who") and not p.get("who")})
+    if exact:
+        make()
     if lib.busy and notes is not None and not all(got.get(p["id"]) for p in places):
         notes.append("The free picture library was too busy to answer everything, so trying again later may find more.")
-    for attempt in range(2):      # a free AI maker's first try is often turned down by the check: one more
-        still = [p for p in places if not got.get(p["id"]) and not p.get("who") and not _names(p["show"], here)]
-        made = {p["id"]: _made(p, d, f"ai{attempt}") for p in still}
-        if not any(made.values()):
-            break
-        got.update({k: v for k, v in _check(still, made, d)[0].items() if v})
     return _spread(places, got)
 
 
@@ -305,6 +337,15 @@ def _names(text: str, people: tuple) -> bool:
     return any(len(w) > 3 and w in low for name in people for w in (name or "").lower().split())
 
 
+def _instead(p: dict, other: dict, here: tuple, exact: bool) -> dict:
+    """A place with what Claude suggests to look for instead. When nobody has a photo of the person it named, it becomes a place for a thing:
+    that can be made, too, which a real person never is."""
+    new = {**p, **{f: v for f, v in other.items() if f != "show" or not exact}}
+    if p.get("who") and other.get("show") and not exact and not _names(other["show"], (p["who"], *here)):
+        new.update(who="", scene="")
+    return new
+
+
 def _own(p: dict, d: Path, here: tuple) -> list[dict]:
     """A named person's photos from their own folder. Not for the guest or Himeesh: their folders hold the photos of this
     conversation, not the younger or on-stage picture the story needs."""
@@ -357,10 +398,21 @@ def _photographs(p: dict, d: Path, lib: _Free) -> list[dict]:
     return out
 
 
+def _scenes(places: list[dict], d: Path, tag: str = "scene") -> dict[str, list[dict]]:
+    """Pictures made with AI, one after the other for as long as there is time, one for each cover first: the exact one Claude described
+    ("scene"), else what the place wants."""
+    end, out, had = time.monotonic() + SCENE_TIME, {}, set()
+    for p in sorted(places, key=lambda p: (p["id"].split("-")[0] in had, had.add(p["id"].split("-")[0]))[0]):
+        if time.monotonic() > end:
+            break
+        out[p["id"]] = _made({**p, "show": p.get("scene") or p["show"]}, d, tag)
+    return out
+
+
 def _made(p: dict, d: Path, tag: str) -> list[dict]:
     """An AI picture of it, when an AI picture tool is switched on. Never of a real person."""
     from . import tools
-    for tid in tools.switched_on("ai_image"):
+    for tid in tools.ready("ai_image"):
         dest = d / f"story-{p['id']}-{tag}.png"
         got = tools.make_image(tid, p["show"], dest, "16:9" if p.get("wide") else "4:3")
         if got and _big(dest, bool(p.get("wide"))):
@@ -380,8 +432,11 @@ def _big(f: Path, wide: bool = False) -> bool:
 
 SMALL = "They sit small at the bottom, between the guest and the host, and tell the clip's story."
 LARGE = """A picture for a "full" place fills the whole thumbnail behind the guest and the host and tells the clip's story with the
-headline. On its sheet, what their heads and the words will cover is grey: judge only the rest, which must show the thing large and
-clearly. It has to be a thing, never a real place or an event: that would say the two of them were there."""
+headline. Their heads cover its left and right third and the words its lower third, so its main thing is moved into the gap between them and
+drawn large there: what counts is that ONE thing stands out, complete and not cut off by the edge of the picture. It has to be a thing, never
+a real place or an event: that would say the two of them were there. For every approved picture of a "full" place give in "at" the box
+around that main thing (all of it: the three glasses, not one), as shares of that picture from 0 to 1: x and y of its top left corner, then its
+width and height."""
 CHECK_PROMPT = """You check pictures before they go on a YouTube thumbnail of a podcast clip. {where} Open each sheet below with Read: it
 shows the pictures found for one place, cropped as they would be on the thumbnail, each above its file name.
 
@@ -395,15 +450,19 @@ Approve a picture ONLY if all of these are true:
    the time of the story: no phone or computer from fifteen years ago for something recent.
 2. It is a real photograph, or looks exactly like one: not a drawing, map, chart, logo, poster, screenshot or document.
 3. It is CLEAR and strong when small: one main subject, sharp and in focus, well lit, not tiny in a busy picture. No AI
-   glitches (warped hands, melted faces, garbled shapes) and no watermark.
+   glitches (warped hands, melted faces, garbled shapes) and no watermark. The small pale star in the lower right corner of a made
+   picture is no reason to say no: it is never seen on the thumbnail.
 4. Nothing in it could embarrass the show: no political rallies, party flags, uniforms, weapons, war, violence, blood, hate
    symbols, nudity or brand names, and no large readable text (the small print of a newspaper is fine). No holy book,
    shrine or symbol of a faith unless the place asks for exactly that one: a Bible is not "an open book".
 5. People: where a place names a real person, it must be a real photo of that person; go by its title, not by the
-   face. Large and clear on their own is best; the sponsors' wall behind them at an event is fine. Anywhere else there are no recognisable faces (from behind, far away or out of focus is fine): a stranger's face
+   face. It has to show the occasion the place asks for (on a stage, with an award, years ago): just another picture of the guest's face
+   is a no, because their face is on the thumbnail already. Large and clear on their own is best; the sponsors' wall behind them at an event is fine. Anywhere else there are no recognisable faces (from behind, far away or out of focus is fine): a stranger's face
    must never stand for the story.
 
-Within each place, put the best picture first.
+Within each place, put the best picture first: the one that tells this part of the story most exactly to someone who sees it for half a
+second. A made picture that shows exactly what is wanted goes before a real photo that only comes close (a bus's dashboard for a car's
+steering wheel held in two hands); when both show it equally well, the real photo goes first.
 {suggest}Files: {files}
 
 Answer with JSON only: {{"approved": ["<file name>", ...]{answer}}} (an empty list if none pass)."""
@@ -415,11 +474,13 @@ other searches of 1 or 2 plain English nouns. Those already tried found nothing,
 ANOTHER = """That picture is
 not there, so choose ANOTHER one that tells the same part of the story and surely has good free photos: a plain object,
 place or scene with a well-illustrated article of its own. Counts, arrangements, words on paper and rare moments can't be
-found. Say in "show" what is in it."""
+found. If it was to be a photo of a real person, choose a thing that stands for that moment, with nobody in it. Say in "show" what is in it."""
 ANOTHER_THING = """That picture is
 not there, so choose ANOTHER thing that tells the same part of the story and surely has good free photos: an object, or a row of the
 same object, large and colourful, with a well-illustrated article of its own. Never a place, a building or an event, and no people. Say
 in "show" what is in it."""
+PLAIN = """Twice now nothing good was found. Choose the plainest everyday thing that has to do with this part of the story and that
+thousands of people have photographed: a notebook, a microphone, a car, a railway station, a wedding stage. Say in "show" what is in it."""
 SAME = """It must stay the
 very same picture: the editor asked for it."""
 
@@ -438,7 +499,8 @@ def _check(places: list[dict], found: dict, d: Path, suggest: str = "") -> tuple
             who += " Titles: " + "; ".join(f"{Path(x['file']).name} = {(x['credit'].get('title') or 'unknown')[:100]!r}" for x in found[p["id"]]) + "."
         if found.get(p["id"]):
             sheet = _sheet(found[p["id"]], d / f"sheet-{p['id']}.jpg", bool(p.get("wide")))
-            lines.append(f"- Place {p['id']}: {sheet.name}. Wanted: {p['show']}.{who}")
+            best = f" Best of all: {p['scene']}." if p.get("scene") else ""
+            lines.append(f"- Place {p['id']}: {sheet.name}. Wanted: {p['show']}.{best}{who}")
         elif suggest:
             lines.append(f"- Place {p['id']}: nothing was found. Wanted: {p['show']}.{who}")
         if suggest:
@@ -446,16 +508,20 @@ def _check(places: list[dict], found: dict, d: Path, suggest: str = "") -> tuple
             if p.get("hook"):
                 lines[-1] += f" The thumbnail says: {p['hook']!r}. In the clip: {p.get('from')!r}."
     where = " ".join([SMALL] * any(not p.get("wide") for p in places) + [LARGE] * any(bool(p.get("wide")) for p in places))
+    wide = {p["id"] for p in places if p.get("wide")}
     text = CHECK_PROMPT.format(where=where, places="\n".join(lines), files=", ".join(items), suggest=SUGGEST.format(how=suggest) if suggest else "",
-                               answer=', "other": {"<place>": {"articles": ["..."], "search": ["..."], "show": "..."}}' if suggest else "")
+                               answer=(', "at": {"<file name>": [0.3, 0.2, 0.4, 0.5]}' if wide else "")
+                               + (', "other": {"<place>": {"articles": ["..."], "search": ["..."], "show": "..."}}' if suggest else ""))
     try:
         reply = cc._json(cc._ask(d, text))
     except cc.CoverProblem:
         reply = {}
     ok = [n for n in dict.fromkeys(str(x) for x in _list(reply.get("approved"))) if n in items]
     out: dict[str, list[dict]] = {p["id"]: [] for p in places}
+    at = reply.get("at") if isinstance(reply.get("at"), dict) else {}
     for n in ok:
-        out[items[n][0]].append(items[n][1])
+        pid, x = items[n]
+        out[pid].append({**x, "at": box} if pid in wide and (box := _box(at.get(n))) else x)
     for n, (_, x) in items.items():
         if n not in ok:
             (cc.root() / x["file"]).unlink(missing_ok=True)
@@ -467,13 +533,23 @@ def _check(places: list[dict], found: dict, d: Path, suggest: str = "") -> tuple
     return out, other
 
 
+def _box(v) -> list | None:
+    """Where the main thing is on a picture (x, y, width, height, as shares of it), or None when that makes no sense."""
+    try:
+        x, y, w, h = (float(n) for n in v)
+    except (TypeError, ValueError):
+        return None
+    if not (0 <= x < 1 and 0 <= y < 1 and 0.04 <= w <= 1.01 and 0.04 <= h <= 1.01 and x + w <= 1.03 and y + h <= 1.03):
+        return None
+    return [round(n, 3) for n in (x, y, min(w, 1 - x), min(h, 1 - y))]
+
+
 def _list(v) -> list:
     return v if isinstance(v, list) else []
 
 
 def _sheet(items: list[dict], dest: Path, wide: bool = False) -> Path:
-    """The pictures for one place side by side, each cropped as it would be on the thumbnail, above its file name."""
-    from . import clip_covers_templates as templates
+    """The pictures for one place side by side, each cropped as it would be on the thumbnail (a wide one whole), above its file name."""
     w, h = WIDE_CELL if wide else CELL
     across = 2 if len(items) <= 4 else 3
     rows = -(-len(items) // across)
@@ -482,9 +558,13 @@ def _sheet(items: list[dict], dest: Path, wide: bool = False) -> Path:
     for i, x in enumerate(items):
         px, py = (i % across) * w, (i // across) * (h + 40)
         try:
-            sheet.paste((templates.covered if wide else card_crop)(cc.root() / x["file"], w - 8, h), (px + 4, py))
+            if wide:
+                im = ImageOps.contain(ImageOps.exif_transpose(Image.open(cc.root() / x["file"])).convert("RGB"), (w - 8, h))
+            else:
+                im = card_crop(cc.root() / x["file"], w - 8, h)
         except OSError:
             continue
+        sheet.paste(im, (px + 4, py))
         draw.text((px + 8, py + h + 4), Path(x["file"]).name, font=cc.font("Inter", 24, "Medium"), fill=(0, 0, 0))
     sheet.save(dest, quality=88)
     return dest

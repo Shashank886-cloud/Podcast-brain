@@ -718,18 +718,21 @@ def flow_cap(t: dict, account: str = "main") -> int:
     return max(0, min(int(t["max_per_clip"]), int(t["daily_limit"]) - int((t if account == "main" else t[account])["spent_today"])))
 
 
-FLOW_REST = 3600     # seconds an account that failed isn't asked again
+FLOW_REST = 600      # seconds the second account isn't asked again after it failed
 
 
 def _flow_turns(t: dict, http, go) -> dict | None:
     """Something from Flow, with the first Google account, or with the second one when that fails or has no credits left (Shashank,
     2026-12-24: "when flow fails on my office google id, switch to ... my personal flow, when the credits run out"). go(account, call) ->
-    what was made, or None. An account that fails rests for an hour, so the next pictures don't wait for it to fail again.
+    what was made, or None. Once the first one has failed it is left alone until the next day ("why are you still writing prompts on the
+    office account"): Flow's limits start again then. With one account only, it is simply asked every time.
     http: call(method, body, timeout) for tests, or one for each account."""
     from . import flow_broll
+    two = bool(t["backup"]["ok"])
     rests = (_read()["tools"].get("flow") or {}).get("rests") or {}
-    accounts = [a for a in flow_broll.ACCOUNTS if a == "main" or t[a]["ok"]]
-    for account in [a for a in accounts if (rests.get(a) or "") < _now()] or accounts:
+    for account in flow_broll.ACCOUNTS if two else ("main",):
+        if two and (rests.get(account) or "") > _now():
+            continue
         call = http.get(account) if isinstance(http, dict) else http
         try:
             got = go(account, call or flow_broll.caller(account))
@@ -737,11 +740,13 @@ def _flow_turns(t: dict, http, go) -> dict | None:
             got = None
         if got:
             return got
-        until = (dt.datetime.fromisoformat(_now()) + dt.timedelta(seconds=FLOW_REST)).isoformat()
-        with _lock:
-            d = _read()
-            d["tools"].setdefault("flow", {}).setdefault("rests", {})[account] = until
-            _write(d)
+        if two:
+            now = dt.datetime.fromisoformat(_now())
+            until = (now + dt.timedelta(days=1)).replace(hour=0, minute=0, second=0) if account == "main" else now + dt.timedelta(seconds=FLOW_REST)
+            with _lock:
+                d = _read()
+                d["tools"].setdefault("flow", {}).setdefault("rests", {})[account] = until.isoformat()
+                _write(d)
     return None
 
 
@@ -942,8 +947,14 @@ def make_image(tid: str, prompt: str, dest: Path, aspect: str = "9:16", http=Non
         from . import flow_broll
 
         def go(account: str, ask) -> dict | None:
-            got = flow_broll.picture(FLOW_PICTURE.format(what=prompt.strip().rstrip(".")), dest,
-                                     "9:16" if aspect == "9:16" else "16:9", aspect == "16:9", call=ask)       # a print is small: no need for 2K
+            text, shape = FLOW_PICTURE.format(what=prompt.strip().rstrip(".")), "9:16" if aspect == "9:16" else "16:9"
+            plain = ((_read()["tools"].get("flow") or {}).get("no_2k") or [])
+            large = aspect == "16:9" and account not in plain      # a print is small: no need for 2K, which not every Google plan has
+            got = flow_broll.picture(text, dest, shape, large, call=ask)
+            if not got and large:
+                got = flow_broll.picture(text, dest, shape, False, call=ask)
+                if got:
+                    _set("flow", no_2k=[*plain, account])
             if got and got["credits"]:
                 use_credits("flow", got["credits"], account)
             return got

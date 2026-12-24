@@ -393,18 +393,24 @@ def test_flow_goes_to_the_second_account_when_the_first_one_fails(tools, tmp_pat
     accounts = {"main": fake_flow(main, status="failed", tmp=tmp_path), "backup": fake_flow(second, tmp=tmp_path)}
     tools.update("flow", {"on": True})
     assert tools.make_video("flow", "city", 4, tmp_path / "a.mp4", http=accounts) is None and not second      # nobody has signed in to a second one yet
-    tools._set("flow", rests={})
+    assert "rests" not in tools._read()["tools"]["flow"]                                                       # with one account there is nothing to switch to
     _backup(tools)
     main.clear()
     got = tools.make_video("flow", "city", 4, tmp_path / "a.mp4", http=accounts)
     assert got and [m for m, _ in main if m == "generate"] and [m for m, _ in second if m == "generate"]
     f = tools.one("flow")
     assert f["spent_today"] == 0 and f["backup"]["spent_today"] == 12                                          # each account has its own credits
-    # the first one rests for a while: the next clip doesn't wait for it to fail again
+    # "why are you still writing prompts on the office account": it is left alone for the rest of the day, even when the second one fails too
     main.clear()
     assert tools.make_video("flow", "city", 4, tmp_path / "b.mp4", http=accounts) and not main
-    tools._set("flow", rests={"main": "2020-01-01T00:00:00+05:30"})                                            # an hour later it is asked again
-    assert tools.make_video("flow", "city", 4, tmp_path / "c.mp4", http=accounts) is None or main
+    accounts["backup"] = fake_flow(second, status="failed", tmp=tmp_path)
+    assert tools.make_video("flow", "city", 4, tmp_path / "c.mp4", http=accounts) is None and not main
+    assert tools.make_video("flow", "city", 4, tmp_path / "c.mp4", http=accounts) is None and not main
+    rests = tools._read()["tools"]["flow"]["rests"]
+    assert rests["main"][11:16] == "00:00" and rests["main"] > rests["backup"] > tools._now()
+    tools._set("flow", rests={"main": "2020-01-01T00:00:00+05:30"})                                            # the next day it is asked first again
+    accounts["main"] = fake_flow(main, tmp=tmp_path)
+    assert tools.make_video("flow", "city", 4, tmp_path / "d.mp4", http=accounts) and main
 
 
 def test_flow_goes_to_the_second_account_when_the_credits_are_used_up(tools, tmp_path, flow_installed):
@@ -464,3 +470,24 @@ def test_the_page_can_open_the_second_sign_in_and_check_it(tools, monkeypatch, f
     fb.where("backup")["home"].mkdir(parents=True)                                    # signed in, on a console that doesn't know it yet
     got = tools.test("flow")
     assert asked == ["main", "backup"] and got["check"]["ok"] and got["backup"]["ok"] and "backup works" in got["backup"]["text"]
+
+
+def test_a_plan_without_2k_still_gives_its_picture(tools, tmp_path, flow_installed):
+    """The second account made the picture, but its plan has no 2K download, so it looked like a failure."""
+    from PIL import Image
+    _backup(tools)
+    asked = []
+
+    def free_plan(method, body=None, timeout=0):
+        if method == "generate":
+            asked.append(body["scenes"][0]["download_quality"])
+        f = tmp_path / "p.png"
+        Image.new("RGB", (1344, 756)).save(f)
+        ok = asked[-1] == "original"
+        return {"jobs": [{"id": "1", "status": "done" if ok else "failed", "files": [str(f)] if ok else [], "credits": 0}], "finished": True}
+
+    def gone(*a):
+        raise OSError("limit")
+    accounts = {"main": gone, "backup": free_plan}
+    assert tools.make_image("flow", "a drum", tmp_path / "d.png", "16:9", http=accounts) and asked == ["upscaled", "original"]
+    assert tools.make_image("flow", "a drum", tmp_path / "e.png", "16:9", http=accounts) and asked == ["upscaled", "original", "original"]      # and it is remembered

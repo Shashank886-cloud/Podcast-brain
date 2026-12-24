@@ -394,8 +394,11 @@ def _big(f: Path, wide: bool = False) -> bool:
 
 SMALL = "They sit small at the bottom, between the guest and the host, and tell the clip's story."
 LARGE = """A picture for a "full" place fills the whole thumbnail behind the guest and the host and tells the clip's story with the
-headline. On its sheet, what their heads and the words will cover is grey: judge only the rest, which must show the thing large and
-clearly. It has to be a thing, never a real place or an event: that would say the two of them were there."""
+headline. Their heads cover its left and right third and the words its lower third, so its main thing is moved into the gap between them and
+drawn large there: what counts is that ONE thing stands out, complete and not cut off by the edge of the picture. It has to be a thing, never
+a real place or an event: that would say the two of them were there. For every approved picture of a "full" place give in "at" the box
+around that main thing (all of it: the three glasses, not one), as shares of that picture from 0 to 1: x and y of its top left corner, then its
+width and height."""
 CHECK_PROMPT = """You check pictures before they go on a YouTube thumbnail of a podcast clip. {where} Open each sheet below with Read: it
 shows the pictures found for one place, cropped as they would be on the thumbnail, each above its file name.
 
@@ -464,16 +467,20 @@ def _check(places: list[dict], found: dict, d: Path, suggest: str = "") -> tuple
             if p.get("hook"):
                 lines[-1] += f" The thumbnail says: {p['hook']!r}. In the clip: {p.get('from')!r}."
     where = " ".join([SMALL] * any(not p.get("wide") for p in places) + [LARGE] * any(bool(p.get("wide")) for p in places))
+    wide = {p["id"] for p in places if p.get("wide")}
     text = CHECK_PROMPT.format(where=where, places="\n".join(lines), files=", ".join(items), suggest=SUGGEST.format(how=suggest) if suggest else "",
-                               answer=', "other": {"<place>": {"articles": ["..."], "search": ["..."], "show": "..."}}' if suggest else "")
+                               answer=(', "at": {"<file name>": [0.3, 0.2, 0.4, 0.5]}' if wide else "")
+                               + (', "other": {"<place>": {"articles": ["..."], "search": ["..."], "show": "..."}}' if suggest else ""))
     try:
         reply = cc._json(cc._ask(d, text))
     except cc.CoverProblem:
         reply = {}
     ok = [n for n in dict.fromkeys(str(x) for x in _list(reply.get("approved"))) if n in items]
     out: dict[str, list[dict]] = {p["id"]: [] for p in places}
+    at = reply.get("at") if isinstance(reply.get("at"), dict) else {}
     for n in ok:
-        out[items[n][0]].append(items[n][1])
+        pid, x = items[n]
+        out[pid].append({**x, "at": box} if pid in wide and (box := _box(at.get(n))) else x)
     for n, (_, x) in items.items():
         if n not in ok:
             (cc.root() / x["file"]).unlink(missing_ok=True)
@@ -485,13 +492,23 @@ def _check(places: list[dict], found: dict, d: Path, suggest: str = "") -> tuple
     return out, other
 
 
+def _box(v) -> list | None:
+    """Where the main thing is on a picture (x, y, width, height, as shares of it), or None when that makes no sense."""
+    try:
+        x, y, w, h = (float(n) for n in v)
+    except (TypeError, ValueError):
+        return None
+    if not (0 <= x < 1 and 0 <= y < 1 and 0.04 <= w <= 1.01 and 0.04 <= h <= 1.01 and x + w <= 1.03 and y + h <= 1.03):
+        return None
+    return [round(n, 3) for n in (x, y, min(w, 1 - x), min(h, 1 - y))]
+
+
 def _list(v) -> list:
     return v if isinstance(v, list) else []
 
 
 def _sheet(items: list[dict], dest: Path, wide: bool = False) -> Path:
-    """The pictures for one place side by side, each cropped as it would be on the thumbnail, above its file name."""
-    from . import clip_covers_templates as templates
+    """The pictures for one place side by side, each cropped as it would be on the thumbnail (a wide one whole), above its file name."""
     w, h = WIDE_CELL if wide else CELL
     across = 2 if len(items) <= 4 else 3
     rows = -(-len(items) // across)
@@ -500,9 +517,13 @@ def _sheet(items: list[dict], dest: Path, wide: bool = False) -> Path:
     for i, x in enumerate(items):
         px, py = (i % across) * w, (i // across) * (h + 40)
         try:
-            sheet.paste((templates.covered if wide else card_crop)(cc.root() / x["file"], w - 8, h), (px + 4, py))
+            if wide:
+                im = ImageOps.contain(ImageOps.exif_transpose(Image.open(cc.root() / x["file"])).convert("RGB"), (w - 8, h))
+            else:
+                im = card_crop(cc.root() / x["file"], w - 8, h)
         except OSError:
             continue
+        sheet.paste(im, (px + 4, py))
         draw.text((px + 8, py + h + 4), Path(x["file"]).name, font=cc.font("Inter", 24, "Medium"), fill=(0, 0, 0))
     sheet.save(dest, quality=88)
     return dest

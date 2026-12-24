@@ -311,7 +311,7 @@ def test_claude_gets_a_second_go_with_better_words(cc, monkeypatch, tmp_path):
     place = {"id": "1-left-aa", "show": "three glasses of whisky", "search": ["whisky glasses"], "who": "", "from": "tin peg", "hook": "Why three pegs?"}
     got = story.look([place], cc.root() / "work" / "t")["1-left-aa"]
     assert searched == ["whisky glasses", "whisky", "bar counter"] and got and got[0]["show"] == "a bottle of whisky"
-    assert "Looked in: whisky glasses" in fake.asked[0] and '"other"' in fake.asked[0] and '"other"' not in fake.asked[1]
+    assert "Looked in: whisky glasses" in fake.asked[0] and '"other"' in fake.asked[0] and "plainest" in fake.asked[1]      # and once more, if need be
     assert "ANOTHER" in fake.asked[0] and "Why three pegs?" in fake.asked[0] and "tin peg" in fake.asked[0]   # what it has to tell
     # when the editor asked for this very picture, only the search words may change
     fake.asked.clear()
@@ -673,7 +673,7 @@ def test_what_cannot_be_done_is_said_and_nothing_else_happens(cc, pictured, monk
     for a, b in zip(before, c["options"]):
         _same_except(a, b)
     assert c["status"] == "ready" and c["message"].startswith("Nothing was changed. Not done: ")
-    for part in ("no smiling photo", "No photo of Dean Graziosi fits", "at most 4", "a yeti"):
+    for part in ("no smiling photo", "No photo of Dean Graziosi fits", "at most 5", "a yeti"):
         assert part in c["message"], c["message"]
 
 

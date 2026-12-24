@@ -41,7 +41,8 @@ MIN_PX = 150       # a face shorter than this at full size is too soft for a cov
 KEEP = 80          # signatures of one person that someone confirmed, at most
 CLIPS = 8          # and the ones the bot found itself, from this many clips
 MOMENT = 4         # stills of one person from the moment one cover is about
-LONGEST = 24       # seconds: no more of one moment is looked through
+LONGEST = 18       # seconds: no more of one moment is looked through
+CLOSE = 28         # looks from one moment that are studied closely, at most
 
 
 class AskWho(Exception):
@@ -110,6 +111,17 @@ class _Eyes:
         lab = self.cv2.cvtColor(part, self.cv2.COLOR_BGR2LAB)
         hist = self.cv2.GaussianBlur(self.cv2.calcHist([lab], [0, 1, 2], None, [8, 16, 16], [0, 256, 64, 192, 64, 192]).reshape(8, 256), (3, 3), 0)
         return _unit(hist.flatten() ** 0.5)
+
+
+    def turned(self, im: Image.Image) -> bool:
+        """A quick look: is somebody large in the picture, turned to one side?"""
+        import numpy as np  # noqa: PLC0415
+        im = im.convert("RGB")
+        im.thumbnail((480, 480))
+        a = np.asarray(im)[:, :, ::-1].copy()
+        self.find.setInputSize((a.shape[1], a.shape[0]))
+        _, rows = self.find.detect(a)
+        return any(r[3] >= 0.22 * a.shape[0] and abs(cc.head_turn(r)) >= 0.8 * cc.TURNED for r in (rows if rows is not None else []))
 
 
 def _unit(v):
@@ -388,10 +400,14 @@ def take(cid: str, work: Path) -> str:
 
 
 def _between(video: Path, d: Path, a: float, b: float, eyes: _Eyes) -> list[dict]:
-    """Every face in one stretch of the clip, four looks a second."""
-    out = []
+    """The faces in one stretch of the clip: three quick looks a second, and a close one where somebody is turned to the side."""
+    out, worth = [], []
     try:
-        for t, f in _pull(video, d, 0.25, False, a, b - a):
+        for t, f in _pull(video, d, 0.33, False, a, b - a):
+            with Image.open(f) as im:
+                if eyes.turned(im):
+                    worth.append((t, f))
+        for t, f in worth[::max(1, -(-len(worth) // CLOSE))]:
             with Image.open(f) as im:
                 found = eyes.faces(im)
             for x in found:

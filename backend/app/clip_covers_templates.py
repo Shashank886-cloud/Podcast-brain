@@ -52,7 +52,7 @@ CALM_VERSION = 1
 STAND_INS = Path(__file__).with_name("stand_ins")
 DUMMY_FACE = (0.30, 0.152, 0.41, 0.365)
 SAMPLE_SCALE = 0.75
-SAMPLE_VERSION = 1                                                # bump when a template's drawing changes, so the menu shows it as it is
+SAMPLE_VERSION = 2                                                # bump when a template's drawing changes, so the menu shows it as it is
 
 
 def of(o: dict) -> str:
@@ -721,16 +721,6 @@ def _calmed(file: Path, at=None) -> Image.Image | None:
         Image.fromarray(cv2.fastNlMeansDenoisingColored(im, None, 9, 10, 5, 15)).save(part, compress_level=1)
         part.replace(keep)
     return Image.open(keep).convert("RGB")
-
-
-def covered(file: Path, w: int, h: int) -> Image.Image:
-    """A full picture as Claude judges it: what the two heads and the words will cover is grey, because only the rest is seen."""
-    im, k = _whole(file, w, h), w / W
-    d = ImageDraw.Draw(im)
-    for x in FULL["cx"].values():
-        d.ellipse([v * k for v in (x - 190, 34, x + 190, 520)], fill=(128, 128, 128))
-    d.rectangle((0, 484 * k, w, h), fill=(128, 128, 128))
-    return im
 
 
 def _halo(p: dict, w: int, h: int):

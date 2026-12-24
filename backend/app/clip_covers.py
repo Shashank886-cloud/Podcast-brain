@@ -2811,7 +2811,7 @@ def draw_option(cid: str, n: int, new: dict | None = None) -> None:
         save(st)
 
 
-DRAW_VERSION = 17   # bump when the drawing changes, so old drafts are drawn again
+DRAW_VERSION = 18   # bump when the drawing changes, so old drafts are drawn again
 
 
 def _refresh_drafts() -> None:

@@ -43,7 +43,7 @@ def test_the_template_used_so_far_is_the_default_and_looks_as_it_did(cc, tp, rea
     before = {k: v for k, v in o.items() if k not in ("template", "said", "full")}         # a cover made before there were templates
     assert tp.of(before) == "prints" and tp.of({"template": "nonsense"}) == "prints"
     assert _changed(_drawn(cc, c, before), _drawn(cc, c, o, template="prints", said=QUOTE["said"])) is None
-    assert cc.DRAW_VERSION == 17                                                           # so nobody's finished covers are drawn again
+    assert cc.DRAW_VERSION == 18                                                           # 18: their own logo and the frame at the edge, on every cover
 
 
 # ------------------------------------------------------------------ one quote

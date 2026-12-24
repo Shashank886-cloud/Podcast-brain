@@ -590,3 +590,21 @@ def test_a_place_that_stays_empty_is_tried_once_more_with_something_plain(cc, mo
     story.look([place], cc.root() / "work" / "t")
     checks = [x for x in fake.asked if "You check pictures" in x]
     assert len(checks) == 3 and "plainest" in checks[1] and "plainest" not in checks[0] and "Wanted: a notebook" in checks[2]
+
+
+def test_claude_says_where_the_thing_is_on_a_full_picture(cc, monkeypatch, tmp_path):
+    from app import clip_covers_story as story
+    _online(monkeypatch, tmp_path, size=(1600, 900))
+    fake = FakeClaude(cc, [])
+
+    def ask(folder, text):
+        got = json.loads(fake(folder, text))
+        got["at"] = {f: [0.3, 0.2, 0.4, 0.5] if i == 0 else [0.9, 0.9, 0.4, 0.4] for i, f in enumerate(got["approved"])}
+        return json.dumps(got)
+    monkeypatch.setattr(cc, "_ask", ask)
+    place = {"articles": [], "search": ["whisky glass"], "who": "", "from": "x", "show": "whisky", "scene": ""}
+    got = story.look([{"id": "1-full-aa", "wide": True, **place}, {"id": "1-left-bb", **place, "search": ["bar"]}], cc.root() / "work" / "t")
+    assert got["1-full-aa"][0]["at"] == [0.3, 0.2, 0.4, 0.5] and "at" not in got["1-full-aa"][1] and "at" not in got["1-left-bb"][0]      # nonsense is left out
+    assert '"at"' in fake.asked[0] and "main thing" in fake.asked[0]
+    for odd in (None, "x", [1, 2], [0, 0, 0, 0], [-1, 0, .5, .5], ["a", 1, 1, 1]):
+        assert story._box(odd) is None

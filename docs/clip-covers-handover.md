@@ -12,7 +12,10 @@ asking Shashank first. When a rule changes, update it here with the new reason, 
 The show: a podcast whose host is always **Himeesh Madaan**; the guest changes per episode. The bot makes the
 **YouTube thumbnails** (1280 × 720) and **Instagram reel covers** (1080 × 1920) for clips cut from episodes.
 
-**Newest change (2026-12-22):** the designer's master prompt for YouTube thumbnails, which Shashank sent word for word. It is
+**Newest change (2026-12-24):** the subject comes first. After a voice note from the podcast team's head and a day of research, a
+thumbnail has to show what the clip is really about, and a "stranger" looks at each finished one. See "What a thumbnail has to do" below.
+
+**2026-12-22:** the designer's master prompt for YouTube thumbnails, which Shashank sent word for word. It is
 kept whole in `backend/app/clip_covers_master_prompt.md`, Claude reads it with every plan and every change, and the YouTube
 thumbnail was rebuilt to it. The section "The designer's master prompt" below says how each part is done.
 
@@ -47,10 +50,13 @@ list and a first guess in `FIRST`.
    records the person, expression, angle, which side of the picture they face, and whether they're talking or
    listening. Cached in the state file by the photo's fingerprint.
 4. **Plan** (`_plan`, prompt `PLAN_PROMPT`, guide `clip_covers_guide.md`, `clip_covers_master_prompt.md`): Claude reads
-   the transcript and returns the mood, the topic ("pillar"), the line that carries the clip, 3 picture ideas for the reel
+   the transcript and first says what the clip is really about, by name (`subject`), and which true moments are its strongest
+   (`moments`). Then it returns the mood, the topic ("pillar"), the line that carries the clip, 3 picture ideas for the reel
    cover, and 3 options (hook, payoff word, photos, and for YouTube what each template needs: the story and its two pictures, a
    quote, a full picture). `check_plan` checks it for the template the clip is made in; problems go back to Claude once, and a
    quote or full picture that is still missing is asked for once more on its own (`clip_covers_templates.fill`).
+   Then `clip_covers_stills.at_moments` looks closely (four times a second) through the three moments the covers are about, for faces
+   turned to the other person, and `_fresh` gives each cover the ones with the expression its moment asks for.
 5. **Pictures** (`_find_pictures`), only for the formats the clip is for:
    - reel cover (`find_backdrop` → `_scene_pictures` → `_vet`): one AI picture per idea (Cloudflare, then the backups);
      Claude checks each (`VET_PROMPT`) and anything that fails is deleted. Each idea gets a second try.
@@ -67,7 +73,9 @@ list and a first guess in `FIRST`.
    Claude once (`_fit_phones`, `SHORTEN_PROMPT`); the new words are kept only if they pass, and words the editor typed are
    never touched. **Download in 4K** on a cover, or **Download all three** (`save_covers`,
    `download`), saves the clip's formats in 4K in Final Covers, each cover, and each template of it, in its own file with its headline
-   in the name, and hands them to the browser: one picture as it is, more as a zip with the picture credits.
+   in the name, and hands them to the browser: one picture as it is, more as a zip with the picture credits. A 4K file has to look like
+   its preview (`_like_its_preview`), else it isn't saved.
+7. **A stranger looks** (`clip_covers_viewer.check`), YouTube only: see "What a thumbnail has to do".
 
 **Changes afterwards** go through `clip_covers_edits.py`: the editor writes what should change (English or Hinglish), Claude
 answers with the smallest set of settings, the code checks them, changes those and nothing else, redraws only the covers they
@@ -75,6 +83,33 @@ touch, and says plainly what changed and what couldn't be done. If anything fail
 
 State lives in `Podcast Brain/Clip Covers/covers.json` in the workspace, and the covers worked on before in `earlier.json` beside it.
 Nothing is written into episode folders.
+
+## What a thumbnail has to do (2026-12-24)
+
+The podcast team's head, in a voice note Shashank passed on: the bot hears a word and grabs a picture. "Five minutes, billion views" showed a
+microphone and a concert crowd and never said that it was about the song “3 Peg”; "A pizza shop song?" was so general that nobody would
+watch it; the expressions look random, so somebody has to check them by hand; and the yellow frame runs across people's ears. Shashank then
+had it learn about thumbnails for half an hour (his notes: `Clip Cover Bot/Thumbnail psychology (2026-12-24).md` on his Mac, with all
+sources), asked for samples first, corrected them, and said "great". What came out of it:
+
+| Rule | How |
+|---|---|
+| **Name what the clip is really about** (the song, person, place, event, figure) before designing anything | `subject` in the plan; the pictures show that very thing, never something that only shares a word with it |
+| **Three different true moments,** not three wordings of one. In 363 recent clips of 14 Indian podcast channels, which moment is shown mattered more than how it looks | `moments`, `_moment_problems` |
+| **At most 5 words** (it was 4). The name of a song or a film goes in quote marks, counts as one word and keeps its own language, in Latin letters | `words`, `NAMED`, `hook_problem`; the page counts the same way (`wordCount`) |
+| **Expressions from the moment itself,** fitting what is told there | `at_moments`, `guest_face`, `host_face`, `_fresh`, `NEAR` |
+| **They look at each other:** "it should be a rule of thumb ... if the frames allow". Not at the camera, not up, down or away | `turn` (measured), `looks_over`, `ordered_photos`; such a pick goes back to Claude while there are better ones |
+| **The HM logo is their file,** "this is our branding, it should remain like this only": black on white, never redrawn | `HM` is traced from it; `hm_plate` puts it on a white plate in all three templates |
+| **The frame stands at the very edge** | `_frame`, `FRAME` |
+| **Two photos always has two,** which tell the story together (how it began, what came of it) | `told`; a place that stays empty is looked for a third time with something plain, then made with AI |
+| **Never a guessed face.** A sample went out with a face far too large, behind the words, because no face was found in a half-copied photo and its place was guessed | `_person` and `_place_person` leave such a photo out; `ordered_photos` never offers it |
+| **Every finished thumbnail is looked at:** both faces in place and the same size, nothing over them, looking at each other | `looked_at` ("faces" in the checks); `_fit_photos` swaps a photo that fails |
+
+**The stranger** (`clip_covers_viewer.py`): one Claude gets nothing but the three small thumbnails, in a folder of their own, and says what each
+clip seems to be about, how sure it is (1 to 5) and what it didn't understand. A second one, who has read the clip, says whether that is
+right. A thumbnail the stranger didn't get is made clearer once (words, pictures or both); if that doesn't help, the first version comes
+back and the page says so. Words the editor typed are never changed. It is the opinion of an AI, not a test with viewers: YouTube Studio's own
+"Test and compare" is that.
 
 ## The designer's master prompt (YouTube thumbnails)
 
@@ -91,7 +126,7 @@ Nothing is written into episode folders.
 | 9. Concept, approval, create, change | The three drafts are the concepts, **Download** is the approval |
 | 10. Honest, short answers | The message after a change says what changed and what was "Not done", and never claims more |
 
-Where the prompt and Shashank's earlier rules meet: thumbnail words stay **English only** and **4 words at most** (its Hinglish
+Where the prompt and Shashank's earlier rules meet: thumbnail words stay **English only** (except names) and **5 words at most** (its Hinglish
 is about talking with the editor). The topic colours now colour **reel covers only**. The yellow frame, "Ft. Guest" and the HM
 logo stayed: the prompt doesn't mention them, and it says to keep what wasn't asked to change.
 
@@ -110,7 +145,7 @@ measured in 1280 x 720 units:
 - **"FT. GUEST"** in capitals behind a short bar, bottom left. The HM logo moved in front of it, because the prints now fill the
   bottom centre.
 
-Kept as ours: the dark studio, white + deep red, the yellow frame, four English words at most, and real people only in real photos.
+Kept as ours: the dark studio, white + deep red, the yellow frame, a few English words, and real people only in real photos.
 The examples' **light wall** is what the word colour "Black and deep red" now looks like (`wall` in `COLOURS`).
 
 In the examples the prints show the guest then and now. The bot looks for real, free photos of a famous guest by their name, in
@@ -174,10 +209,10 @@ finished pictures behind. `clip_covers_earlier.py`:
 | They **look at each other**; guest mid-sentence, Himeesh listening | "must feel like they are talking". Tag `facing` + `talking`; a photo facing the wrong way is mirrored |
 | **Expressions match the emotion**; no smiles on serious, emotional, shocking or controversial clips | `WRONG_FOR`; a smiling pick on such a clip is sent back |
 | Every option uses **different photos** of both people and a **different picture idea** | `_fresh`, `_option_from` |
-| Hook: **4 words at most**, makes people curious, **English only** (no Hinglish) | `MAX_WORDS`, `HINDI_WORDS`, `hook_problem`. Only from what was actually said: it can ask or tease, never claim |
+| Hook: **5 words at most** (4 until 2026-12-24), makes people curious, **English only** except names (no Hinglish) | `MAX_WORDS`, `HINDI_WORDS`, `hook_problem`. Only from what was actually said: it can ask or tease, never claim |
 | **One huge payoff word** on YouTube, on the deep red box or right under it | He chose one huge word (mockup "A"); the colours are the master prompt's. Claude picks the word (`accent`) |
 | **Topic colours on reel covers**: relationships crimson, money emerald, mindset/psychology sapphire, everything else the book's yellow | `PILLARS`. Deep, rich shades, never bright. YouTube uses the master prompt's colours instead |
-| **Brand "Blueprint"**, from Himeesh's book *The Manifestation Blueprint*: black, yellow `#F0C02F`, the **HM logo** (redrawn in code, `hm_mark`) | He approved the redraw |
+| **Brand "Blueprint"**, from Himeesh's book *The Manifestation Blueprint*: black, yellow `#F0C02F`, the **HM logo**, traced from his own file (`HM`, `hm_plate`) | An earlier redraw from a small screenshot was thinner than the real one; on 2026-12-24 he sent the file: "it should remain like this only" |
 | YouTube always uses **Oswald** (tall, narrow); Instagram words use the picker's font, default **Inter Black** | His choices |
 | YouTube layout: faces big at the edges, words centred, up to two tilted prints at the bottom centre, thin yellow frame, HM logo and "FT. GUEST" bottom left; bottom right kept clear for YouTube's time stamp | The master prompt's composition, with the frame, name and logo he had approved on 2026-12-16. `clip_covers_youtube.render` |
 | **Text checklist** on every cover: leading, alignment, contrast ≥ 4.5:1, hierarchy (payoff ≥ 1.5× the rest), tracking, and a **phone test** at the smallest size shown | `render_checked`, `_mobile`, `MIN_CONTRAST`. Contrast is fixed by darkening only a thin halo round the letters, so the picture still shows |
@@ -205,7 +240,10 @@ finished pictures behind. `clip_covers_earlier.py`:
   rule good photos out. Wikimedia Commons' search only tops up: it is often "too busy"
   (that is an answer, not "nothing found") and matches every word, so searches are one or two nouns. Both are asked one
   question a second. Who to credit is saved with every picked cover.
-- Google Flow has no API, so it can't be connected.
+- **Google Flow** makes pictures for YouTube thumbnails at no credits (`flow_broll.picture`, about a minute each, one after the other), through
+  the same connection as the AI b-roll. Always asked wide with the subject in the middle, because Flow leaves a small star in the lower
+  right corner: a print shows only the middle, and on a full picture the star is behind Himeesh. It is never painted out. At most `SCENES` pictures a
+  clip are made next to the real photos found, for scenes no photo library has; Claude then sees both and takes what tells the story best.
 
 ## Open questions (for the editor to decide)
 

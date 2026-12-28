@@ -67,6 +67,7 @@ def test_the_texts_come_as_a_menu_with_the_feeling_first(cc, menu):  # noqa: F81
     _, cid, fake = menu
     c = cc.get(cid)
     assert c["status"] == "choosing" and "6 texts are ready" in c["message"] and not c["options"]
+    assert [x["hook"] for d in c["texts"]["directions"] for x in d["texts"] if x["change"]] == ["ONE CALL STOPPED A WAR"]      # labelled on the page
     assert c["texts"]["emotion"] == "quiet fear" and [d["emotion"] for d in c["texts"]["directions"]] == ["Dread feeling", "Hope feeling"]
     ranked = sorted((x for d in c["texts"]["directions"] for x in d["texts"] if x["best"]), key=lambda x: x["best"])
     assert [x["hook"] for x in ranked] == ["ONE CALL STOPPED A WAR", "NOBODY IS SAFE NOW"]

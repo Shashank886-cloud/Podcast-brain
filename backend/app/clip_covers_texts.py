@@ -65,14 +65,15 @@ emotion and ideology of the clip". Texts that only report a fact from the clip w
    - lines: the text broken into 2 or 3 lines the way one would say it, the accent on a line of its own.
    - viewer: what somebody who doesn't know the guest thinks about their OWN life when they read it, in their words ("I never celebrate myself
      either"). "" when it is only about the guest: such a text is thrown away.
-   - change: true only when these very words tell the direction's transformation; else false.
+   - change: true when these words are about the direction's transformation, so that its before and after photos complete them ("Would younger you be
+     proud?" over a childhood photo and one from today); else false. The editor sees "Fits the transformation template" on these.
    - trigger: the reason to click from the master prompt. reason: why this viewer clicks, in one short sentence.
    - question: the question it leaves in their mind.
    - from: the line in the clip it rests on, copied letter for letter from transcript.txt, without the times.
    - listen: true when that line is garbled, or a name, number or claim in the text could be misheard; else false.
    - score: 0 to 100, your honest view of it against the best thumbnails on YouTube India. Not a prediction of views.
 4. best: the {best} strongest texts of all, best first, copied exactly, from at least 3 directions. The first three are the ones you would test
-   against each other: three different reasons to click.
+   against each other: three different reasons to click. When the clip tells a transformation, at least one text with change true is among the best.
 5. titles: one YouTube title that goes with any of the best texts and doesn't repeat them, then two others.
 6. names: every name used in a text, each {{"name": "Aate Di Chiri", "what": "song", "by": "Sharry Mann"}}. what: song, film, show, book, person, place,
    company or event; by: who made it ("" if nobody did). The bot looks up how they are spelled.

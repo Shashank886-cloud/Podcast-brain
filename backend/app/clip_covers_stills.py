@@ -384,7 +384,7 @@ def take(cid: str, work: Path) -> str:
             f.unlink()
     guest = c.get("guest") or known or (_name(c, work) if theirs else "")
     if theirs and not guest:
-        guest = cc.UNKNOWN + c["name"]
+        guest = cc.UNKNOWN + cc.clean_name(c["name"])
     mine, theirs = (sorted(x, key=lambda f: f["t"]) for x in (mine, theirs))
     st, height, took = cc.load(), _height(video), {}
     for name, faces in ((cc.host(), mine), (guest, theirs)):
@@ -535,7 +535,7 @@ def this_is_host(cid: str, face: int | None, *, background: bool = True) -> dict
     if c["status"] != "asking" or not f.exists():
         raise cc.CoverProblem("That question was already answered.")
     if face is None:
-        cc._update(cid, status="new", faces=[], host_absent=True, message=f"{cc.host()} isn't in this clip. Press Make covers.")
+        cc._update(cid, status="new", faces=[], host_absent=True, message=f"{cc.host()} isn't in this clip. Press Write texts.")
         return cc.status() if cc.busy() else cc.make_these([cid], background=background)
     people = json.loads(f.read_text(encoding="utf-8"))
     if not 0 <= face < len(people):
@@ -546,7 +546,7 @@ def this_is_host(cid: str, face: int | None, *, background: bool = True) -> dict
         ids = [cid] + [x["id"] for x in reversed(st["clips"]) if x["status"] == "asking" and x["id"] != cid]
         for x in st["clips"]:
             if x["id"] in ids:
-                x.update(status="new", faces=[], message=f"{cc.host()}'s face is remembered. Press Make covers.")
+                x.update(status="new", faces=[], message=f"{cc.host()}'s face is remembered. Press Write texts.")
         cc.save(st)
     return cc.status() if cc.busy() else cc.make_these(ids, background=background)
 

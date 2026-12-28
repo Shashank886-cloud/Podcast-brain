@@ -320,10 +320,10 @@ def test_a_name_in_quote_marks_counts_as_one_word(cc, hook, n):
 
 def test_names_keep_their_own_language_and_everything_else_is_english(cc):
     """The team head: a thumbnail about "Aatte Di Chiri" has to say so. Shashank said yes to names, and to one word more."""
-    assert cc.MAX_WORDS == 5 and cc.hook_problem("The story behind “Kya Baat Ay”") is None
+    assert cc.MAX_WORDS == 7 and cc.hook_problem("The story behind “Kya Baat Ay”") is None
     assert "Hinglish" in cc.hook_problem("Zindagi badal gayi kya")
     assert "Devanagari" in cc.hook_problem("“तीन पैग” in 5 minutes")
-    assert cc.hook_problem("One two three four five six").startswith("6 words")
+    assert cc.hook_problem("One two three four five six seven ten").startswith("8 words")
     assert "letters" in cc.hook_problem("Extraordinary circumstances transformed everything")
     assert cc.curly('The "3 Peg" story') == "The “3 Peg” story" and cc.curly("5\"") == "5\""
 
@@ -444,7 +444,7 @@ def test_a_stranger_sees_only_the_thumbnails(cc, vw, pictured, monkeypatch):
     assert seen["files"] == ["thumbnail-1.jpg", "thumbnail-2.jpg", "thumbnail-3.jpg"] and seen["sizes"] == {(640, 360)}
     c = cc.get(pictured)
     assert not any(o["hook"] in seen["text"] for o in c["options"]) and "Dean" not in seen["text"] and "Putin" not in seen["text"]
-    says = {"about": "The threat of a nuclear war", "sure": 4, "unclear": "", "got": True}
+    says = {"about": "The threat of a nuclear war", "sure": 4, "unclear": "", "got": True, "feels": ""}
     assert [vw.said_of(o) for o in c["options"]] == [says] * 3 == [o["viewer"] for o in cc.status()["clips"][0]["options"]]
     cc.redraw_all()                                                            # after an update: the same thumbnails, only drawn again
     assert [bool(o["viewer"]) for o in cc.status()["clips"][0]["options"]] == [True] * 3

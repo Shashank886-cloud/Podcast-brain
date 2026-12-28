@@ -51,7 +51,44 @@ def run_faster(audio, a, total):
         return listen(WhisperModel(a.model, **gpu.CPU), audio, a, total)
 
 
+def pieces(audio, most: float) -> list[tuple[int, int]]:
+    """The sound cut into pieces of at most this many seconds, each cut at the quietest point near its end. Whisper writes at most 224
+    tokens for 30 seconds, and Hindi in Devanagari takes several per word: fast talk was cut off, and the rest of those 30 seconds was
+    lost (Sharry Mann, clip 7, 2026-12-28: both of its best stories were missing)."""
+    import numpy as np
+    step = SAMPLE_RATE // 20
+    n = len(audio)
+    loud = np.array([float((audio[i:i + step] ** 2).mean()) for i in range(0, max(1, n - step), step)])
+    loud = np.convolve(loud, np.ones(5) / 5, "same") if len(loud) >= 5 else loud
+    out, at = [], 0
+    while n - at > most * SAMPLE_RATE:
+        lo, hi = int((at / SAMPLE_RATE + 0.55 * most) * 20), int((at / SAMPLE_RATE + most) * 20)
+        cut = (lo + int(loud[lo:hi].argmin())) * step
+        out.append((at, cut))
+        at = cut
+    return out + [(at, n)]
+
+
+def by_piece(audio, a, total, hear) -> list[dict]:
+    """hear(sound) for one piece after the other, with the times put back to those of the whole."""
+    out = []
+    say("listen", done=0, total=total)
+    for x, y in pieces(audio, a.pieces):
+        t, end = x / SAMPLE_RATE, y / SAMPLE_RATE
+        for s in hear(audio[x:y]):
+            s["start"], s["end"] = min(t + s["start"], end), min(t + s["end"], end)     # a short piece is padded to 30 seconds
+            for w in s.get("words") or []:
+                w["start"], w["end"] = t + w["start"], t + w["end"]
+            out.append(s)
+        say("listen", done=round(end, 1), total=total)
+    return out
+
+
 def listen(model, audio, a, total):
+    if a.pieces:
+        whole = argparse.Namespace(**{**vars(a), "pieces": 0, "quiet": True})
+        return by_piece(audio, a, total, lambda part: listen(model, part, whole, total))
+    say = (lambda *_, **__: None) if getattr(a, "quiet", False) else globals()["say"]
     say("listen", done=0, total=total)
     segs, info = model.transcribe(audio, language=a.language, initial_prompt=a.prompt or None, beam_size=5,
                                   condition_on_previous_text=False, vad_filter=True, word_timestamps=a.words)
@@ -95,11 +132,17 @@ def run_mlx(audio, a, total):
         tqdm = Bar
 
     mt.tqdm = Shim
+
+    def hear(part) -> list[dict]:
+        r = mlx_whisper.transcribe(part, path_or_hf_repo=a.model, language=a.language, initial_prompt=a.prompt or None,
+                                   condition_on_previous_text=False, verbose=False, word_timestamps=a.words)
+        return [{k: s.get(k) for k in ("start", "end", "text", "avg_logprob", "no_speech_prob", "compression_ratio")
+                 + (("words",) if a.words else ())} for s in r.get("segments") or []]
+    if a.pieces:
+        Bar.update = lambda self, k: None        # by_piece says how far it is
+        return by_piece(audio, a, total, hear)
     say("listen", done=0, total=total)
-    r = mlx_whisper.transcribe(audio, path_or_hf_repo=a.model, language=a.language, initial_prompt=a.prompt or None,
-                               condition_on_previous_text=False, verbose=False, word_timestamps=a.words)
-    return [{k: s.get(k) for k in ("start", "end", "text", "avg_logprob", "no_speech_prob", "compression_ratio")
-             + (("words",) if a.words else ())} for s in r.get("segments") or []]
+    return hear(audio)
 
 
 def main():
@@ -111,6 +154,7 @@ def main():
     p.add_argument("--language", default="hi")
     p.add_argument("--prompt", default="")
     p.add_argument("--words", action="store_true", help="also give each word's own start and end (for captions)")
+    p.add_argument("--pieces", type=float, default=0, help="listen in pieces of at most this many seconds, so fast talk isn't cut off")
     a = p.parse_args()
     t0 = time.monotonic()
     say("audio")

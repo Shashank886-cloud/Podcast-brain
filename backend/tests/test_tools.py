@@ -498,3 +498,19 @@ def test_a_picture_flow_made_but_did_not_hand_over_is_fetched(tools, tmp_path, f
     error = "You've reached your usage limit. Please try again later."                       # really not made: an old picture isn't taken for it
     assert tools.make_image("flow", "masks", tmp_path / "e.png", "16:9", http=flow) is None and not (tmp_path / "e.png").exists()
     assert "assets" not in asked and "download" not in asked
+
+
+def test_flow_is_asked_for_a_picture_large_enough_for_a_reel_cover(tools, tmp_path, flow_installed):
+    """Flow's ordinary pictures are 1344 x 756, and the reel cover needs 1000 pixels on both sides: every one was thrown away and the
+    reel covers stayed black (Sharry Mann, clip 7, 2026-12-28)."""
+    from PIL import Image
+    _backup(tools)
+    asked = []
+
+    def flow(method, body=None, timeout=0):
+        asked.append(json.dumps(body or {}))
+        f = tmp_path / "p.png"
+        Image.new("RGB", (2688, 1512)).save(f)
+        return {"jobs": [{"id": "1", "status": "done", "files": [str(f)], "credits": 0}], "finished": True}
+    assert tools.make_image("flow", "a drum", tmp_path / "d.png", "9:16", http=flow)
+    assert "2k" in asked[0].lower() or "upscale" in asked[0].lower(), asked[0]

@@ -12,7 +12,10 @@ asking Shashank first. When a rule changes, update it here with the new reason, 
 The show: a podcast whose host is always **Himeesh Madaan**; the guest changes per episode. The bot makes the
 **YouTube thumbnails** (1280 × 720) and **Instagram reel covers** (1080 × 1920) for clips cut from episodes.
 
-**Newest change (2026-12-24):** the subject comes first. After a voice note from the podcast team's head and a day of research, a
+**Newest change (2026-12-28):** the feeling comes first, and the editor chooses. Podcast Brain writes a menu of texts for a clip, draws mockups of
+the ones that are ticked, and finishes up to three of those. See "The menu of texts" below.
+
+**2026-12-24:** the subject comes first. After a voice note from the podcast team's head and a day of research, a
 thumbnail has to show what the clip is really about, and a "stranger" looks at each finished one. See "What a thumbnail has to do" below.
 
 **2026-12-22:** the designer's master prompt for YouTube thumbnails, which Shashank sent word for word. It is
@@ -86,6 +89,32 @@ touch, and says plainly what changed and what couldn't be done. If anything fail
 State lives in `Podcast Brain/Clip Covers/covers.json` in the workspace, and the covers worked on before in `earlier.json` beside it.
 Nothing is written into episode folders.
 
+## The menu of texts (Shashank, 2026-12-28)
+
+Three covers of clip 7 were true to the clip and made nobody feel anything. He sent his own **master prompt for thumbnail texts** (word for word in
+`backend/app/clip_covers_text_prompt.md`; it is not the designer's master prompt, which is about the picture) and asked for "a system where you extract
+the best possible texts ... and present it to me as a menu in the main window allowing me to choose ... you give a mockup of how the thumbnail will look
+and then, we make the final 3 thumbnails". `clip_covers_texts.py`:
+
+1. **Write texts** (`write`, `_write`): after the transcript and stills (`clip_covers._prepare`, shared with `_make`) Claude names the clip's core emotion and
+   the belief behind it, then 4 to 6 stories, each with a feeling, a moment, both expressions and picture ideas of its own, and 5 to 10 texts. `checked` drops a text that
+   breaks a word rule, comes twice, or rests on a line nobody says. A text whose line was garbled says "listen before you use it".
+   "Write more texts" sends what was there and what he said about it along.
+2. **Show mockups** (`mock_up`): the real renderer with the real faces from each text's own moment. The pictures take minutes each, so grey cards say what will be there (`sketch`).
+3. **Make the final thumbnails** (`finish`): `clip_covers._make` with `final` set. `for_plan` tells Claude what was chosen, and `keep` puts the words, faces, moment and feeling back
+   whatever the plan says. Each cover has its own `mood` (`mood_of`), because a clip can hold more than one feeling. `from_menu` marks these words: nothing rewrites
+   them, but new covers without the menu don't inherit them the way they do words the editor typed.
+
+Covers that are there stay on the page during all three steps, also when a step fails (`editing`). `want` ("texts" or "covers") says which job goes on after the page asked who
+the host is. **Skip the menu** still makes three covers in one go, by the same word rules.
+
+**Found on the same day, on his Windows PC (clip 7):**
+- "clip 7 .mp4" gave a guest's folder ending in a space. Windows can't make one, so no still of the guest was saved. Names are tidied (`tidy_name`, `clean_name`).
+- Google Flow's ordinary pictures are 756 px tall, under `AI_MIN_SIDE`: every reel cover stayed black. The large size is asked for unless the picture is a small print (`tools.make_image`).
+- Whisper writes at most 224 tokens for 30 seconds of sound, and Hindi in Devanagari needs more in fast talk: the best two stories were missing. Clips are heard in pieces of
+  12 seconds, without the example sentence (`transcribe_worker.pieces`). A clip written down before, with a line that breaks off, is heard once more (`must_listen`). Episodes still use the old way.
+- Windows won't replace a file while it is read: the state file is tried again for a moment (`_when_free`).
+
 ## What a thumbnail has to do (2026-12-24)
 
 The podcast team's head, in a voice note Shashank passed on: the bot hears a word and grabs a picture. "Five minutes, billion views" showed a
@@ -101,7 +130,7 @@ sources), asked for samples first, corrected them, and said "great". What came o
 | **A headline sounds like something a person would say.** Not "Pizza dough became song" | `PLAN_PROMPT`, `JUDGE` |
 | **A tale about somebody else is not the guest's own.** "Same drunk father, opposite sons" stood next to Taapsee: a tale told in the clip | `PLAN_PROMPT`; the stranger's judge changes a headline that could be taken that way |
 | **Three different true moments,** not three wordings of one. In 363 recent clips of 14 Indian podcast channels, which moment is shown mattered more than how it looks | `moments`, `_moment_problems` |
-| **At most 5 words** (it was 4). The name of a song or a film goes in quote marks, counts as one word and keeps its own language, in Latin letters | `words`, `NAMED`, `hook_problem`; the page counts the same way (`wordCount`) |
+| **3 to 5 words, 7 at most** (it was 5 until 2026-12-28, and 4 before; his text master prompt). The name of a song or a film goes in quote marks, counts as one word and keeps its own language, in Latin letters | `words`, `NAMED`, `hook_problem`; the page counts the same way (`wordCount`) |
 | **Expressions from the moment itself,** fitting what is told there | `at_moments`, `guest_face`, `host_face`, `_fresh`, `NEAR` |
 | **They look at each other:** "it should be a rule of thumb ... if the frames allow". Not at the camera, not up, down or away | `turn` (measured), `looks_over`, `ordered_photos`; such a pick goes back to Claude while there are better ones |
 | **The HM logo is their file,** "this is our branding, it should remain like this only": black on white, never redrawn | `HM` is traced from it; `hm_plate` puts it on a white plate in all three templates |
@@ -131,7 +160,7 @@ doesn't help, the first version comes back and the page says so. Words the edito
 | 9. Concept, approval, create, change | The three drafts are the concepts, **Download** is the approval |
 | 10. Honest, short answers | The message after a change says what changed and what was "Not done", and never claims more |
 
-Where the prompt and Shashank's earlier rules meet: thumbnail words stay **English only** (except names) and **5 words at most** (its Hinglish
+Where the prompt and Shashank's earlier rules meet: thumbnail words are in simple **English** (except names) and **7 words at most** (its Hinglish
 is about talking with the editor). The topic colours now colour **reel covers only**. The yellow frame, "Ft. Guest" and the HM
 logo stayed: the prompt doesn't mention them, and it says to keep what wasn't asked to change.
 
@@ -214,7 +243,7 @@ finished pictures behind. `clip_covers_earlier.py`:
 | They **look at each other**; guest mid-sentence, Himeesh listening | "must feel like they are talking". Tag `facing` + `talking`; a photo facing the wrong way is mirrored |
 | **Expressions match the emotion**; no smiles on serious, emotional, shocking or controversial clips | `WRONG_FOR`; a smiling pick on such a clip is sent back |
 | Every option uses **different photos** of both people and a **different picture idea** | `_fresh`, `_option_from` |
-| Hook: **5 words at most** (4 until 2026-12-24), makes people curious, **English only** except names (no Hinglish) | `MAX_WORDS`, `HINDI_WORDS`, `hook_problem`. Only from what was actually said: it can ask or tease, never claim |
+| Hook: **3 to 5 words, 7 at most** (his text master prompt, 2026-12-28), says one feeling, simple **English** except names and at most one familiar Hindi word | `MAX_WORDS`, `HINDI_WORDS`, `FAMILIAR`, `hook_problem`. Only from what was actually said: it can ask or tease, never claim |
 | **One huge payoff word** on YouTube, on the deep red box or right under it | He chose one huge word (mockup "A"); the colours are the master prompt's. Claude picks the word (`accent`) |
 | **Topic colours on reel covers**: relationships crimson, money emerald, mindset/psychology sapphire, everything else the book's yellow | `PILLARS`. Deep, rich shades, never bright. YouTube uses the master prompt's colours instead |
 | **Brand "Blueprint"**, from Himeesh's book *The Manifestation Blueprint*: black, yellow `#F0C02F`, the **HM logo**, traced from his own file (`HM`, `hm_plate`) | An earlier redraw from a small screenshot was thinner than the real one; on 2026-12-24 he sent the file: "it should remain like this only" |

@@ -147,13 +147,15 @@ def prepared(cc, tmp_path, tmp_path_factory, kind: str, make) -> str:
 
 # ------------------------------------------------------------------ the words
 
-def test_five_words_at_most_in_english_only(cc):
+def test_seven_words_at_most_in_simple_english(cc):
+    """Shashank's text master prompt, 2026-12-28: 3 to 5 words, up to 7 when it is clearer, and Hindi only where it is felt more."""
     assert cc.hook_problem("World War 3?") is None
     assert cc.hook_problem("Where did it go?") is None
     assert cc.hook_problem("The main log lies") is None      # English words that look like Hindi ones are fine
-    assert "English only" in cc.hook_problem("Paisa kahan gaya?")
-    assert "English only" in cc.hook_problem("Ek hi life hai")
-    assert "at most 5" in cc.hook_problem("This is far too many words")
+    assert "Hinglish" in cc.hook_problem("Paisa kahan gaya?")
+    assert cc.hook_problem("PAISA IS NOT FREEDOM") is None
+    assert "Hinglish" in cc.hook_problem("Ek hi life hai")
+    assert "at most 7" in cc.hook_problem("This is far too many words for it")
     assert "English" in cc.hook_problem("पैसा कहाँ गया")
     assert cc.hook_problem("  ") == "The words are empty."
     # punctuation alone isn't a word
@@ -221,15 +223,15 @@ def test_a_plan_that_breaks_the_word_rule_goes_back_then_the_hook_alone_then_fai
     _clip(cc)
     cc.check_inbox()
     cc.scan_photos()
-    bad = _plan(cc, hooks=("This hook has far too many words", "Fine", "Also fine"))
-    worse = {"options": [{"n": 1, "hook": "Still far too many words here", "accent": "words"}]}
+    bad = _plan(cc, hooks=("This hook has far too many words in it", "Fine", "Also fine"))
+    worse = {"options": [{"n": 1, "hook": "Still far too many words here in it", "accent": "words"}]}
     fake = FakeClaude(cc, [bad, bad, worse, worse])
     monkeypatch.setattr(cc, "_ask", fake)
     cid = cc.load()["clips"][0]["id"]
     cc.make(cid, background=False)
     c = cc.get(cid)
     assert c["status"] == "failed" and "cover rules" in c["message"]
-    assert any("Fix them" in t and "at most 5" in t for t in fake.asked) and not fake.plans
+    assert any("Fix them" in t and "at most 7" in t for t in fake.asked) and not fake.plans
 
     fixed = _plan(cc)
     fake.plans = [bad, fixed]
@@ -305,9 +307,9 @@ def test_swaps_words_and_layout(cc, ready):
     c = cc.swap_photo(ready, 1, "guest")
     assert c["options"][0]["guest_photo"] != o["guest_photo"]
     assert cc.swap_photo(ready, 1, "guest")["options"][0]["guest_photo"] == o["guest_photo"]   # two photos: back round
-    with pytest.raises(cc.CoverProblem, match="at most 5"):
-        cc.set_words(ready, 1, "one two three four five six")
-    with pytest.raises(cc.CoverProblem, match="English only"):
+    with pytest.raises(cc.CoverProblem, match="at most 7"):
+        cc.set_words(ready, 1, "one two three four five six seven ten")
+    with pytest.raises(cc.CoverProblem, match="Hinglish"):
         cc.set_words(ready, 1, "Kya hoga ab?", "ab?")
     c = cc.set_words(ready, 1, "What happens now?", "now?")
     assert c["options"][0]["hook"] == "What happens now?"
@@ -454,15 +456,15 @@ def test_one_headline_that_is_too_long_never_ends_the_job(cc, monkeypatch):
     cc.scan_photos()
     fake = FakeClaude(cc, [])
     monkeypatch.setattr(cc, "_ask", fake)
-    long = ("Pizza dough became a very big hit?", "Putin's real plan", "Nobody saw this")
-    fake.plans = [_plan(cc, long), _plan(cc, long), {"options": [{"n": 1, "hook": "Still far too many words here", "accent": "x"}]},
+    long = ("Pizza dough became a very big hit song?", "Putin's real plan", "Nobody saw this")
+    fake.plans = [_plan(cc, long), _plan(cc, long), {"options": [{"n": 1, "hook": "Still far too many words here in it", "accent": "x"}]},
                   {"options": [{"n": 1, "hook": "A hit from dough", "accent": "dough"}, {"n": 2, "hook": "Not asked for", "accent": "Not"}]}]
     cid = cc.load()["clips"][0]["id"]
     cc.make(cid, background=False)
     c = cc.get(cid)
     assert c["status"] == "ready", c["message"]
     assert [o["hook"] for o in c["options"]] == ["A hit from dough", "Putin's real plan", "Nobody saw this"]
-    assert c["options"][0]["accent"] == "dough" and "7 words" in next(x for x in fake.asked if "break a rule" in x)
+    assert c["options"][0]["accent"] == "dough" and "8 words" in next(x for x in fake.asked if "break a rule" in x)
 
 
 def test_no_download_is_asked_for_when_the_portrait_model_is_there(cc, monkeypatch, tmp_path):
@@ -507,7 +509,7 @@ def test_routes(cc, monkeypatch, tmp_path):
     _clip(cc)
     assert api.post("/api/clip-covers/check").json()["added"] == 1
     d = api.get("/api/clip-covers").json()
-    assert d["max_words"] == 5 and set(d["styles"]) == {"Blueprint"}
+    assert d["max_words"] == 7 and set(d["styles"]) == {"Blueprint"}
     assert set(d["pillars"]) == {"relationships", "money", "mindset", "other"}
     cid = d["clips"][0]["id"]
     r = api.post(f"/api/clip-covers/{cid}/1/words", json={"hook": "a b c d e"})

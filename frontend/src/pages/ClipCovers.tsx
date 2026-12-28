@@ -6,7 +6,7 @@ import { Card, Collapse, Empty, ErrorBox, H2, Loading, PageHeader } from '../ui'
 
 // Reel covers and YouTube thumbnails for the show's clips (backend app/clip_covers.py). Shashank, 2026-12-15: give the
 // bot a clip, it reads what is said, works out the mood, and makes covers with Himeesh's and the guest's real expressions to
-// match, at most 5 words that make people curious, and one look across the whole clips page. The YouTube thumbnail follows
+// match, a few words that make people feel something and want to watch, and one look across the whole clips page. The YouTube thumbnail follows
 // the designer's master prompt (2026-12-22): a finished cover is a design file, so every button here changes one thing only.
 
 const useCovers = () => useQuery({
@@ -250,7 +250,7 @@ function Templates({ d }: { d: R }) {
   return (
     <div className="mb-4 rounded-2xl border border-line bg-surface p-4" data-testid="templates">
       <h3 className="text-[14.5px] font-semibold">Template for new YouTube thumbnails</h3>
-      <p className="mt-0.5 text-[13px] text-muted">Choose one before you press Make covers. The dummies, the words and the pictures are only stand-ins. You can still pick another template for one clip, or change it on a finished thumbnail: its text stays the same.</p>
+      <p className="mt-0.5 text-[13px] text-muted">Choose one before you look at mockups. The dummies, the words and the pictures are only stand-ins. You can still pick another template for one clip, or change it on a finished thumbnail: its text stays the same.</p>
       <div role="radiogroup" aria-label="Template for new YouTube thumbnails" className="mt-3 grid gap-3 md:grid-cols-3">
         {Object.entries(d.templates as Record<string, R>).map(([key, t]) => {
           const on = key === current
@@ -622,6 +622,129 @@ function Ask({ c, d, act, children }: { c: R; d: R; act: ReturnType<typeof useAc
   )
 }
 
+const TRIES = 6      // mockups drawn at a time (backend: clip_covers_texts.py)
+const FINAL = 3
+
+/** One text on the menu: a tick box, why someone would click, and what it rests on. */
+function TextChoice({ x, story, on, full, onTick }: { x: R; story: R; on: boolean; full: boolean; onTick: () => void }) {
+  const at = story.moment ? `${Math.floor(story.moment.start / 60)}:${String(Math.floor(story.moment.start % 60)).padStart(2, '0')}` : ''
+  return (
+    <li className={`rounded-xl border-2 ${on ? 'border-accent bg-canvas' : 'border-line'} ${full && !on ? 'opacity-60' : ''}`}>
+      <label className="flex cursor-pointer gap-3 p-3">
+        <input type="checkbox" checked={on} disabled={full && !on} onChange={onTick} className="mt-1 h-4 w-4 shrink-0 accent-[var(--color-accent-strong)]" />
+        <span className="min-w-0">
+          <span className="block break-words font-display text-[17px] font-bold leading-tight">{x.hook}</span>
+          <span className="mt-1 block text-[12.5px] text-muted">
+            <span className="font-semibold text-ink">{x.typed ? 'Your text' : <span className="inline-block first-letter:uppercase">{story.emotion}</span>}</span>{x.score ? <span title="Claude's own opinion out of 100, not a prediction of views"> · Claude's score {x.score}</span> : ''}
+          </span>
+          {x.reason && <span className="mt-0.5 block text-[13px]">{x.reason}</span>}
+          {x.question && <span className="mt-0.5 block text-[12.5px] text-muted">They wonder: {x.question}</span>}
+          {x.listen && <span className="mt-1 block text-[12.5px] font-semibold text-warn-fg">Listen{at ? ` from ${at}` : ''} before you use it: the words there were hard to hear.</span>}
+        </span>
+      </label>
+    </li>
+  )
+}
+
+/** The texts to choose from, then the mockups, then the finished thumbnails. Shashank, 2026-12-28: "present it to me as a menu in the main
+ *  window allowing me to choose ... you give a mockup of how the thumbnail will look and then, we make the final 3 thumbnails". */
+function TextMenu({ c, d, act }: { c: R; d: R; act: ReturnType<typeof useAct> }) {
+  const t = c.texts as R
+  const stories = t.directions as R[]
+  const mockups = (c.mockups || []) as R[]
+  const all = stories.flatMap((s) => (s.texts as R[]).map((x) => ({ x, story: s })))
+  const best = all.filter(({ x }) => x.best).sort((a, b) => a.x.best - b.x.best)
+  const [ticked, setTicked] = useState<string[]>([])
+  const [picked, setPicked] = useState<string[]>([])
+  const [feedback, setFeedback] = useState('')
+  const [mine, setMine] = useState('')
+  const [goes, setGoes] = useState('')
+  const there = ticked.filter((id) => all.some(({ x }) => x.id === id))
+  const chosen = picked.filter((id) => mockups.some((m) => m.id === id))
+  const flip = (list: string[], id: string) => (list.includes(id) ? list.filter((i) => i !== id) : [...list, id])
+  const off = act.busy || d.busy
+  const n = wordCount(mine)
+  const choice = ({ x, story }: { x: R; story: R }) => <TextChoice key={x.id} x={x} story={story} on={there.includes(x.id)} full={there.length >= TRIES} onTick={() => setTicked(flip(there, x.id))} />
+  return (
+    <section className="mt-4 rounded-2xl border border-line bg-surface-2 p-4" aria-label={`Texts for clip ${c.number}`} data-testid={`texts-${c.number}`}>
+      <h4 className="font-display text-[17px] font-bold">1. Choose the texts</h4>
+      <p className="mt-1 text-[14px]"><span className="font-semibold">What this clip makes people feel: {t.emotion}.</span> {t.belief}</p>
+      <p className="mt-0.5 text-[13px] text-muted">Tick up to {TRIES}. Each one is drawn as a mockup next.</p>
+      {best.length > 0 && <>
+        <h5 className="mt-3 text-[13.5px] font-semibold">The strongest</h5>
+        <ul className="mt-1.5 grid gap-2 md:grid-cols-2">{best.map(choice)}</ul>
+      </>}
+      <Collapse summary={`All ${all.length} texts, by story`}>
+        {stories.map((s) => (
+          <div key={s.id} className="mt-3 first:mt-0">
+            <h5 className="text-[14.5px] font-semibold">{s.name}: {s.emotion}</h5>
+            <p className="text-[13px] text-muted">{s.belief} {s.why}</p>
+            <ul className="mt-1.5 grid gap-2 md:grid-cols-2">{(s.texts as R[]).map((x) => choice({ x, story: s }))}</ul>
+          </div>
+        ))}
+      </Collapse>
+      <Collapse summary="Type your own text, or ask for more">
+        <form className="flex flex-wrap items-end gap-2" onSubmit={async (e) => { e.preventDefault(); if (await act.run(`/api/clip-covers/${c.id}/texts/add`, { text: mine, direction: goes })) setMine('') }}>
+          <div className="min-w-[220px] flex-1">
+            <label htmlFor={`own-${c.id}`} className="text-[12.5px] font-semibold">Your own text ({n} of {d.max_words} words)</label>
+            <input id={`own-${c.id}`} value={mine} onChange={(e) => setMine(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-canvas p-1.5 text-[13.5px]" />
+          </div>
+          <label className="text-[12.5px] font-semibold">Goes with the story{' '}
+            <select value={goes} onChange={(e) => setGoes(e.target.value)} className="mt-1 block rounded-lg border border-line bg-canvas px-2 py-1.5 text-[13px]">
+              {stories.map((s, i) => <option key={s.id} value={i ? s.id : ''}>{s.name}</option>)}
+            </select>
+          </label>
+          <button type="submit" disabled={act.busy || !n || n > d.max_words} className={btn}>Add it</button>
+        </form>
+        <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void act.run(`/api/clip-covers/${c.id}/texts`, { feedback }) }}>
+          <div className="min-w-[220px] flex-1">
+            <label htmlFor={`more-${c.id}`} className="text-[12.5px] font-semibold">What should be different? You can leave this empty.</label>
+            <input id={`more-${c.id}`} value={feedback} maxLength={600} onChange={(e) => setFeedback(e.target.value)} placeholder="More about his mother, less about the song"
+              className="mt-1 w-full rounded-lg border border-line bg-canvas p-1.5 text-[13.5px]" />
+          </div>
+          <button type="submit" disabled={off} className={btn}><Sparkles size={13} aria-hidden />Write more texts</button>
+        </form>
+      </Collapse>
+      {(t.titles as string[])?.length > 0 && (
+        <Collapse summary="A YouTube title that goes with them"><ul className="list-disc space-y-1 pl-5 text-[13.5px]">{(t.titles as string[]).map((x) => <li key={x}>{x}</li>)}</ul></Collapse>
+      )}
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <button disabled={off || !there.length} onClick={() => act.run(`/api/clip-covers/${c.id}/mockups`, { ids: there })} className={primary}><Wand2 size={15} aria-hidden />{there.length ? `Show ${there.length} mockup${there.length === 1 ? '' : 's'}` : 'Show mockups'}</button>
+        <span className="text-[13px] text-muted">{there.length} of {TRIES} ticked</span>
+      </div>
+      {mockups.length > 0 && (
+        <div className="mt-5 border-t border-line pt-4">
+          <h4 className="font-display text-[17px] font-bold">2. Choose the mockups</h4>
+          <p className="mt-0.5 text-[13px] text-muted">The words, faces and layout are real. The grey cards say which pictures come there: finding or making those takes a few minutes, so it happens for the ones you choose. Pick up to {FINAL}.</p>
+          <ul className="mt-3 grid gap-3 md:grid-cols-3">
+            {mockups.map((m) => {
+              const on = chosen.includes(m.id)
+              return (
+                <li key={m.id} className={`rounded-2xl border-2 p-2.5 ${on ? 'border-accent bg-canvas' : 'border-line'}`} data-testid="mockup">
+                  <label className="block cursor-pointer">
+                    {m.youtube_draft && <img src={fileUrl(m.youtube_draft)} alt={`Mockup of the YouTube thumbnail: ${m.hook}`} className="w-full rounded-lg bg-black" />}
+                    {m.draft && <img src={fileUrl(m.draft)} alt={`Mockup of the reel cover: ${m.hook}`} className={`${m.youtube_draft ? 'mx-auto mt-2 w-1/2' : 'w-full'} rounded-lg bg-black`} />}
+                    <span className="mt-2 flex items-start gap-2 text-[14px] font-semibold">
+                      <input type="checkbox" checked={on} disabled={!on && chosen.length >= FINAL} onChange={() => setPicked(flip(chosen, m.id))} className="mt-0.5 h-4 w-4 shrink-0" />{m.hook}
+                    </span>
+                  </label>
+                  <p className="mt-0.5 text-[12.5px] text-muted">{m.direction}: {m.emotion}</p>
+                  {m.note && <p className="mt-1 text-[12.5px] font-semibold text-warn-fg">{m.note}</p>}
+                  {m.listen && <p className="mt-1 text-[12.5px] font-semibold text-warn-fg">Listen to this part before you use it: the words there were hard to hear.</p>}
+                </li>
+              )
+            })}
+          </ul>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <button disabled={off || !chosen.length} onClick={() => act.run(`/api/clip-covers/${c.id}/final`, { ids: chosen })} className={primary}><Check size={15} aria-hidden />{chosen.length ? `Make the final ${chosen.length === 1 ? 'thumbnail' : `${chosen.length} thumbnails`}` : 'Make the final thumbnails'}</button>
+            <span className="text-[13px] text-muted">{chosen.length} of {FINAL} picked{c.options?.length ? '. The ones below stay until the new ones are done, and are then kept under Earlier thumbnails' : ''}</span>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
+
 function Clip({ c, d }: { c: R; d: R }) {
   const act = useAct()
   const working = c.status === 'working'
@@ -650,9 +773,14 @@ function Clip({ c, d }: { c: R; d: R }) {
               onPick={(v) => act.run(`/api/clip-covers/${c.id}/template`, { template: v })} />
           )}
           {!working && c.status !== 'asking' && (
-            <button disabled={act.busy || d.busy || !c.file_found} onClick={() => act.run(`/api/clip-covers/${c.id}/make`)} className={primary}>
-              {c.options?.length ? <><RefreshCw size={15} aria-hidden />Make new covers</> : <><Wand2 size={15} aria-hidden />Make covers</>}
-            </button>
+            <div className="flex flex-col items-start gap-1.5 md:items-end">
+              {!c.texts && (
+                <button disabled={act.busy || d.busy || !c.file_found} onClick={() => act.run(`/api/clip-covers/${c.id}/texts`)} className={primary}><Wand2 size={15} aria-hidden />Write texts</button>
+              )}
+              <button disabled={act.busy || d.busy || !c.file_found} onClick={() => act.run(`/api/clip-covers/${c.id}/make`)} title="Claude picks the texts itself and makes three covers in one go" className={btn}>
+                <RefreshCw size={13} aria-hidden />{c.options?.length ? 'Make new covers without the menu' : 'Skip the menu: make three covers'}
+              </button>
+            </div>
           )}
           {c.options?.length > 0 && c.makes !== 'youtube' && (
             <label className="text-[12.5px] text-muted" title="Colours the words on the reel cover">Topic{' '}
@@ -675,6 +803,9 @@ function Clip({ c, d }: { c: R; d: R }) {
           {stand.map((f) => f.name).join(' and ')}: a freely licensed photo stands in. Add your own to {stand.map((f) => `"${f.folder || `${d.photos_folder}/${f.name}`}"`).join(' and ')} and press Make new covers.
         </p>
       )}
+      {c.texts && !working && c.status !== 'asking' && (c.options?.length > 0
+        ? <Collapse summary="Choose other texts for this clip"><TextMenu c={c} d={d} act={act} /></Collapse>
+        : <TextMenu c={c} d={d} act={act} />)}
       {c.options?.length > 0 && !working && (
         <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
           <button disabled={act.busy} onClick={() => void getAll()} className={primary}><Download size={15} aria-hidden />Download all {c.options.length === 3 ? 'three' : c.options.length} in 4K</button>
@@ -817,12 +948,13 @@ export default function ClipCovers() {
   const fresh = clips.filter((c) => c.status === 'new').length
   return (
     <div>
-      <PageHeader title="Clip covers" sub={<>Reel covers for Instagram and thumbnails for YouTube. Podcast Brain listens to each clip, works out its mood, and makes three covers: {d.host} and the guest with expressions that match, pictures that tell the clip's story, and at most {d.max_words} words that make people want to watch.</>} />
+      <PageHeader title="Clip covers" sub={<>Reel covers for Instagram and thumbnails for YouTube. Podcast Brain listens to each clip, works out what it makes people feel, and writes texts for you to choose from. You see a mockup of the ones you like, and it makes the final three: {d.host} and the guest with expressions that match, and pictures that tell the clip's story.</>} />
 
-      <ol className="mb-6 grid gap-3 md:grid-cols-3" aria-label="How it works">
+      <ol className="mb-6 grid gap-3 md:grid-cols-4" aria-label="How it works">
         {[
           ['Add clips', 'Choose what they are for (reel cover, YouTube thumbnail or both) and a template for the thumbnails. Then paste a Google Drive link, or put clips in the clips folder and press Check for new clips.'],
-          ['Make covers', `Press Make covers. It writes down what is said, takes stills of ${d.host} and the guest from the clip, picks the mood and makes three covers. A few minutes per clip.`],
+          ['Choose the texts', `Press Write texts. It writes down what is said, takes stills of ${d.host} and the guest from the clip, and gives you a menu of texts. Tick the ones you like and look at their mockups.`],
+          ['Make the final three', 'Pick up to three mockups. It finds or makes the pictures and finishes them. A few minutes per clip.'],
           ['Download', 'Change a photo, a picture, the words or the template of a thumbnail, or ask for a change in your own words: only that changes. Then download one cover or all three, in 4K, ready to upload. What you worked on is kept under Earlier thumbnails.'],
         ].map(([t, s], i) => (
           <li key={t} className="flex gap-3 rounded-2xl border border-line bg-surface p-4">
@@ -845,7 +977,7 @@ export default function ClipCovers() {
           <MakesToggle label="What new clips' covers are for" value={d.settings?.makes || 'both'} labels={d.makes} disabled={act.busy}
             onPick={(v) => act.run('/api/clip-covers/settings', { makes: v })} />
           <button disabled={act.busy} onClick={() => act.run('/api/clip-covers/check')} className={btn}><FolderSearch size={14} aria-hidden />Check for new clips</button>
-          {fresh > 1 && <button disabled={act.busy || d.busy} onClick={() => act.run('/api/clip-covers/make-all')} className={btn}><Sparkles size={14} aria-hidden />Make covers for all {fresh} new clips</button>}
+          {fresh > 1 && <button disabled={act.busy || d.busy} onClick={() => act.run('/api/clip-covers/texts-all')} className={btn}><Sparkles size={14} aria-hidden />Write texts for all {fresh} new clips</button>}
         </div>
       }>Clips</H2>
       <Problem text={act.err} />

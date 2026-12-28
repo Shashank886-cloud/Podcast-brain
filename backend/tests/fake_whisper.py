@@ -6,7 +6,7 @@ import sys
 import time
 
 p = argparse.ArgumentParser()
-for a in ("--media", "--out", "--engine", "--model", "--language", "--prompt"):
+for a in ("--media", "--out", "--engine", "--model", "--language", "--prompt", "--pieces"):
     p.add_argument(a)
 a = p.parse_args()
 scenario = os.environ.get("FAKE_WHISPER_SCENARIO", "ok")

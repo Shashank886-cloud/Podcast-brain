@@ -650,6 +650,23 @@ def test_a_chair_the_wall_colour_is_keyed_but_not_clothes(cc):
     assert out[250, 200] > 200                         # most of the person: clothes, kept
 
 
+def test_flows_star_is_no_reason_to_turn_a_reel_picture_down(cc, monkeypatch, tmp_path):
+    """Clip 7, 2026-12-28: six good pictures were turned down for the star Google Flow puts in the corner, and the reel covers stayed black."""
+    asked = []
+    monkeypatch.setattr(cc, "_ask", lambda d, prompt, *a, **k: asked.append(prompt) or '{"approved": ["a.png"]}')
+    d = cc.root() / "work"
+    d.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (40, 20)).save(d / "a.png")
+    for source in ("ai", "commons"):
+        assert cc._vet(d, [{"file": cc._rel(d / "a.png"), "source": source}], "a bird")
+    assert "four-pointed star" in asked[0] and "four-pointed star" not in asked[1]
+    pic = Image.new("RGB", (2688, 1512), "black")
+    pic.paste("white", (2380, 1200, 2500, 1320))                         # where the star is
+    assert cc._fit(pic, 1080, 1229, (0.5, 0.35)).getextrema() == ((0, 0),) * 3        # and it isn't on the cover
+    c = {"makes": "reel", "guest": "", "options": [], "plan": {"backdrop": {"scene": "a bird"}}, "backdrop": {"scene": [], "looked": ["instagram"]}}
+    assert "plain black" in cc._missing(c)
+
+
 def test_a_mixed_warm_and_teal_backdrop_is_not_keyed(cc):
     """Sharry Mann's studio: warm bookshelves and teal in about equal parts. Their 'average' is an olive near a beige
     shirt, and keying it cut holes in his shirt. Only one clear green/teal backdrop is keyed."""

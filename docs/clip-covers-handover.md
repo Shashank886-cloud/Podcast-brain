@@ -115,6 +115,7 @@ the host is. **Skip the menu** still makes three covers in one go, by the same w
 **Found on the same day, on his Windows PC (clip 7):**
 - "clip 7 .mp4" gave a guest's folder ending in a space. Windows can't make one, so no still of the guest was saved. Names are tidied (`tidy_name`, `clean_name`).
 - Google Flow's ordinary pictures are 756 px tall, under `AI_MIN_SIDE`: every reel cover stayed black. The large size is asked for unless the picture is a small print (`tools.make_image`).
+  Then the check turned all of them down for the small star Flow puts in the corner. It is told to let that pass (`STAR`): a reel cover never shows that corner.
 - Whisper writes at most 224 tokens for 30 seconds of sound, and Hindi in Devanagari needs more in fast talk: the best two stories were missing. Clips are heard in pieces of
   12 seconds, without the example sentence (`transcribe_worker.pieces`). A clip written down before, with a line that breaks off, is heard once more (`must_listen`). Episodes still use the old way.
 - Windows won't replace a file while it is read: the state file is tried again for a moment (`_when_free`).

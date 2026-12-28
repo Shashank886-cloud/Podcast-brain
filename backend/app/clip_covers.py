@@ -617,6 +617,8 @@ def _missing(c: dict) -> str:
         if who:
             out += (f" Add your own photo of {', '.join(who)} to People Photos (a folder named after them): a freely "
                     "licensed stand-in is used until then.")
+        if "instagram" in (bd.get("looked") or []) and not bd.get("scene") and ((c.get("plan") or {}).get("backdrop") or {}).get("scene"):
+            out += " No good picture could be made for the reel covers, so they are plain black at the top."
     if "youtube" in formats_of(c):
         gone = {o["n"]: ["behind them" if side == "full" else side for side in templates.PICTURES[templates.of(o)]
                          if (o.get("wanted") or {}).get(side) and not o.get(side)] for o in c["options"]}
@@ -1471,11 +1473,17 @@ Approve a picture ONLY if both are true:
    or extremist symbols, nudity, logos or brand names, and no readable text.{people}
 3. It is CLEAR: the main subject is sharp and in focus with crisp detail, like a good photograph (Shashank: "we need
    images that are clear"). Reject anything soft, blurry, smeary, hazy or low-detail, and any AI glitches: melted or
-   smudged faces, warped hands, extra limbs, garbled shapes, a watermark.
+   smudged faces, warped hands, extra limbs, garbled shapes, a watermark.{star}
 
 Files: {files}
 
 Answer with JSON only: {{"approved": ["<file name>", ...]}} (an empty list if none pass)."""
+
+
+# Google Flow puts it on every picture. The check called it a watermark and turned down all six pictures for clip 7's reel covers, which stayed
+# black (2026-12-28). It is never seen there: a reel cover shows the middle half of a wide picture.
+STAR = (" The small pale four-pointed star in the lower right corner of a made picture is no reason to say no: that corner is cut off on "
+        "the cover.")
 
 
 def _vet(d: Path, items: list[dict], wanted: str, person: bool = False) -> list[dict]:
@@ -1488,7 +1496,8 @@ def _vet(d: Path, items: list[dict], wanted: str, person: bool = False) -> list[
     people = (" It must be a real photo of that person, and no one else should be prominent." if person
               else " There should be no recognisable people.")
     try:
-        reply = _json(_ask(d, VET_PROMPT.format(wanted=wanted, people=people, files=", ".join(names))))
+        reply = _json(_ask(d, VET_PROMPT.format(wanted=wanted, people=people, files=", ".join(names),
+                                             star=STAR if all(x.get("source") == "ai" for x in items) else "")))
         ok = [n for n in reply.get("approved") or [] if n in names]
     except CoverProblem:
         ok = []

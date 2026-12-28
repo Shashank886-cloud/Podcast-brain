@@ -421,6 +421,19 @@ def sketch(what: str, size: tuple[int, int] | None = None) -> str:
     return cc._rel(dest)
 
 
+def only_wanted(c: dict) -> bool:
+    """Take the format a clip is no longer for off its mockups (Shashank, 2026-12-28: "it should not mock up shorts covers if i have selected
+    YT Thumbs and vice versa"). Returns whether one of them still has to be drawn in the format it is for now."""
+    lacks = False
+    for m in c.get("mockups") or []:
+        for fmt, field in (("youtube", "youtube_draft"), ("instagram", "draft")):
+            if fmt not in cc.formats_of(c):
+                m[field] = None
+            elif not m.get(field):
+                lacks = True
+    return lacks
+
+
 def redraw(cid: str) -> None:
     """The mockups again, after the guest got a name: it stands on them, and their photos may have moved to it."""
     st, c = cc.load(), cc.get(cid)

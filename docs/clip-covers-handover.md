@@ -105,6 +105,10 @@ and then, we make the final 3 thumbnails". `clip_covers_texts.py`:
    whatever the plan says. Each cover has its own `mood` (`mood_of`), because a clip can hold more than one feeling. `from_menu` marks these words: nothing rewrites
    them, but new covers without the menu don't inherit them the way they do words the editor typed.
 
+**Only the chosen format** (Shashank, 2026-12-28: "it should not mock up shorts covers if i have selected YT Thumbs and vice versa"): mockups and finished covers are drawn, and
+pictures looked for, only for what the clip is for (`formats_of`). Switching it later takes the other format off the mockups and draws the new one (`only_wanted`). The switch at the
+top of the page also reaches clips that are listed but not started, unless the clip was set by itself (`makes_own`).
+
 Covers that are there stay on the page during all three steps, also when a step fails (`editing`). `want` ("texts" or "covers") says which job goes on after the page asked who
 the host is. **Skip the menu** still makes three covers in one go, by the same word rules.
 

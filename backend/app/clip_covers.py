@@ -273,7 +273,10 @@ def set_settings(*, inbox_path: str | None = None, style: str | None = None, bra
         if makes is not None:
             if makes not in MAKES:
                 raise CoverProblem("Choose Reel cover, YouTube thumbnail or Both.")
-            s["makes"] = makes                       # for clips added from now on; each clip can still change
+            s["makes"] = makes                       # for clips added from now on, and those nobody started or set apart yet
+            for c in st["clips"]:
+                if c["status"] in ("new", "failed") and not c.get("makes_own") and not c.get("options") and not c.get("texts"):
+                    c["makes"] = makes
         if inbox_path is not None:
             v = inbox_path.strip()
             if v and not Path(v).expanduser().is_dir():
@@ -2578,7 +2581,8 @@ def formats_of(c: dict) -> tuple:
 
 def set_makes(cid: str, makes: str, *, background: bool = True) -> dict:
     """Whether this clip needs a reel cover, a YouTube thumbnail or both. Covers already made are drawn again, with the
-    pictures the new format needs found first."""
+    pictures the new format needs found first, and so are mockups that lack it."""
+    from . import clip_covers_texts as texts
     if makes not in MAKES:
         raise CoverProblem("Choose Reel cover, YouTube thumbnail or Both.")
     with _lock:
@@ -2586,27 +2590,39 @@ def set_makes(cid: str, makes: str, *, background: bool = True) -> dict:
         c = _clip(st, cid)
         if c["status"] == "working":
             raise CoverProblem("Claude is working on this clip. Wait for it to finish.")
-        c["makes"] = makes
+        c["makes"], c["makes_own"] = makes, True
         # covers made before the bottom pictures existed have no story planned: there is nothing to look for
         looked = (c.get("backdrop") or {}).get("looked")
         find = bool(c.get("options")) and looked is not None and bool(set(formats_of(c)) - set(looked))
-        if find:
+        draw = texts.only_wanted(c)                  # mockups show the chosen format only; one that has none of it is drawn
+        if find or draw:
             if busy():
                 raise CoverProblem("Claude is working on another clip. Switch this one when it has finished.")
             _running.add(cid)
             c.update(editing={"status": c["status"], "message": c.get("message") or ""}, status="working",
-                     message="Finding the pictures this format needs…")
+                     message="Finding the pictures this format needs…" if find else "Drawing the mockups in this format…")
         save(st)
-    if find:
-        _start([cid], background, _other_format)
+    if find or draw:
+        _start([cid], background, lambda x: _other_format(x, find, draw))
         return get(cid)
     for o in get(cid).get("options") or []:
         draw_option(cid, o["n"])
     return get(cid)
 
 
-def _other_format(cid: str) -> None:
+def _other_format(cid: str, find: bool = True, draw: bool = False) -> None:
     from . import clip_covers_progress as progress
+    from . import clip_covers_texts as texts
+    if draw:
+        progress.begin(cid, ["mockups"], "mockups again")
+        _step(cid, "mockups", "Drawing the mockups in this format…")
+        texts.redraw(cid)
+    if not find:
+        before = get(cid).get("editing") or {"status": "choosing", "message": ""}
+        for o in get(cid).get("options") or []:
+            draw_option(cid, o["n"])
+        _update(cid, status=before["status"], editing=None, message=before["message"])
+        return
     from . import clip_covers_story
     from . import clip_covers_templates as templates
     c = get(cid)

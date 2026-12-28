@@ -127,6 +127,30 @@ def test_mockups_show_real_faces_and_say_which_pictures_come(cc, menu):  # noqa:
     assert not c["options"]
 
 
+def test_mockups_come_only_in_the_format_the_clip_is_for(cc, menu):  # noqa: F811
+    """Shashank, 2026-12-28: "it should not mock up shorts covers if i have selected YT Thumbs and vice versa"."""
+    texts, cid, _ = menu
+    cc.set_makes(cid, "youtube")
+    texts.mock_up(cid, _ids(cc.get(cid), "NOBODY IS SAFE NOW"), background=False)
+    m = cc.get(cid)["mockups"][0]
+    assert m["youtube_draft"] and not m["draft"]
+    c = cc.set_makes(cid, "reel", background=False)              # switched afterwards: the other one is drawn, the first goes
+    m = c["mockups"][0]
+    assert m["draft"] and (cc.root() / m["draft"]).is_file() and not m["youtube_draft"]
+    assert c["status"] == "choosing" and "1 mockup is ready" in c["message"] and not cc.busy()
+    assert cc.set_makes(cid, "both", background=False)["mockups"][0]["youtube_draft"]
+
+
+def test_the_pages_format_reaches_clips_not_started_yet(cc, menu):  # noqa: F811
+    _, cid, _ = menu
+    _clip(cc, "waiting.mp4"), _clip(cc, "set apart.mp4")
+    cc.check_inbox()
+    a, b = (next(c["id"] for c in cc.load()["clips"] if c["name"] == n) for n in ("waiting", "set apart"))
+    cc.set_makes(b, "both")
+    cc.set_settings(makes="youtube")
+    assert [cc.get(x)["makes"] for x in (a, b, cid)] == ["youtube", "both", "both"]      # one with texts keeps its own
+
+
 def test_the_chosen_mockups_become_the_finished_covers(cc, menu, monkeypatch):  # noqa: F811
     texts, cid, _ = menu
     texts.mock_up(cid, _ids(cc.get(cid), "NOBODY IS SAFE NOW", "ONE CALL STOPPED A WAR"), background=False)

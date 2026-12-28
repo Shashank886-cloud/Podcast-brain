@@ -715,7 +715,7 @@ function TextMenu({ c, d, act }: { c: R; d: R; act: ReturnType<typeof useAct> })
       {mockups.length > 0 && (
         <div className="mt-5 border-t border-line pt-4">
           <h4 className="font-display text-[17px] font-bold">2. Choose the mockups</h4>
-          <p className="mt-0.5 text-[13px] text-muted">The words, faces and layout are real. The grey cards say which pictures come there: finding or making those takes a few minutes, so it happens for the ones you choose. Pick up to {FINAL}.</p>
+          <p className="mt-0.5 text-[13px] text-muted">{shows(c, 'reel') && shows(c, 'youtube') ? 'YouTube thumbnail and reel cover' : shows(c, 'youtube') ? 'YouTube thumbnails only' : 'Reel covers only'}, as chosen for this clip. The words, faces and layout are real. The grey cards say which pictures come there: finding or making those takes a few minutes, so it happens for the ones you choose. Pick up to {FINAL}.</p>
           <ul className="mt-3 grid gap-3 md:grid-cols-3">
             {mockups.map((m) => {
               const on = chosen.includes(m.id)
@@ -973,8 +973,8 @@ export default function ClipCovers() {
 
       <H2 right={
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[12.5px] text-muted">New clips are for</span>
-          <MakesToggle label="What new clips' covers are for" value={d.settings?.makes || 'both'} labels={d.makes} disabled={act.busy}
+          <span className="text-[12.5px] text-muted">Clips not started yet are for</span>
+          <MakesToggle label="What clips not started yet are for" value={d.settings?.makes || 'both'} labels={d.makes} disabled={act.busy}
             onPick={(v) => act.run('/api/clip-covers/settings', { makes: v })} />
           <button disabled={act.busy} onClick={() => act.run('/api/clip-covers/check')} className={btn}><FolderSearch size={14} aria-hidden />Check for new clips</button>
           {fresh > 1 && <button disabled={act.busy || d.busy} onClick={() => act.run('/api/clip-covers/texts-all')} className={btn}><Sparkles size={14} aria-hidden />Write texts for all {fresh} new clips</button>}

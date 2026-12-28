@@ -342,7 +342,7 @@ def test_a_line_is_looked_up_in_what_is_said(tp, line, there):
 def test_a_made_up_quote_goes_back_and_never_reaches_a_thumbnail(cc, tp, new_clip, monkeypatch):
     tp.choose(new_clip, "quote")
     made_up = {"words": "My life, my decision.", "accent": "decision.", "from": "my life my decision"}
-    too_long = {"words": "I noticed one thing about you", "accent": "one", "from": SAID}
+    too_long = {"words": "I noticed one thing about you and me", "accent": "one", "from": SAID}
     fake = FakeClaude(cc, [_ideas(cc, made_up), _ideas(cc, too_long), {"options": [
         {"n": 1, "quote": {"words": "I noticed one thing.", "accent": "one", "from": SAID}}, {"n": 2, "quote": made_up}]}])
     monkeypatch.setattr(cc, "_ask", fake)

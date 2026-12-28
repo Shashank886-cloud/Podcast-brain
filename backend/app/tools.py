@@ -964,7 +964,9 @@ def make_image(tid: str, prompt: str, dest: Path, aspect: str = "9:16", http=Non
 
         def go(account: str, ask) -> dict | None:
             text, shape = FLOW_PICTURE.format(what=prompt.strip().rstrip(".")), "9:16" if aspect == "9:16" else "16:9"
-            got = flow_broll.picture(text, dest, shape, aspect == "16:9", call=ask)      # a print is small: no need for 2K
+            # a print ("4:3") is small: no need for 2K. The picture on a reel cover ("1:1") is large, and Flow's own size is only 756 px
+            # tall, so every one of them was thrown away as too small (clip_covers.AI_MIN_SIDE; clip 7, 2026-12-28)
+            got = flow_broll.picture(text, dest, shape, aspect != "4:3", call=ask)
             if got and got["credits"]:
                 use_credits("flow", got["credits"], account)
             return got

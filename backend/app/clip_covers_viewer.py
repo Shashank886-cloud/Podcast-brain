@@ -29,11 +29,12 @@ For each one, as someone who has never heard of this clip:
 - sure: how sure you are, from 1 (no idea) to 5 (completely clear).
 - unclear: what you didn't understand or what looks wrong (the words, a picture that doesn't go with them, a face), in a few words.
   "" if nothing.
+- feels: the feeling it gives you in that second, in one to three words ("none" if it leaves you cold).
 Be blunt: a low number helps more than a polite one. Don't name or guess who the people are from their faces.
 
 Answer with one JSON block and nothing after it:
 ```json
-{{"thumbnails": [{{"file": "thumbnail-1.jpg", "about": "...", "sure": 3, "unclear": ""}}]}}
+{{"thumbnails": [{{"file": "thumbnail-1.jpg", "about": "...", "sure": 3, "unclear": "", "feels": "..."}}]}}
 ```"""
 JUDGE = """These YouTube thumbnails were made for one clip of {host}'s podcast. A viewer who knows nothing about it saw each for one second and said
 what they think it is about. Read transcript.txt in this folder: what is said in the clip, with times, often Hindi and English mixed.
@@ -43,9 +44,9 @@ what they think it is about. Read transcript.txt in this folder: what is said in
 
 For each thumbnail:
 - got: true when the viewer's guess is what this moment of the clip is really about; a small gap is fine. false when they guessed
-  something else, or only a general topic, or could take a tale about somebody else for {host}'s, the guest's or their family's own.
+  something else, or only a general topic, or felt something that fights the feeling it is meant to give, or could take a tale about somebody else for {host}'s, the guest's or their family's own.
 - When got is false, make the thumbnail clear, so that the next stranger gets it in a second. Give ONLY what has to change:
-   - hook, accent and lines, when the words are the trouble: at most {max_words} words, plain and concrete, true to the clip, in English. It
+   - hook, accent and lines, when the words are the trouble: at most {max_words} words, plain and concrete, true to the clip, in simple English. It
      names the thing it is about: the name of a song, film, book or show goes in quote marks and counts as one word (“3 Peg” written in 5
      minutes), spelled as on the thumbnail. It has to sound like something a person would say out loud, with no word missing. accent: its
      one payoff word, copied from it (a name in quote marks is taken whole). lines: the hook broken into 2 or 3 short lines the way one would
@@ -90,7 +91,8 @@ def look(cid: str, work: Path, only=None) -> dict[int, dict]:
                 sure = max(1, min(5, round(float(x.get("sure")))))
             except (TypeError, ValueError):
                 sure = 3
-            out[n] = {"about": about, "sure": sure, "unclear": str(x.get("unclear") or "").strip()[:200]}
+            out[n] = {"about": about, "sure": sure, "unclear": str(x.get("unclear") or "").strip()[:200],
+                      "feels": str(x.get("feels") or "").strip()[:60]}
     return out
 
 
@@ -120,7 +122,9 @@ def _judge(cid: str, work: Path, seen: dict[int, dict]) -> dict[int, dict]:
             own = " (the editor's own words)" if o.get("own_words") else ""
             what = (o.get("moment") or {}).get("what")
             items.append(f'- Thumbnail {o["n"]} says "{o["hook"]}"{own}.{_shows(o)}' + (f" Its moment: {what}" if what else "")
-                         + f'\n  The viewer: "{s["about"]}" (sure: {s["sure"]} of 5).' + (f' Unclear to them: {s["unclear"]}.' if s["unclear"] else ""))
+                         + (f" It is meant to make people feel: {o['emotion']}." if o.get("emotion") else "")
+                         + f'\n  The viewer: "{s["about"]}" (sure: {s["sure"]} of 5).' + (f' Unclear to them: {s["unclear"]}.' if s["unclear"] else "")
+                         + (f' It made them feel: {s["feels"]}.' if s.get("feels") else ""))
     template = templates.of(c["options"][0])
     ask = PICTURES[template] + story.ASK.format(stories=", ".join(story.STORIES), host=cc.host()) if template == "prints" else \
         PICTURES[template] + templates.FULL_ASK.format(host=cc.host()) if template == "full" else "nothing else: this design has no pictures."
@@ -192,7 +196,7 @@ def _keep(cid: str, seen: dict[int, dict]) -> None:
 def said_of(o: dict) -> dict | None:
     """What the stranger said about this cover as it looks now, for the page."""
     v = o.get("viewer")
-    return {k: v[k] for k in ("about", "sure", "unclear", "got")} if v and v.get("of") == o.get("youtube_draft") else None
+    return {k: v.get(k) or "" if k == "feels" else v[k] for k in ("about", "sure", "unclear", "got", "feels")} if v and v.get("of") == o.get("youtube_draft") else None
 
 
 def _change(cid: str, work: Path, todo: dict[int, dict]) -> None:

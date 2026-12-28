@@ -664,7 +664,7 @@ def test_what_cannot_be_done_is_said_and_nothing_else_happens(cc, pictured, monk
     monkeypatch.setattr(reel_broll, "from_commons", lambda *a, **k: [])
     monkeypatch.setattr(cc, "_ask", Says(cc, {"changes": [
         {"n": 1, "what": "guest_photo", "photo": him},                                         # not the guest's photo
-        {"n": 1, "what": "words", "hook": "this is far too many words", "accent": "many"},     # breaks the rule
+        {"n": 1, "what": "words", "hook": "this is far too many words for it", "accent": "many"},     # breaks the rule
         {"n": 1, "what": "left_picture", "show": "a yeti", "search": "yeti", "who": ""},       # nothing found
         {"n": 1, "what": "colours", "colours": "pink"}, {"n": 9, "what": "arrow", "on": False}, "nonsense"],
         "cannot": ["Himeesh can't smile on this one: there is no smiling photo"]}))
@@ -673,7 +673,7 @@ def test_what_cannot_be_done_is_said_and_nothing_else_happens(cc, pictured, monk
     for a, b in zip(before, c["options"]):
         _same_except(a, b)
     assert c["status"] == "ready" and c["message"].startswith("Nothing was changed. Not done: ")
-    for part in ("no smiling photo", "No photo of Dean Graziosi fits", "at most 5", "a yeti"):
+    for part in ("no smiling photo", "No photo of Dean Graziosi fits", "at most 7", "a yeti"):
         assert part in c["message"], c["message"]
 
 

@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import actions, change_request, derive, drive, search, store
 from . import episodes as new_episode
-from . import activity, carousel_images, clip_covers, clip_covers_earlier, crossep, episode_delete, guest_words, media, production_replace, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
+from . import activity, carousel_images, clip_covers, clip_covers_earlier, clip_covers_texts, crossep, episode_delete, guest_words, media, production_replace, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
 from .engine import auto as engine_auto, orchestration as engine_orch, production as engine_prod, settings as engine_settings
 from .engine import dryrun as engine_dryrun, merge as engine_merge, plan as engine_plan, runner as engine_runner
 
@@ -799,6 +799,12 @@ def covers_make_all():
     return _covers(clip_covers.make_all_new)
 
 
+@app.post("/api/clip-covers/texts-all")
+def covers_texts_all():
+    """Write the menu of texts for every new clip."""
+    return _covers(clip_covers_texts.write_all)
+
+
 @app.post("/api/clip-covers/settings")
 def covers_settings(body: dict = Body(...)):
     return _covers(clip_covers.set_settings, inbox_path=body.get("inbox"), style=body.get("style"), brand=body.get("brand"),
@@ -854,6 +860,29 @@ def covers_earlier_name(kid: str, body: dict = Body(...)):
 @app.post("/api/clip-covers/earlier/{kid}/remove")
 def covers_earlier_remove(kid: str):
     return {"kept": _covers(clip_covers_earlier.forget, kid)}
+
+
+@app.post("/api/clip-covers/{cid}/texts")
+def covers_texts(cid: str, body: dict = Body(default={})):
+    """Write texts for a clip to choose from, or more of them (feedback: what the editor thought of the ones before)."""
+    return _covers(clip_covers_texts.write, cid, str(body.get("feedback") or ""))
+
+
+@app.post("/api/clip-covers/{cid}/texts/add")
+def covers_texts_add(cid: str, body: dict = Body(...)):
+    """A text the editor typed goes on the menu, with one of the clip's stories."""
+    return _covers(clip_covers_texts.add, cid, str(body.get("text") or ""), str(body.get("direction") or ""))
+
+
+@app.post("/api/clip-covers/{cid}/mockups")
+def covers_mockups(cid: str, body: dict = Body(...)):
+    return _covers(clip_covers_texts.mock_up, cid, [str(x) for x in body.get("ids") or []])
+
+
+@app.post("/api/clip-covers/{cid}/final")
+def covers_final(cid: str, body: dict = Body(...)):
+    """The finished thumbnails for the mockups the editor chose."""
+    return _covers(clip_covers_texts.finish, cid, [str(x) for x in body.get("ids") or []])
 
 
 @app.post("/api/clip-covers/{cid}/make")

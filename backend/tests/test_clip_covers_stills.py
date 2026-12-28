@@ -302,7 +302,8 @@ def test_a_clip_without_a_clear_face_still_gets_covers(cc, cs, bot, video, monke
     cid = _add(cc, video, "voice only")
     cc.make(cid, background=False)
     c = cc.get(cid)
-    assert c["status"] == "ready" and "wasn't seen clearly" in c["message"] and c["guest"] == ""
+    assert c["status"] == "ready", c["message"]
+    assert "wasn't seen clearly" in c["message"] and c["guest"] == ""
 
     def broken(*a):
         raise cc.CoverProblem("The clip's video can't be read.")

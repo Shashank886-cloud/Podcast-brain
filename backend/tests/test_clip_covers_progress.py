@@ -147,7 +147,7 @@ def test_the_page_gets_it_at_every_step(cc, pr, monkeypatch):
     cid = cc.load()["clips"][0]["id"]
     cc.make(cid, background=False)
     assert cc.get(cid)["status"] == "ready", cc.get(cid)["message"]
-    assert [m for m, _ in seen][:3] == ["Writing down what is said in the clip…"] * 3 and any("planning three covers" in m for m, _ in seen)
+    assert [m for m, _ in seen][:3] == ["Writing down what is said in the clip…"] * 3 and any("planning the covers" in m for m, _ in seen)
     shares, left = [p["share"] for _, p in seen], [p["left"] for _, p in seen]
     assert shares == sorted(shares) and 0 < shares[0] < shares[-1] < 1 and left[-1] < left[0] and min(left) > 0
     c = cc.status()["clips"][0]

@@ -473,7 +473,7 @@ def pictured(cc, monkeypatch, tmp_path, tmp_path_factory):
         p = _plan(cc)
         for i, o in enumerate(p["options"]):
             o["left_picture"]["search"], o["right_picture"]["search"] = f"left {i}", f"right {i}"
-            o["story"] = "failure to success" if i == 0 else "two sides"
+            o["story"] = "failure to success" if i == 0 else "beginning to result"
         monkeypatch.setattr(cc, "_ask", FakeClaude(cc, [p]))
         cid = cc.load()["clips"][0]["id"]
         cc.set_makes(cid, "youtube")
@@ -487,7 +487,7 @@ def test_each_cover_gets_its_own_two_pictures(cc, pictured, monkeypatch):
     c = cc.get(pictured)
     files = [o[s]["file"] for o in c["options"] for s in ("left", "right")]
     assert len(set(files)) == 6 and all((cc.root() / f).is_file() for f in files)
-    assert [o["arrow"] for o in c["options"]] == [True, False, False]
+    assert [o["arrow"] for o in c["options"]] == [True, True, True]
     assert c["backdrop"]["looked"] == ["youtube"] and c["backdrop"]["scene"] == []    # no reel cover: no reel picture made
     c = cc.pick(pictured, 1)
     text = next(cc.final_dir().glob("*credits.txt")).read_text()

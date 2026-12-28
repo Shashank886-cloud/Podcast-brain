@@ -116,7 +116,7 @@ def _plan(cc, hooks=("World War 3?", "Putin's real plan", "Nobody saw this")):
             "backdrop": {"famous": ["Vladimir Putin"], "scene": "a nuclear mushroom cloud over a dark city", "scene_search": "nuclear explosion"},
             "options": [{"moment": {"time": when, "until": "", "what": "x"}, "guest_face": "serious", "host_face": "thoughtful",
                          "layout": lay, "hook": h, "accent": h.split()[-1], "host_photo": him[0] if lay != "solo" else "",
-                         "guest_photo": dean[0], "why": "fear", "story": "two sides",
+                         "guest_photo": dean[0], "why": "fear", "story": "beginning to result",
                          "left_picture": {"show": "an empty city street at night", "articles": ["Street"],
                                           "search": ["empty street"], "who": "", "from": "x"},
                          "right_picture": {"show": "a closed bunker door", "articles": ["Bunker"],

@@ -634,6 +634,10 @@ function TextChoice({ x, story, on, full, onTick }: { x: R; story: R; on: boolea
         <input type="checkbox" checked={on} disabled={full && !on} onChange={onTick} className="mt-1 h-4 w-4 shrink-0 accent-[var(--color-accent-strong)]" />
         <span className="min-w-0">
           <span className="block break-words font-display text-[17px] font-bold leading-tight">{x.hook}</span>
+          {x.change && <span className="mt-1.5 block" data-testid="fits-change">
+            <span className="inline-flex items-center gap-1 rounded-full border border-accent bg-canvas px-2 py-0.5 text-[12px] font-semibold"><Check size={12} aria-hidden />Fits the transformation template</span>
+            <span className="mt-1 block text-[12.5px]">{story.left && story.right ? `From ${story.left} to ${story.right}. ` : ''}<span className="text-muted">This is the “Two photos” template.</span></span>
+          </span>}
           <span className="mt-1 block text-[12.5px] text-muted">
             <span className="font-semibold text-ink">{x.typed ? 'Your text' : <span className="inline-block first-letter:uppercase">{story.emotion}</span>}</span>{x.score ? <span title="Claude's own opinion out of 100, not a prediction of views"> · Claude's score {x.score}</span> : ''}
           </span>
@@ -728,7 +732,7 @@ function TextMenu({ c, d, act }: { c: R; d: R; act: ReturnType<typeof useAct> })
                       <input type="checkbox" checked={on} disabled={!on && chosen.length >= FINAL} onChange={() => setPicked(flip(chosen, m.id))} className="mt-0.5 h-4 w-4 shrink-0" />{m.hook}
                     </span>
                   </label>
-                  <p className="mt-0.5 text-[12.5px] text-muted">{m.direction}: {m.emotion}</p>
+                  <p className="mt-0.5 text-[12.5px] text-muted">{m.direction}: {m.emotion}{m.youtube_draft && d.templates?.[m.template] ? ` · ${d.templates[m.template].label}` : ''}</p>
                   {m.note && <p className="mt-1 text-[12.5px] font-semibold text-warn-fg">{m.note}</p>}
                   {m.listen && <p className="mt-1 text-[12.5px] font-semibold text-warn-fg">Listen to this part before you use it: the words there were hard to hear.</p>}
                 </li>

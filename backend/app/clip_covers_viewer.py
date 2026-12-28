@@ -50,7 +50,8 @@ For each thumbnail:
      names the thing it is about: the name of a song, film, book or show goes in quote marks and counts as one word (“3 Peg” written in 5
      minutes), spelled as on the thumbnail. It has to sound like something a person would say out loud, with no word missing. accent: its
      one payoff word, copied from it (a name in quote marks is taken whole). lines: the hook broken into 2 or 3 short lines the way one would
-     say it, the accent on a line of its own.
+     say it, the accent on a line of its own. The viewer stays at stake, never news about the guest, and on a "Two photos" thumbnail
+     the words still tell its change.
    - {ask}
 - When got is true, the words stay. But when they couldn't make out one of its pictures, or a picture only shows the guest's face a second time,
   give a better picture for that place, and nothing else.
@@ -121,20 +122,21 @@ def _judge(cid: str, work: Path, seen: dict[int, dict]) -> dict[int, dict]:
         if s:
             own = " (the editor's own words)" if o.get("own_words") else ""
             what = (o.get("moment") or {}).get("what")
-            items.append(f'- Thumbnail {o["n"]} says "{o["hook"]}"{own}.{_shows(o)}' + (f" Its moment: {what}" if what else "")
+            items.append(f'- Thumbnail {o["n"]} ("{templates.TEMPLATES[templates.of(o)]["label"]}" design) says "{o["hook"]}"{own}.{_shows(o)}' + (f" Its moment: {what}" if what else "")
                          + (f" It is meant to make people feel: {o['emotion']}." if o.get("emotion") else "")
                          + f'\n  The viewer: "{s["about"]}" (sure: {s["sure"]} of 5).' + (f' Unclear to them: {s["unclear"]}.' if s["unclear"] else "")
                          + (f' It made them feel: {s["feels"]}.' if s.get("feels") else ""))
-    template = templates.of(c["options"][0])
-    ask = PICTURES[template] + story.ASK.format(stories=", ".join(story.STORIES), host=cc.host()) if template == "prints" else \
-        PICTURES[template] + templates.FULL_ASK.format(host=cc.host()) if template == "full" else "nothing else: this design has no pictures."
+    designs = [t for t in PICTURES if any(templates.of(o) == t and o["n"] in seen for o in c["options"])]
+    asks = {"prints": story.ASK.format(stories=", ".join(story.STORIES), host=cc.host()), "full": templates.FULL_ASK.format(host=cc.host())}
+    ask = "\n   - ".join((f'For a "{templates.TEMPLATES[t]["label"]}" thumbnail: ' if len(designs) > 1 else "") + PICTURES[t] + asks[t] for t in designs) \
+        or "nothing else: this design has no pictures."
     folder = work / "plan"
     templates._transcript(c, folder)
     about = (plan.get("subject") or {}).get("is")
     try:
         reply = cc._json(cc._ask(folder, JUDGE.format(
             host=cc.host(), subject=f"The clip is about {about}." if about else "", items="\n".join(items), max_words=cc.MAX_WORDS, ask=ask,
-            shape=", " + templates.SHAPE[template] if template != "quote" else "")))
+            shape="".join(", " + templates.SHAPE[t] for t in designs))))
     except cc.CoverProblem:
         return {}
     out = {}

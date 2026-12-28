@@ -19,11 +19,16 @@ Shashank, 2026-12-28, about three covers that were correct and left people cold 
 - **The words, both faces and the pictures say the same feeling.** A relaxed smile beside a story of rejection says nothing. A picture that only repeats a word of the headline is wasted.
 - **Find the person in the story.** A pizza boy who made a whole state cry is a story; that he inspired a song is trivia.
 
+## Then: is the viewer at stake?
+Shashank, 2026-12-28, about "No advice for younger me": "the text should put mass appeal first always". People who don't know the guest don't care about news of the guest. They click when it is about their own life, or when a star says what they feel themselves: "this happens to them too?"
+- "You celebrate everyone except yourself", "Would younger you be proud?", "I wish 20-year-old me knew this" (only when the guest means that).
+- Not "No advice for younger me" or "His reject became my hit". Turn it round to what it means for the viewer.
+- **The pictures send the message with what people already know:** a star, a brand, a product, a film's actor. Foreigners who love India are Coldplay, not a lamp on a river. A famous face only when the clip speaks of them or they are a well-known example of exactly what the words say, and a viewer gets it in a second. Shah Rukh Khan on "Would younger you be proud?" was wrong: nobody spoke of him. The guest's own childhood photo is right.
+
 ## The words: the golden rule
 His master prompt for thumbnail texts (text_prompt.md) comes first wherever the two say different things.
 - **3 to 5 words; up to 7 only when that is clearer.** The name of a song, film, book or show goes in quote marks and counts as one word (“3 Peg”).
 - **Plain and concrete.** Name the thing, tell a small story, leave its question open:
-  - "Another singer rejected “3 Peg”", "A pizza boy made Punjab cry"
   - **A question the clip answers:** "World War 3?", "Why Dhoni said no"
   - **What is at stake:** "₹50 crore gone", "He lost his voice"
   - **A figure or a detail:** "Age 19, broke", "3 AM habit"
@@ -77,7 +82,7 @@ two pictures: see below.)
 
 ## The YouTube thumbnail: the designer's master prompt
 Read master_prompt.md. It describes the "Two photos" template; the two others are below. The bot draws the thumbnail, so its look is fixed: the guest on the left, Himeesh on the right, both real photos in their own studio, the headline in the middle in bold condensed capitals, and two supporting pictures at the bottom. The theme is Shashank's (four example thumbnails, 2026-12-23): both faces close and large, one huge payoff word, a red box behind it or behind the first line, a brush stroke under the words, and two tilted photo prints that tell the story, joined by a hand-drawn arrow. You decide what goes in it:
-- **The story (section 7).** All four examples tell a change, so look for one first: failure to success, old to new, middle class to wealth, rejection to success, movie to real life, or how something began and what came of it (an empty page, then the party the song became). Then the left picture is the "before" (shown in black and white), the right one the "after", and an arrow joins them. If the clip tells no such change, don't invent one: use "two sides", the two concrete things the clip is about.
+- **The story (section 7).** All four examples tell a change, so look for one first: failure to success, old to new, middle class to wealth, rejection to success, movie to real life, or how something began and what came of it (an empty page, then the party the song became). Then the left picture is the "before" (shown in black and white), the right one the "after", and an arrow joins them. This template is ONLY for such a change (Shashank, 2026-12-28). If the clip tells none, don't invent one: say "two sides", and that cover gets the "Full picture" template.
 - **The two pictures.** Each is about 2 cm wide on a phone, so one clear subject: a place, an object, an event, an achievement. Name what a photographer could point a camera at ("a steel glass of whisky on a bar", "the Golden Temple at night"), not a feeling. Real photographs are looked for first, because the thumbnail must not look AI-made, so prefer things that have been photographed. Read together with the hook, the two must tell the story in a second.
 - **Real people (section 3).** Only real photos, never redrawn, never AI. A famous guest belongs in the story: ask for a real photo of them at another moment (an award, a premiere, on stage), best as the "after". Free ones are found by their name, and their face is checked. A film still or a childhood photo of the guest has to come from the editor: if the story needs one, name it plainly in "show" with the person in "who", and the editor will be asked for it.
 - **Headlines.** The show's own rules above still count: 3 to 5 words, 7 at most, in simple English (the prompt's Hinglish is for talking with the editor, not for the thumbnail).
@@ -85,7 +90,7 @@ Read master_prompt.md. It describes the "Two photos" template; the two others ar
 ### The other two templates
 Shashank chose them on 2026-12-23. The editor picks a template before the covers are made and can switch any finished thumbnail, which keeps its words. So give every option the pictures for both designs that have some, and take the most care over the template that is asked for.
 - **One quote** (only when it is asked for): the guest alone, close up, with their own words large beside them, in quote marks and with their name underneath. The marks are a promise: only what the guest really says in the clip, never Himeesh's words, never a better version of theirs. Said in English: word for word. Said in Hindi or Punjabi: a faithful translation. The word limit counts here too, so look for the short, personal lines: a belief, a refusal, a confession ("My life, my decision."). The console looks the line up in the transcript, and a quote it can't find is thrown away.
-- **Full picture:** one photo fills the whole thumbnail behind the two of them, and the hook stands at the bottom on two lines, the second on yellow. Only the middle of the picture is seen, so it is one thing, or a row of the same thing, large and in strong colours: string puppets for "Who controls your life?". Never a place or an event: a wedding or a stadium behind them would say they were there, and they weren't. The hook works best when both lines are short.
+- **Full picture:** one photo fills the whole thumbnail behind the two of them, and the hook stands at the bottom on two lines, the second on yellow. Only the middle of the picture is seen, so it is one person everybody knows (a real photo, close up), one thing, or a row of the same thing, large and in strong colours: string puppets for "Who controls your life?". Never a place or an event: a wedding or a stadium behind them would say they were there, and they weren't. The hook works best when both lines are short.
 
 ## Layouts (the reel cover)
 - **duo:** Himeesh and the guest together, big, at the bottom. This is the default for most clips.

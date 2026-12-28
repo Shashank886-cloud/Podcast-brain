@@ -79,7 +79,7 @@ def _plan(cc):          # noqa: F811 - like test_clip_covers._plan, for a guest 
     return {"mood": "serious", "pillar": "other", "why": "why", "line": "line", "guest": guest,
             "backdrop": {"famous": [], "scene": "", "scene_search": ""},
             "options": [{"layout": "duo", "hook": h, "accent": h.split()[-1], "host_photo": (him or [""])[0], "guest_photo": (them or [""])[0],
-                         "why": "x", "story": "two sides", "left_picture": pic, "right_picture": pic} for h in ("He lost it", "Nobody saw this", "What happened next")]}
+                         "why": "x", "story": "beginning to result", "left_picture": pic, "right_picture": pic} for h in ("He lost it", "Nobody saw this", "What happened next")]}
 
 
 def _add(cc, video: Path, name: str) -> str:

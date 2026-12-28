@@ -709,3 +709,57 @@ def test_a_cover_saved_before_this_keeps_its_credits(cc, tp, made, monkeypatch):
     tp.change(made, 1, "quote", background=False)
     cc.save_covers(made, [1])
     assert next(cc.final_dir().glob("*credits.txt")).read_text().count("A. Person") == 2
+
+
+# ------------------------------------------------------------------ two photos only for a change, and what everybody knows
+
+def test_two_photos_only_for_a_transformation(cc, tp, monkeypatch, tmp_path):
+    """Shashank, 2026-12-28: "We need to make sure this template is ONLY used in texts that show transformation of some kind"."""
+    _online(monkeypatch, tmp_path)
+    _people(cc)
+    _clip(cc)
+    cc.check_inbox()
+    cc.scan_photos()
+    p = _plan(cc)
+    big = {"show": "a big red radio", "articles": ["Radio"], "search": ["radio"], "who": "", "from": "x"}
+    for i, o in enumerate(p["options"]):
+        o.update(story="old to new" if i == 1 else "two sides", full_picture=big)
+    fake = FakeClaude(cc, [p])
+    monkeypatch.setattr(cc, "_ask", fake)
+    cid = cc.load()["clips"][0]["id"]
+    cc.set_makes(cid, "youtube")
+    cc.make(cid, background=False)
+    c = cc.get(cid)
+    assert c["status"] == "ready", c["message"]
+    assert [tp.of(o) for o in c["options"]] == ["full", "prints", "full"]
+    assert [[s for s in ("left", "right", "full") if o[s]] for o in c["options"]] == [["full"], ["left", "right"], ["full"]]
+    judge = next(t for t in fake.asked if "A viewer who knows nothing" in t)
+    assert 'For a "Two photos" thumbnail' in judge and 'For a "Full picture" thumbnail' in judge
+    # the editor can still choose it by hand, and is told
+
+    cc.draw_option(cid, 1, {"template": "prints"})
+    assert "meant for texts that show a change" in tp._done(cid, 1, "ready", []) and "meant for" not in tp._done(cid, 2, "ready", [])
+
+
+def test_a_known_person_can_be_the_full_picture_but_never_ai(cc, tp, monkeypatch):
+    from app import clip_covers_story as story
+    assert story.wanted({"show": "Chris Martin singing", "who": "Chris Martin", "scene": "Chris Martin on a stage"})["scene"] == ""
+    here = ("Sharry Mann", "Himeesh")
+    lamp = {"id": "1-full-aa", "show": "a lamp", "who": "", "scene": "a lamp", "wide": True}
+    new = story._instead(lamp, {"show": "Chris Martin singing", "who": "Chris Martin", "articles": ["Chris Martin"], "search": []}, here, False)
+    assert new["who"] == "Chris Martin" and new["scene"] == ""
+    assert story._instead(lamp, {"show": "a singer", "who": "Sharry Mann", "articles": ["x"], "search": []}, here, False)["who"] == ""
+    monkeypatch.setattr(story, "_made", lambda *a: pytest.fail("AI never draws a real person"))
+    monkeypatch.setattr(story, "_photographs", lambda *a: [])
+    monkeypatch.setattr(story, "_check", lambda need, found, d, suggest="": ({}, {}))
+    assert story.look([new], cc.root() / "work" / "t", here) == {"1-full-aa": []}
+
+
+def test_a_known_person_may_be_on_an_upright_photo(cc, monkeypatch, tmp_path):
+    """Every good free photo of Shah Rukh Khan is upright, so an AI trophy stood there instead (clip 9)."""
+    from app import clip_covers_story as story
+    _online(monkeypatch, tmp_path, size=(1280, 1700))
+    p = {"id": "1-full-aa", "show": "a star singing", "articles": ["Singer"], "search": ["singer"], "wide": True, "from": ""}
+    d = cc.root() / "work" / "t"
+    d.mkdir(parents=True)
+    assert story._photographs({**p, "who": "A Star"}, d, story._Free()) and not story._photographs({**p, "who": ""}, d, story._Free())

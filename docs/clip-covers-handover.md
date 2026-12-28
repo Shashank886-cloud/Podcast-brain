@@ -15,6 +15,9 @@ The show: a podcast whose host is always **Himeesh Madaan**; the guest changes p
 **Newest change (2026-12-28):** the feeling comes first, and the editor chooses. Podcast Brain writes a menu of texts for a clip, draws mockups of
 the ones that are ticked, and finishes up to three of those. See "The menu of texts" below.
 
+**2026-12-28, later that day:** three rules from Shashank's look at the first finished thumbnails: the viewer is at stake, pictures of what everybody
+knows, and "Two photos" only for a change. See "Three rules from the first finished ones" below.
+
 **2026-12-24:** the subject comes first. After a voice note from the podcast team's head and a day of research, a
 thumbnail has to show what the clip is really about, and a "stranger" looks at each finished one. See "What a thumbnail has to do" below.
 
@@ -109,6 +112,14 @@ and then, we make the final 3 thumbnails". `clip_covers_texts.py`:
 pictures looked for, only for what the clip is for (`formats_of`). Switching it later takes the other format off the mockups and draws the new one (`only_wanted`). The switch at the
 top of the page also reaches clips that are listed but not started, unless the clip was set by itself (`makes_own`).
 
+### Three rules from the first finished ones (Shashank, 2026-12-28)
+
+| Rule | His words | How |
+|---|---|---|
+| **The viewer is at stake, not the guest** | "the text should put mass appeal first always ... when we bring the viewer in as the stake, there is a higher chance of getting clicks ... "Oh This happens to sherry mann too??" that emotion" | `clip_covers.MASS_APPEAL`, in the menu's and the plan's question. Each text says what a viewer thinks about their own life (`viewer`); one that is only about the guest is thrown away (`checked`). It still has to be what the clip says |
+| **Pictures of what people know** | "visually send a message using things that are popular, people that are popular, companies that people know of" (Coldplay, not a lamp, for "Why foreigners never leave India") | `clip_covers_story.KNOWN`. A famous person only when the clip speaks of them or they are a well-known example of exactly what the words say, clear in one second ("why did we use sharukh khan?", about one nobody had mentioned); else the guest's own photo from then, or the real thing. They may fill the Full picture: always a real, free photo with its credit, never AI, nobody who doesn't fit the words, no politicians or religious leaders |
+| **"Two photos" ONLY for a transformation** | "We need to make sure this template is ONLY used in texts that show transformation of some kind" | Each cover has its own template (`fitting`): with "Two photos" chosen, one whose story is "two sides" gets Full picture, in the mockups too. On the menu a text counts when its direction has a change (`story`) and its words are about it (`change`); such a text says **Fits the transformation template** on the menu, with what changes from what to what ("there should be something that tells me"). Someone can still switch a finished thumbnail by hand, and the page says it doesn't suit |
+
 Covers that are there stay on the page during all three steps, also when a step fails (`editing`). `want` ("texts" or "covers") says which job goes on after the page asked who
 the host is. **Skip the menu** still makes three covers in one go, by the same word rules.
 
@@ -140,7 +151,7 @@ sources), asked for samples first, corrected them, and said "great". What came o
 | **They look at each other:** "it should be a rule of thumb ... if the frames allow". Not at the camera, not up, down or away | `turn` (measured), `looks_over`, `ordered_photos`; such a pick goes back to Claude while there are better ones |
 | **The HM logo is their file,** "this is our branding, it should remain like this only": black on white, never redrawn | `HM` is traced from it; `hm_plate` puts it on a white plate in all three templates |
 | **The frame stands at the very edge** | `_frame`, `FRAME` |
-| **Two photos always has two,** which tell the story together (how it began, what came of it) | `told`; a place that stays empty is made with AI, then looked for twice more, the last time as something plain |
+| **Two photos only for a change** (2026-12-28, `fitting`); the others get Full picture. **It always has two,** which tell the story together (how it began, what came of it) | `told`; a place that stays empty is made with AI, then looked for twice more, the last time as something plain |
 | **Never a guessed face.** A sample went out with a face far too large, behind the words, because no face was found in a half-copied photo and its place was guessed | `_person` and `_place_person` leave such a photo out; `ordered_photos` never offers it |
 | **Every finished thumbnail is looked at:** both faces in place and the same size, nothing over them, looking at each other | `looked_at` ("faces" in the checks); `_fit_photos` swaps a photo that fails |
 
@@ -205,7 +216,7 @@ thumbnails where the user can change the design".
 |---|---|---|
 | **Two photos** (`prints`, the default) | The master prompt's thumbnail in the theme above | Unchanged: covers from before there were templates count as this one, and it draws the same pixels |
 | **One quote** (`quote`) | The guest alone, close up on the right, beside the words, the main one in yellow, their name below | Covers **made** in it get lines the guest **really says**: `was_said` looks each up in the transcript, and Hindi may be translated, faithfully. **Quote marks only stand around what the guest says** (`checked`). A cover switched to it keeps its own text: Claude looks once whether the guest says it (`ask_whether_said`), and if not there are no marks |
-| **Full picture** (`full`) | One picture behind them both, the headline at the bottom, its end on yellow | The picture is a **thing, never a place or an event**: a wedding behind them would say they were there. Claude judges it with what the heads and words cover greyed out (`covered`). A grainy photo is calmed (`_calmed`), and faces in it never make the bot zoom in |
+| **Full picture** (`full`) | One picture behind them both, the headline at the bottom, its end on yellow | The picture is a **thing or one person everybody knows (a real photo), never a place or an event**: a wedding behind them would say they were there. Claude judges it with what the heads and words cover greyed out (`covered`). A grainy photo is calmed (`_calmed`), and faces in it never make the bot zoom in |
 
 - **Before making:** the menu on the page sets it for every clip that has no template of its own (`settings.template`); the drop-down on a
   clip sets it for that clip (`choose`). What counts is what was chosen when Make covers was pressed.

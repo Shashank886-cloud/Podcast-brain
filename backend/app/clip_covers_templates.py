@@ -3,11 +3,12 @@ template which we are using right now, I want you to build these templates in po
 ... where the user can choose a template before the images are generated and once the images are generated, there should be a
 drop down menu in individual thumbnails where the user can change the design if they want to".
 
-- "Two photos" is the one used so far (clip_covers_youtube.py draws it): both of them, a headline, two tilted prints.
+- "Two photos" is the one used so far (clip_covers_youtube.py draws it): both of them, a headline, two tilted prints. Only for a text that tells
+  a change (fitting): "We need to make sure this template is ONLY used in texts that show transformation of some kind" (Shashank, 2026-12-28).
 - "One quote": the guest alone, close up on the right, beside the words. Covers made in it get the guest's own words, taken from the
   transcript and checked against it. Quote marks only stand around what the guest really says.
 - "Full picture": one picture fills the thumbnail behind them both, with the headline at the bottom, its end on yellow. The picture
-  is always a thing, never a place or an event: a wedding behind them would say they were there.
+  is a thing or somebody everyone knows, never a place or an event: a wedding behind them would say they were there.
 
 The template is chosen on the page (settings), can be another one for one clip, and can be changed on each finished thumbnail.
 That changes the design only: the text and the photos stay. A picture the new design needs and the cover doesn't have yet is found then.
@@ -25,11 +26,12 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageOps
 
 from . import clip_covers as cc
+from . import clip_covers_story
 from . import clip_covers_youtube as yt
 
 W, H = yt.W, yt.H
 TEMPLATES = {
-    "prints": {"label": "Two photos", "about": "Both of them, a big headline and two photo prints that tell the story. The one used so far."},
+    "prints": {"label": "Two photos", "about": "Both of them, a big headline and two photo prints: before and after. Only for texts that show a change; the others get Full picture."},
     "quote": {"label": "One quote", "about": "The guest alone, close up, beside their own words from the clip."},
     "full": {"label": "Full picture", "about": "One strong picture fills the thumbnail behind both of them, with the headline at the bottom."},
 }
@@ -82,6 +84,14 @@ def for_clip(c: dict, st: dict | None = None) -> str:
     return mine if mine in TEMPLATES else DEFAULT
 
 
+CHANGES = tuple(k for k, change in yt.STORIES.items() if change)      # the stories that are a transformation
+
+
+def fitting(o: dict, template: str) -> str:
+    """The template this cover gets when the clip's is `template`: two photos only when it tells a change, else one full picture."""
+    return "full" if template == "prints" and o.get("story") not in CHANGES else template
+
+
 def known(template: str) -> str:
     if template not in TEMPLATES:
         raise cc.CoverProblem(f"Choose one of the templates: {', '.join(v['label'] for v in TEMPLATES.values())}.")
@@ -103,7 +113,8 @@ def choose(cid: str, template: str) -> dict:
 
 # ------------------------------------------------------------------ what each template needs from Claude
 
-FOCUS = {"prints": "so the story and its two pictures are what people will see",
+FOCUS = {"prints": "so the story and its two pictures are what people will see. It is only for covers that tell a transformation, so look for those first; "
+                   "an option whose story is \"two sides\" gets the \"Full picture\" design, and its full_picture is what people will see",
          "quote": "so the three quotes are what people will see: find the strongest lines the guest says",
          "full": "so full_picture is what people will see, with the hook under it on two short lines (the second stands on yellow and has "
                  "room for about 12 letters)"}
@@ -118,15 +129,16 @@ QUOTE_ASK = """quote: {{"words": "...", "accent": "...", "from": "..."}}, for th
      Short and personal is strongest: a belief, a refusal, a confession. Every option has a different one."""
 FULL_ASK = """full_picture: {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "scene": "", "from": "..."}}, filled in like left_picture
      (show: exactly what is in the picture; articles: 3 to 5 exact titles of English Wikipedia articles whose own photos show it; search: 2
-     searches of 1 or 2 plain English nouns; scene: ALWAYS, the picture that would tell this moment best, described exactly for an AI picture
+     searches of 1 or 2 plain English nouns; who: the full name when it is a real person, else ""; scene: ALWAYS, unless it is a real person, the picture that would tell this moment best, described exactly for an AI picture
      maker: the one thing in the middle, what is behind it, the light, dark and moody around it; from: the words in the transcript it comes
      from), for the "Full picture" design: ONE wide
      photo fills the whole thumbnail behind the guest and {host}, with the hook under it. Their heads cover the left and the right
      third and the words the bottom, so only the middle is seen.
-       * One thing, or a row of the same thing, large and in strong colours, that tells the story with the hook in half a second
-         ("Rajasthani string puppets in a row" for "Who controls your life?").
-       * A THING, never a place or an event: no wedding, stadium, temple, street or office. A real place behind them would say they
-         were there. No people in it, no text.
+       * """ + clip_covers_story.KNOWN + """
+       * One person everybody knows, or one thing or a row of the same thing, large and in strong colours, that tells the story with the hook in
+         half a second ("Rajasthani string puppets in a row" for "Who controls your life?").
+       * Never a place or an event: no wedding, stadium, temple, street or office. A real place behind them would say they
+         were there. Nobody else in it, never the guest or {host}, no text. A person: close up and alone, on a stage or at an event of their own.
        * Built from the concrete things that are said, never a worn-out symbol: no chess piece, hourglass, clock, light bulb, crossroads
          or road sign.
      Every option has a different one."""
@@ -350,6 +362,8 @@ def _done(cid: str, n: int, status: str, notes: list[str]) -> str:
     if of(o) == "quote" and not words_on(o)[2]:
         left += (f" They have no quote marks, because {_guest(c)} doesn't say them in the clip." if checked(o) else
                  f" They have no quote marks: Claude couldn't check whether {_guest(c)} says them in the clip.")
+    if of(o) == "prints" and o.get("story") not in CHANGES:
+        left += " This design is meant for texts that show a change, and this one doesn't: Full picture suits it better."
     again = " Download it again to get it in 4K." if status == "picked" else ""
     return f"Cover {n} is now in the \"{TEMPLATES[of(o)]['label']}\" template, with the same words.{left}{again}"
 

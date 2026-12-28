@@ -446,7 +446,8 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
       <div className="mt-2"><Named id={`name-${c.id}-${o.n}`} name={o.name || o.hook} shown={o.name || `“${o.hook}”`} url={`${base}/name`} act={act} /></div>
       {o.name && <div className="text-[13px]">“{o.hook}”</div>}
       {template === 'quote' && o.says?.from && <div className="text-[12.5px] text-muted">Said in the clip: “{o.says.from}”</div>}
-      {template === 'quote' && o.says?.checked && !o.says.quote && <div className="text-[12.5px] text-muted">No quote marks, because {c.guest || 'the guest'} doesn't say this in the clip.</div>}
+      {template === 'quote' && o.says?.checked && !o.says.quote && <div className="text-[12.5px] text-muted">These aren't the guest's exact words in the clip.</div>}
+      {o.name_it && <div className="text-[12.5px] font-semibold text-warn-fg">{o.name_it}</div>}
       {tube && o.viewer && <FirstSight v={o.viewer} />}
       {tube && o.checks?.youtube && <Wrong checks={o.checks.youtube} />}
       {o.checks && <TextChecks checks={Object.fromEntries(Object.entries(o.checks as R).filter(([f]) => shows(c, f === 'instagram' ? 'reel' : 'youtube')))} />}
@@ -474,7 +475,7 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
           <label className="text-[12.5px] font-semibold" htmlFor={`acc-${c.id}-${o.n}`}>{template === 'quote' ? 'The main word, in yellow' : template === 'full' ? 'The main word' : 'The main word, drawn biggest'}</label>
           <input id={`acc-${c.id}-${o.n}`} value={accent} onChange={(e) => setAccent(e.target.value)} className="w-full rounded-lg border border-line bg-canvas p-1.5 text-[13.5px]" />
           {n > d.max_words && <p className="text-[12.5px] text-bad-fg">At most {d.max_words} words.</p>}
-          <p className="text-[12px] text-muted">The name of a song or a film in quote marks, like “3 Peg”, counts as one word. {template === 'quote' ? 'They stand in quote marks with the guest\'s name, so type what the guest says. ' : ''}Words you type are used exactly as they are, in every template and also when you make new covers.</p>
+          <p className="text-[12px] text-muted">The name of a song or a film in quote marks, like “3 Peg”, counts as one word. {template === 'quote' ? 'They stand in double quotes, with the guest\'s name under them. ' : ''}Words you type are used exactly as they are, in every template and also when you make new covers.</p>
           <button disabled={act.busy || n === 0 || n > d.max_words} onClick={async () => { if (await act.run(`${base}/words`, { hook, accent })) setOpen('') }} className={primary}>Save words</button>
         </div>
       )}

@@ -52,7 +52,7 @@ def test_the_logo_is_always_black_on_white(cc, tp, ready):
     assert (a.max(-1) < 20).mean() > 0.12 and (abs(a - a.mean(-1, keepdims=True)) < 2).all()           # nothing but black and white
     c = cc.get(ready)
     o = _with_pictures(cc, c["options"][0])
-    for more, box in (({}, (30, 640, 110, 694)), ({"template": "quote", "hook": "Never again.", "accent": "again."}, (60, 330, 160, 620)),
+    for more, box in (({}, (30, 640, 110, 694)), ({"template": "quote", "hook": "Never again.", "accent": "again."}, (590, 0, 690, 60)),
                       ({"template": "full"}, (480, 0, 800, 50))):
         im = _drawn(cc, c, o, **more)
         assert _near(im, (255, 255, 255), box, 6) > 700 and _near(im, (0, 0, 0), box, 12) > 150, more
@@ -105,8 +105,8 @@ def test_the_two_halves_of_a_closing_quote_mark_never_touch(cc, tp, ready):
         ink = ((a - np.asarray(colour)) ** 2).sum(-1) < 60 ** 2
         n, _, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8), connectivity=8)
         return sum(stats[i, cv2.CC_STAT_AREA] > 60 for i in range(1, n))
-    quote = cc.render(c, {**base, "template": "quote", "hook": "”", "accent": "”"}, 3.0, fmt="youtube")
-    assert pieces(quote, (180, 300, 1800, 1150), YELLOW) == 2                                            # above the bar beside the name
+    quote = cc.render(c, {**base, "template": "quote", "hook": ".", "accent": "."}, 3.0, fmt="youtube")
+    assert pieces(quote, (36, 300, 1800, 1150), YELLOW) == 5                                             # the dot, and the two halves of each mark
     prints = cc.render(c, {**base, "template": "prints", "hook": "Go ”", "accent": "Go", "box": "main", "left": None, "right": None}, 3.0, fmt="youtube")
     without = cc.render(c, {**base, "template": "prints", "hook": "Go .", "accent": "Go", "box": "main", "left": None, "right": None}, 3.0, fmt="youtube")
     words = (1000, 60, 2900, 1000)

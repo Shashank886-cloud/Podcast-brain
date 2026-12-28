@@ -43,7 +43,7 @@ def test_the_template_used_so_far_is_the_default_and_looks_as_it_did(cc, tp, rea
     before = {k: v for k, v in o.items() if k not in ("template", "said", "full")}         # a cover made before there were templates
     assert tp.of(before) == "prints" and tp.of({"template": "nonsense"}) == "prints"
     assert _changed(_drawn(cc, c, before), _drawn(cc, c, o, template="prints", said=QUOTE["said"])) is None
-    assert cc.DRAW_VERSION == 18                                                           # 18: their own logo and the frame at the edge, on every cover
+    assert cc.DRAW_VERSION == 19                                                           # 19: One quote with its logo on top, FT. and double quotes
 
 
 # ------------------------------------------------------------------ one quote
@@ -75,14 +75,14 @@ def test_the_main_word_of_a_quote_has_a_line_of_its_own(tp, words, accent, lines
 
 
 def test_long_and_short_quotes_all_stay_in_their_place_and_read_on_a_phone(cc, tp, ready):
-    c, o = cc.get(ready), cc.get(ready)["options"][0]
-    plain = _drawn(cc, c, o, template="quote", hook="I", accent="I", said={"words": "I", "from": "I"})
+    c, o = {**cc.get(ready), "guest": ""}, cc.get(ready)["options"][0]                     # the name under them moves with the words
+    plain = _drawn(cc, c, o, template="quote", hook="", accent="", said=None)
     for words, accent in (("Manifestation changed everything", "Manifestation"), ("I said no.", "no."), ("Fear is a liar", "liar"),
                           ("They laughed. I stayed.", "stayed.")):
         im, rep = cc.render_checked(c, {**o, "template": "quote", "hook": words, "accent": accent, "said": {"words": words, "from": words}}, 1.0, fmt="youtube")
         assert all(rep[k]["ok"] for k in rep if k != "spacing"), (words, rep)
         x0, y0, x1, y1 = _changed(im, plain)
-        assert x0 >= 60 and x1 <= 620 and y0 >= 38 and y1 <= 690, (words, (x0, y0, x1, y1))
+        assert x0 >= 18 and x1 <= 640 and y0 >= 38 and y1 <= 690, (words, (x0, y0, x1, y1))
 
 
 def test_a_cover_has_one_text_in_every_template(cc, tp):
@@ -93,7 +93,7 @@ def test_a_cover_has_one_text_in_every_template(cc, tp):
         assert {tp.words_on({**o, **more, "template": k})[:2] for k in tp.TEMPLATES} == {("Be the main character", "main")}
 
 
-def test_quote_marks_only_around_what_the_guest_says(cc, tp, ready):
+def test_the_words_always_stand_in_double_quotes(cc, tp, ready):
     o = {"hook": "Be the main character", "accent": "main", "template": "quote"}
     said = {"words": "be the main character", "from": "I wanted to be the main character"}
     assert tp.words_on({**o, "said": said})[2] and not tp.words_on({**o, "said": said, "template": "full"})[2]
@@ -102,10 +102,16 @@ def test_quote_marks_only_around_what_the_guest_says(cc, tp, ready):
     assert tp.words_on({**o, "said": {"words": o["hook"], "from": "", "own": True}})[2]                      # the editor typed it as the quote
     c, x = cc.get(ready), {**cc.get(ready)["options"][0], "template": "quote", "guest_photo": ""}
     with_marks, without = _drawn(cc, c, x, **QUOTE), _drawn(cc, c, x, **{**QUOTE, "said": None})
-    assert _near(with_marks, YELLOW, (60, 50, 140, 125)) > 800 and not _near(without, YELLOW, (60, 20, 140, 160))
-    # without them the words take their place, so nothing looks missing
-    top = [min(y for y in range(720) if _near(im, WHITE, (60, y, 620, y + 1))) for im in (with_marks, without)]
-    assert top[1] < top[0] - 30, top
+    assert _changed(with_marks, without) is None                                                             # Shashank, 2026-12-28: also around our words
+    # the first mark hangs to the left of the words; the logo is at the top in the centre; the guest's name on yellow under the words
+    assert _near(with_marks, WHITE, (12, 60, 66, 400)) > 200
+    assert _near(with_marks, (255, 255, 255), (605, 10, 675, 52)) > 800 and not _near(with_marks, (255, 255, 255), (60, 480, 170, 700))
+    nameless = _drawn(cc, {**c, "guest": "Guest of clip 1"}, x, **QUOTE)
+    box = _changed(with_marks, nameless)
+    assert 60 <= box[0] <= 75 and box[1] > 400 and box[2] < 600
+    # marks that were typed around the words aren't drawn twice, and a name in the text keeps single ones
+    assert tp._quoted([("“YOU DID", False), ("WELL”", True)]) == [("YOU DID", False), ("WELL", True)]
+    assert tp._quoted([("WHO WROTE", False), ("“3 PEG”?", True)]) == [("WHO WROTE", False), ("‘3 PEG’?", True)]
 
 
 # ------------------------------------------------------------------ full picture
@@ -466,12 +472,12 @@ def test_the_text_of_a_quote_stays_too(cc, tp, new_clip, monkeypatch, tmp_path):
         assert tp.words_on(o) == ("I noticed one thing.", "one", template == "quote")
 
 
-def test_the_page_says_why_there_are_no_quote_marks(cc, tp, made, monkeypatch):
+def test_the_page_says_when_it_is_not_a_real_quote(cc, tp, made, monkeypatch):
     fake = FakeClaude(cc, [{"from": "मैंने कल एक गाड़ी खरीदी थी"}, {"from": SAID}])
     monkeypatch.setattr(cc, "_ask", fake)
     c = tp.change(made, 1, "quote", background=False)                                       # Claude names a line nobody says: not taken
-    assert c["message"] == ('Cover 1 is now in the "One quote" template, with the same words. They have no quote marks, because Dean Graziosi '
-                            "doesn't say them in the clip.")
+    assert c["message"] == ('Cover 1 is now in the "One quote" template, with the same words. They stand in quote marks, but Dean Graziosi '
+                            "doesn't say exactly this in the clip.")
     assert c["options"][0]["hook"] in fake.asked[0] and "Dean Graziosi" in fake.asked[0]
     c = tp.change(made, 2, "quote", background=False)
     assert c["message"] == 'Cover 2 is now in the "One quote" template, with the same words.' and tp.words_on(c["options"][1])[2]

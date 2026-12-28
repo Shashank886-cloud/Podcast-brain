@@ -36,7 +36,7 @@ import uuid
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import captions, carousel_images, config, music, store, timing
+from . import captions, carousel_images, config, gpu, music, store, timing
 from .engine import settings as cfg
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -729,6 +729,12 @@ def _run(cmd: list[str], cwd: Path, log: Path, timeout: int = 3 * 3600):
 
 
 def _alive_ffmpeg(pid: int) -> bool:
+    if os.name == "nt":   # os.kill(pid, 0) is no harmless question on Windows: it sends Ctrl+C, also to this console
+        try:
+            row = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=10).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        return "ffmpeg" in row.lower()
     try:
         os.kill(pid, 0)
     except (OSError, ValueError):
@@ -764,7 +770,7 @@ def stop_leftover_cuts(keep: str | None = None) -> int:
                             break
                         time.sleep(0.1)
                     else:
-                        os.kill(pid, signal.SIGKILL)
+                        os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))   # Windows has only SIGTERM
                     stopped += 1
                 except OSError:
                     pass
@@ -779,7 +785,7 @@ def _clip(video: Path, r: dict, dest: Path, work: Path, log: Path):
           f"setsar=1,fps={FPS},format=yuv420p")
     af = f"aresample=48000,aformat=channel_layouts=stereo,afade=t=in:d={fade:.2f},afade=t=out:st={max(0, dur - fade):.2f}:d={fade:.2f}"
     _run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", f"{start:.3f}", "-i", str(video), "-t", f"{dur:.3f}",
-          "-vf", vf, "-af", af, "-map", "0:v:0", "-map", "0:a:0", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17",
+          "-vf", vf, "-af", af, "-map", "0:v:0", "-map", "0:a:0", *gpu.h264("veryfast", 17),
           "-c:a", "aac", "-b:a", "192k", "-ar", "48000", str(dest)], work, log)
 
 
@@ -865,7 +871,7 @@ def _cut(cid: str, run: str):
             cmd += ["-filter_complex", fx, "-map", "[v]", "-map", "[a]"]
         else:
             cmd += ["-vf", "ass=pictures.ass:fontsdir=caption_fonts", "-map", "0:v:0", "-map", "0:a:0"]
-        cmd += ["-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+        cmd += [*gpu.h264("medium", 20), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
                 "-movflags", "+faststart", "final.mp4"]
         _run(cmd, work, log, timeout=6 * 3600)
         if not _current(cid, run):

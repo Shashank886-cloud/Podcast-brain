@@ -21,6 +21,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import gpu
 from .engine import settings as cfg
 
 FONTS = Path(__file__).with_name("fonts")
@@ -369,7 +370,7 @@ def burn(clean: Path, srt_text: str, dest: Path, work: Path, key: str | None = N
     tmp = dest.with_name(dest.stem + ".captioning" + dest.suffix)
     # relative names, run from the work folder: no quoting trouble with spaces in the episode's path
     cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(clean), "-vf", "ass=captions.ass:fontsdir=caption_fonts",
-           "-map", "0:v:0", "-map", "0:a?", "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
+           "-map", "0:v:0", "-map", "0:a?", *gpu.h264("medium", 18), "-pix_fmt", "yuv420p",
            "-c:a", "copy", "-movflags", "+faststart", str(tmp)]
     p = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=6 * 3600)
     if log:

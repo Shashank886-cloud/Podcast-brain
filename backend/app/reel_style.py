@@ -29,7 +29,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import config
+from . import config, gpu
 from .engine import settings as cfg
 
 W, H = 1080, 1920          # the finished reel
@@ -392,8 +392,8 @@ def clean_source(src: Path, info: dict, work: Path, log: Path | None = None) -> 
     if not vf:
         return src, info
     out = work / "style_clean.mp4"
-    p = _run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(src), "-vf", ",".join(vf), "-c:v", "libx264",
-              "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "copy", str(out)], timeout=6 * 3600)
+    p = _run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(src), "-vf", ",".join(vf), *gpu.h264("veryfast", 14),
+              "-pix_fmt", "yuv420p", "-c:a", "copy", str(out)], timeout=6 * 3600)
     if p.returncode != 0 or not out.exists():
         return src, info
     return out, {**probe(out), "bars": bars, "logo": mark}
@@ -835,7 +835,7 @@ def make(dest: Path, work: Path, srt_text: str | None, log: Path | None = None) 
     script.write_text(";\n".join(fl), encoding="utf-8")
     tmp = dest.with_name(dest.stem + ".styling.mp4")
     cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", *inputs, *filter_script_args(script.name), "-map", "[vout]", "-map", "[aout]",
-           "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-pix_fmt", "yuv420p", "-r", str(FPS),
+           *gpu.h264("fast", 17), "-pix_fmt", "yuv420p", "-r", str(FPS),
            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(tmp)]
     p = _run(cmd, cwd=work, timeout=6 * 3600)
     summary = {"parts": len(parts), "shots": len(shots), "pairs": sum(s.kind == "pair" for s in shots),

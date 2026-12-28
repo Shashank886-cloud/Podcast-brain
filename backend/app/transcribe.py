@@ -27,7 +27,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import drive, store
+from . import drive, gpu, store
 from .engine import settings as engine_settings
 
 WORKER = Path(__file__).with_name("transcribe_worker.py")
@@ -77,7 +77,8 @@ def status() -> dict:
         why = ("The speech-to-text part isn't installed yet. Close the console and open it again with "
                "Start Podcast Brain.command; it installs it. Or ask Claude to set it up.")
     return {"available": ok, "reason": why, "engine": e, "model": MODELS[s["quality"]].get(e or "faster"),
-            "where": "the Mac's graphics chip" if e == "mlx" else "this computer's processor", "settings": s,
+            "where": ("the Mac's graphics chip" if e == "mlx" else "this computer's graphics card" if e == "faster" and gpu.speech()
+                      else "this computer's processor"), "settings": s,
             "model_size": MODEL_SIZE[s["quality"]]}
 
 

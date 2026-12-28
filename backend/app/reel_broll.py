@@ -24,7 +24,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import config
+from . import config, gpu
 
 STATE = "broll.json"
 VIDEO = (".mp4", ".mov", ".m4v", ".webm", ".mkv")
@@ -248,8 +248,8 @@ def _local(c: dict, need_s: float, dest_dir: Path, stem: str, raw: Path) -> Path
         out = dest_dir / f"{stem}.mp4"
         start = max(0.0, min(float(c.get("duration") or 0) * 0.2, float(c.get("duration") or 0) - need_s - 0.5))
         cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", f"{start:.2f}", "-i", str(raw),
-               "-t", f"{need_s + 0.5:.2f}", "-an", "-vf", "scale=-2:720", "-c:v", "libx264", "-preset", "veryfast",
-               "-crf", "20", "-pix_fmt", "yuv420p", str(out)]
+               "-t", f"{need_s + 0.5:.2f}", "-an", "-vf", "scale=-2:720", *gpu.h264("veryfast", 20),
+               "-pix_fmt", "yuv420p", str(out)]
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
     except (OSError, subprocess.TimeoutExpired):

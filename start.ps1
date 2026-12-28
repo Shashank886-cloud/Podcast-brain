@@ -57,6 +57,13 @@ if ($env:PB_SKIP_TRANSCRIBE_SETUP -ne '1' -and (Test-Newer 'backend\requirements
   if ($LASTEXITCODE -eq 0) { New-Item -ItemType File -Force '.venv\.transcribe-installed' | Out-Null }
   else { Write-Host "Note: automatic transcription couldn't be set up. The console still works; add transcripts as files." }
 }
+# An NVIDIA graphics card makes transcription many times faster; it needs these libraries (about 2 GB, once).
+if ($env:PB_SKIP_TRANSCRIBE_SETUP -ne '1' -and (Get-Command nvidia-smi -ErrorAction SilentlyContinue) -and (Test-Newer 'backend\requirements-gpu.txt' '.venv\.gpu-installed')) {
+  Write-Host 'Setting up the graphics card for transcription (once; several minutes)...'
+  & $venvPy -m pip install -q --disable-pip-version-check -r backend\requirements-gpu.txt
+  if ($LASTEXITCODE -eq 0) { New-Item -ItemType File -Force '.venv\.gpu-installed' | Out-Null }
+  else { Write-Host "Note: the graphics card couldn't be set up, so transcription uses the processor (slower)." }
+}
 if (-not (Get-Command ffprobe -ErrorAction SilentlyContinue)) {
   Write-Host "Note: FFmpeg isn't installed, so imported video and audio can't be checked or transcribed yet."
 }

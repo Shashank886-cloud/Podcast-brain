@@ -13,7 +13,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import change_request, store, timing
+from . import change_request, gpu, store, timing
 from .engine import settings as cfg
 
 PAD_MS = 4000  # listen a little before and after each cut so the words at its edges are caught
@@ -58,8 +58,7 @@ def word_times(ep: str, eid: dict, reel: dict) -> dict[str, list[dict]]:
             continue
         audio = np.frombuffer(p.stdout, np.int16).astype(np.float32) / 32768.0
         if model is None:
-            from faster_whisper import WhisperModel
-            model = WhisperModel(MODEL, device="cpu", compute_type="int8")
+            model = gpu.whisper(MODEL)
         segs, _ = model.transcribe(audio, word_timestamps=True, beam_size=5, condition_on_previous_text=False)
         words = [{"word": w.word.strip(), "start_ms": start + int(w.start * 1000), "end_ms": start + int(w.end * 1000)}
                  for s in segs for w in (s.words or [])]

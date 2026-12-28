@@ -31,12 +31,27 @@ from .clip_covers_youtube import STORIES, card_crop, print_size
 
 SIDES = ("left", "right")
 PLACES = (*SIDES, "full")     # "full": the one picture behind them both, in the "Full picture" template
-ASK = """story: the story the two photo prints at the BOTTOM of the YouTube thumbnail tell, one of: {stories}. Look for a
-     change first: where the guest, their family or the thing they talk about was, and where it is now; or how something began and
+# Shashank, 2026-12-28, about a lamp on a river behind "Why foreigners never leave India": show "some foreigners who are popular and visit india regularly
+# like coldplay or Chris Hemsworth as the main image. The learning here is to visually send a message using things that are popular, people
+# that are popular, companies that people know of so on and so forth".
+KNOWN = """People click on what they already know. So before you choose any picture, ask: which person, brand, product, place, film or event that
+     nearly everyone in India knows says this at one look? "Why foreigners never leave India" is Coldplay's Chris Martin, who keeps coming back,
+     not an oil lamp on a river. Think of two or three and take the best known one that really carries the message; only when none does, a
+     plain thing. A name that has nothing to do with the words is worse than a plain thing.
+     Only free photos can be used: well-known people on a stage or at an event, products, shops. There are none of film scenes, posters or
+     album covers, so ask for the actor, not the character ("Kareena Kapoor smiling at an event", not "Geet in Jab We Met").
+     A real person is always a real photo, with their full name in "who" (never AI, and scene is then ""). Only somebody whose own public life
+     shows what the words say, never next to something bad said about people like them, no politician and no religious leader, and never so
+     that it looks as if they were in the conversation."""
+ASK = """story: the story the two photo prints at the BOTTOM of the YouTube thumbnail tell, one of: {stories}. This design is ONLY
+     for a transformation: somebody or something was one thing and became another, and that change teaches the viewer something, inspires them, or
+     shows how the guest changed. Look for one: where the guest, their family or the thing they talk about was, and where it is now; or how something began and
      what came of it ("beginning to result": an empty page, then the party the song became). It makes the
      strongest thumbnail: the left print is the "before", in black and white, and an arrow runs to the right one, the
-     "after". The clip must really tell it, in that order. Only when it tells none: "two sides", two concrete things the
-     clip is about.
+     "after". The clip must really tell it, in that order, and the hook must be about it. When there is none, never make
+     one up: answer "two sides", and this cover gets the "Full picture" design instead. An observation or advice is no change ("You
+     celebrate everyone except yourself").
+     """ + KNOWN + """
    - left_picture and right_picture: those two pictures, each {{"show": "...", "articles": ["..."], "search": ["..."], "who": "", "scene": "", "from": "..."}}.
      Real photographs are used wherever one can be found. Each is an upright print, a little taller than wide.
        * show: exactly what is in the picture: ONE clear subject that can be photographed and is understood when it is
@@ -94,8 +109,9 @@ def wanted(p: dict) -> dict | None:
     show = str(p.get("show") or "").strip()[:300]
     if not show:
         return None
+    who = str(p.get("who") or "").strip()[:60]
     return {"show": show, "articles": searches(p.get("articles"), ARTICLES), "search": searches(p.get("search")),
-            "who": str(p.get("who") or "").strip()[:60], "scene": str(p.get("scene") or "").strip()[:500], "from": str(p.get("from") or "").strip()[:200]}
+            "who": who, "scene": "" if who else str(p.get("scene") or "").strip()[:500], "from": str(p.get("from") or "").strip()[:200]}
 
 
 def searches(v, most: int = SEARCHES) -> list[str]:
@@ -117,13 +133,15 @@ def problems(o: dict, i: int) -> list[str]:
 
 # ------------------------------------------------------------------ finding them
 
-def find(plan: dict, d: Path, guest: str = "", fetch=None, notes: list | None = None, sides: tuple = SIDES) -> list[dict]:
-    """For each planned cover, the pictures found for its places (left and right, or the one behind them both), best first."""
-    ids = {(i, side): place_id(i, side) for i in range(1, len(plan["options"]) + 1) for side in sides}
+def find(plan: dict, d: Path, guest: str = "", fetch=None, notes: list | None = None, sides: tuple | list[tuple] = SIDES) -> list[dict]:
+    """For each planned cover, the pictures found for its places (left and right, or the one behind them both), best first. sides: the places,
+    or a list with those of each cover."""
+    each = sides if isinstance(sides, list) else [sides] * len(plan["options"])
+    ids = {(i, side): place_id(i, side) for i, mine in enumerate(each, 1) for side in mine}
     places = [{"id": ids[i, side], "hook": o.get("hook") or "", "wide": side == "full", **o[f"{side}_picture"]}
-              for i, o in enumerate(plan["options"], 1) for side in sides if o.get(f"{side}_picture")]
+              for i, o in enumerate(plan["options"], 1) for side in each[i - 1] if o.get(f"{side}_picture")]
     got = look(places, d, (guest, cc.host()), fetch, notes=notes) if places else {}
-    return [{side: got.get(ids[i, side]) or [] for side in sides} for i in range(1, len(plan["options"]) + 1)]
+    return [{side: got.get(ids[i, side]) or [] for side in mine} for i, mine in enumerate(each, 1)]
 
 
 def place_id(n: int, side: str) -> str:
@@ -153,8 +171,10 @@ def look(places: list[dict], d: Path, here: tuple = (), fetch=None, *, exact: bo
     lib = _Free(fetch)
     got = {p["id"]: _own(p, d, here) for p in places}
     need = [p for p in places if not got[p["id"]]]
-    another = ANOTHER_THING if all(p.get("wide") for p in places) else ANOTHER
-    plain = PLAIN + (" It has to be a thing, never a place or an event." if another is ANOTHER_THING else "")
+    wide = [bool(p.get("wide")) for p in places]
+    another = ANOTHER_THING if all(wide) else f'{ANOTHER}\nFor a "full" place it is this instead: {ANOTHER_THING}' if any(wide) else ANOTHER
+    plain = PLAIN + (" It has to be a thing, never a place or an event." if all(wide) else
+                     ' For a "full" place it has to be a thing, never a place or an event.' if any(wide) else "")
 
     want = {p["id"]: p for p in places}
 
@@ -340,8 +360,11 @@ def _names(text: str, people: tuple) -> bool:
 def _instead(p: dict, other: dict, here: tuple, exact: bool) -> dict:
     """A place with what Claude suggests to look for instead. When nobody has a photo of the person it named, it becomes a place for a thing:
     that can be made, too, which a real person never is."""
-    new = {**p, **{f: v for f, v in other.items() if f != "show" or not exact}}
-    if p.get("who") and other.get("show") and not exact and not _names(other["show"], (p["who"], *here)):
+    new = {**p, **{f: v for f, v in other.items() if f != "who" and (f != "show" or not exact)}}
+    who = other.get("who") or ""
+    if who and other.get("show") and not exact and not _names(who, here):          # somebody else whom everybody knows
+        new.update(who=who, scene="")
+    elif p.get("who") and other.get("show") and not exact and not _names(other["show"], (p["who"], *here)):
         new.update(who="", scene="")
     return new
 
@@ -372,7 +395,7 @@ def _photographs(p: dict, d: Path, lib: _Free) -> list[dict]:
             for q in who + words]
     if who:
         rows.append(lib.of_person(p["who"], p["show"]))
-    wide = bool(p.get("wide"))
+    wide = bool(p.get("wide")) and not who               # a person may stand on an upright photo too: only their head and shoulders are drawn large
     rows.append(lib.in_articles((who + searches(p.get("articles"), ARTICLES))[:ARTICLES], f"{p['show']} {' '.join(words)}", wide))
     for q in who + words or [p["show"][:60]]:
         if sum(map(len, rows)) >= ENOUGH:
@@ -434,7 +457,11 @@ SMALL = "They sit small at the bottom, between the guest and the host, and tell 
 LARGE = """A picture for a "full" place fills the whole thumbnail behind the guest and the host and tells the clip's story with the
 headline. Their heads cover its left and right third and the words its lower third, so its main thing is moved into the gap between them and
 drawn large there: what counts is that ONE thing stands out, complete and not cut off by the edge of the picture. It has to be a thing, never
-a real place or an event: that would say the two of them were there. For every approved picture of a "full" place give in "at" the box
+a real place or an event: that would say the two of them were there. The one exception is a place that names a real person: that person alone,
+close, sharp and well lit, recognised at one look: the face towards the camera or half turned, both eyes to be seen, nothing in front of it (a
+microphone, a hand), not looking up, their whole head in the picture, on a stage or in front of a plain, preferably dark background. A white wall or a sponsors' wall with
+logos behind them is a no here, because it would fill the thumbnail; "at" is then the box around their
+head and shoulders. For every approved picture of a "full" place give in "at" the box
 around that main thing (all of it: the three glasses, not one), as shares of that picture from 0 to 1: x and y of its top left corner, then its
 width and height."""
 CHECK_PROMPT = """You check pictures before they go on a YouTube thumbnail of a podcast clip. {where} Open each sheet below with Read: it
@@ -453,11 +480,11 @@ Approve a picture ONLY if all of these are true:
    glitches (warped hands, melted faces, garbled shapes) and no watermark. The small pale star in the lower right corner of a made
    picture is no reason to say no: it is never seen on the thumbnail.
 4. Nothing in it could embarrass the show: no political rallies, party flags, uniforms, weapons, war, violence, blood, hate
-   symbols, nudity or brand names, and no large readable text (the small print of a newspaper is fine). No holy book,
+   symbols, nudity or brand names (the brand a place asks for is fine), and no large readable text (the small print of a newspaper is fine). No holy book,
    shrine or symbol of a faith unless the place asks for exactly that one: a Bible is not "an open book".
 5. People: where a place names a real person, it must be a real photo of that person; go by its title, not by the
    face. It has to show the occasion the place asks for (on a stage, with an award, years ago): just another picture of the guest's face
-   is a no, because their face is on the thumbnail already. Large and clear on their own is best; the sponsors' wall behind them at an event is fine. Anywhere else there are no recognisable faces (from behind, far away or out of focus is fine): a stranger's face
+   is a no, because their face is on the thumbnail already. Large and clear on their own is best; on a small print the sponsors' wall behind them at an event is fine. Anywhere else there are no recognisable faces (from behind, far away or out of focus is fine): a stranger's face
    must never stand for the story.
 
 Within each place, put the best picture first: the one that tells this part of the story most exactly to someone who sees it for half a
@@ -477,7 +504,8 @@ place or scene with a well-illustrated article of its own. Counts, arrangements,
 found. If it was to be a photo of a real person, choose a thing that stands for that moment, with nobody in it. Say in "show" what is in it."""
 ANOTHER_THING = """That picture is
 not there, so choose ANOTHER thing that tells the same part of the story and surely has good free photos: an object, or a row of the
-same object, large and colourful, with a well-illustrated article of its own. Never a place, a building or an event, and no people. Say
+same object, large and colourful, with a well-illustrated article of its own. Never a place, a building or an event, and no people. The one
+exception: another person nearly everyone in India knows, whose own public life says the same: then their full name goes in "who". Say
 in "show" what is in it."""
 PLAIN = """Twice now nothing good was found. Choose the plainest everyday thing that has to do with this part of the story and that
 thousands of people have photographed: a notebook, a microphone, a car, a railway station, a wedding stage. Say in "show" what is in it."""
@@ -511,7 +539,7 @@ def _check(places: list[dict], found: dict, d: Path, suggest: str = "") -> tuple
     wide = {p["id"] for p in places if p.get("wide")}
     text = CHECK_PROMPT.format(where=where, places="\n".join(lines), files=", ".join(items), suggest=SUGGEST.format(how=suggest) if suggest else "",
                                answer=(', "at": {"<file name>": [0.3, 0.2, 0.4, 0.5]}' if wide else "")
-                               + (', "other": {"<place>": {"articles": ["..."], "search": ["..."], "show": "..."}}' if suggest else ""))
+                               + (', "other": {"<place>": {"articles": ["..."], "search": ["..."], "show": "...", "who": ""}}' if suggest else ""))
     try:
         reply = cc._json(cc._ask(d, text))
     except cc.CoverProblem:
@@ -529,7 +557,9 @@ def _check(places: list[dict], found: dict, d: Path, suggest: str = "") -> tuple
     for pid, x in (reply.get("other") or {}).items() if isinstance(reply.get("other"), dict) else ():
         if pid in out and not out[pid] and isinstance(x, dict) and searches(x.get("articles"), ARTICLES) + searches(x.get("search")):
             show = str(x.get("show") or "").strip()[:300]
-            other[pid] = {"articles": searches(x.get("articles"), ARTICLES), "search": searches(x.get("search")), **({"show": show} if show else {})}
+            who = str(x.get("who") or "").strip()[:60]
+            other[pid] = {"articles": searches(x.get("articles"), ARTICLES), "search": searches(x.get("search")), **({"show": show} if show else {}),
+                          **({"who": who} if who else {})}
     return out, other
 
 

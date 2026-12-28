@@ -12,12 +12,12 @@ SAID = ("तो फाइनली 2027 इज ऑलमोस्ट हिय�
 
 def _text(text, accent, line=SAID[0], **kw):
     return {"text": text, "accent": accent, "lines": [], "trigger": "Curiosity Gap", "reason": "They fear it too.", "question": "What happens?",
-            "from": line, "listen": False, "score": 80, **kw}
+            "from": line, "listen": False, "score": 80, "viewer": "I fear that too.", "change": False, **kw}
 
 
-def _story(name, mood, time, texts, face="serious"):
+def _story(name, mood, time, texts, face="serious", story="two sides"):
     return {"name": name, "emotion": f"{name} feeling", "belief": "Fear is a choice.", "mood": mood, "moment": {"time": time, "until": "", "what": "he tells it"},
-            "speaks_to": "worried people", "why": "it is their fear", "guest_face": face, "host_face": "thoughtful", "left": "an empty street",
+            "speaks_to": "worried people", "why": "it is their fear", "guest_face": face, "host_face": "thoughtful", "story": story, "left": "an empty street",
             "right": "a closed bunker door", "full": "an old radio", "reel": "a dark city at night", "texts": texts}
 
 
@@ -25,8 +25,8 @@ def _menu(**kw):
     return {"emotion": "quiet fear", "belief": "Nobody is safe.", "audience": "everyone",
             "directions": [_story("Dread", "serious", "0:00", [_text("NOBODY IS SAFE NOW", "SAFE"), _text("HE KNEW BEFORE THE WAR", "KNEW"),
                                                                 _text("THE NIGHT EVERYTHING STOPPED", "NIGHT")]),
-                           _story("Hope", "inspiring", "0:04", [_text("PAISA WON'T SAVE YOU", "SAVE", SAID[1], listen=True), _text("ONE CALL STOPPED A WAR", "CALL", SAID[1]),
-                                                                 _text("WHAT STILL GIVES HIM HOPE", "HOPE", SAID[1])])],
+                           _story("Hope", "inspiring", "0:04", [_text("PAISA WON'T SAVE YOU", "SAVE", SAID[1], listen=True), _text("ONE CALL STOPPED A WAR", "CALL", SAID[1], change=True),
+                                                                 _text("WHAT STILL GIVES HIM HOPE", "HOPE", SAID[1])], story="failure to success")],
             "best": ["One call stopped a war", "NOBODY IS SAFE NOW"], "titles": ["Is a war coming?"], "names": [], **kw}
 
 
@@ -88,6 +88,17 @@ def test_a_text_that_breaks_a_rule_or_was_never_said_is_left_out(cc, menu, monke
     assert len(out) == 4 and "given before" in out[0] and "transcript" in out[1] and "at most 7" in out[2] and "Hinglish" in out[3]
 
 
+def test_a_text_only_about_the_guest_is_left_out(cc, menu):  # noqa: F811
+    """Shashank, 2026-12-28: "the text should put mass appeal first always"."""
+    texts, cid, fake = menu
+    new, out = texts.checked(_menu(directions=[_story("Then", "serious", "0:00", [_text("NO ADVICE FOR YOUNGER ME", "ADVICE", viewer=""),
+                                                                                   _text("WOULD YOUNGER YOU BE PROUD?", "PROUD?", change=True)])]), cc.get(cid))
+    assert [(x["hook"], x["change"]) for d in new["directions"] for x in d["texts"]] == [("WOULD YOUNGER YOU BE PROUD?", False)]      # its story is no change
+    assert "about the guest" in out[0]
+    asked = next(t for t in fake.asked if t.startswith("You write the thumbnail texts"))
+    assert "the VIEWER is at stake" in asked and "nearly everyone in India knows" in asked and "{" not in asked.split("```json")[0].replace('{"time"', "").replace('{"name"', "")
+
+
 def test_too_few_good_texts_are_asked_for_once_more(cc, menu, monkeypatch):  # noqa: F811
     texts, cid, _ = menu
     few = _menu(directions=[_story("Dread", "serious", "0:00", [_text("A NEW FEAR", "FEAR")])])
@@ -123,7 +134,10 @@ def test_mockups_show_real_faces_and_say_which_pictures_come(cc, menu):  # noqa:
     assert (a["hook"], a["mood"], b["hook"], b["mood"]) == ("NOBODY IS SAFE NOW", "serious", "ONE CALL STOPPED A WAR", "inspiring")
     assert a["guest_photo"] and a["host_photo"] and a["guest_photo"] != b["guest_photo"]
     assert Image.open(cc.root() / a["youtube_draft"]).size == (1280, 720) and Image.open(cc.root() / a["draft"]).size == (540, 960)
-    assert (cc.root() / a["left"]["file"]).is_file() and a["left"]["show"] == "an empty street"
+    # two photos only for the text that tells a change; the other one gets the full picture
+    assert (a["template"], b["template"]) == ("full", "prints")
+    assert (cc.root() / a["full"]["file"]).is_file() and a["full"]["show"] == "an old radio" and not a["left"]
+    assert b["left"]["show"] == "an empty street" and b["arrow"]
     assert not c["options"]
 
 
@@ -156,6 +170,8 @@ def test_the_chosen_mockups_become_the_finished_covers(cc, menu, monkeypatch):  
     texts.mock_up(cid, _ids(cc.get(cid), "NOBODY IS SAFE NOW", "ONE CALL STOPPED A WAR"), background=False)
     a, b = cc.get(cid)["mockups"]
     plan = _plan(cc)
+    for o in plan["options"]:
+        o["full_picture"] = {"show": "an old radio", "articles": ["Radio"], "search": ["radio"], "who": "", "from": "x"}
     plan["options"] = plan["options"][:2]                       # as many covers as were chosen, and whatever words the plan says
     fake = Claude(cc, [plan])
     monkeypatch.setattr(cc, "_ask", fake)
@@ -164,7 +180,7 @@ def test_the_chosen_mockups_become_the_finished_covers(cc, menu, monkeypatch):  
     assert c["status"] == "ready" and c["message"].startswith("Two covers are ready"), c["message"]
     for o, m in zip(c["options"], (b, a)):
         assert {k: o[k] for k in ("hook", "accent", "host_photo", "guest_photo", "mood", "emotion", "moment")} == {k: m[k] for k in ("hook", "accent", "host_photo", "guest_photo", "mood", "emotion", "moment")}
-        assert o["youtube_draft"] and o["draft"]
+        assert o["youtube_draft"] and o["draft"] and (o["template"], o["story"]) == (m["template"], m["story"])
     asked = next(t for t in fake.asked if "You plan the covers" in t)
     assert '"ONE CALL STOPPED A WAR"' in asked and "an empty street" in asked and "exactly 2 different covers" in asked
     assert any("meant to make people feel: Hope feeling" in t for t in fake.asked)

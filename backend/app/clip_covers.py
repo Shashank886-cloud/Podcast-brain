@@ -545,7 +545,8 @@ def _make(cid: str):
         except Exception as e:  # noqa: BLE001 - the photos that are there will do
             _plain_error(e)
         if looks:
-            _step(cid, "pictures", "Finding the two pictures that tell the story…" if template == "prints" else "Finding a strong picture for each cover…")
+            _step(cid, "pictures", "Finding the two pictures that tell the story…" if any(o["template"] == "prints" for o in plan["options"])
+                  else "Finding a strong picture for each cover…")
         bd = pictures.result()
     guest = plan.get("guest") or c.get("guest") or ""
     none = [str(n) for n, o in enumerate(plan["options"], 1) if template == "quote" and not o.get("own_words") and not o.get("quote")]
@@ -578,9 +579,9 @@ def _make(cid: str):
 COUNTED = {1: "One", 2: "Two", 3: "Three"}
 
 
-def _find_pictures(cid: str, plan: dict, work: Path, guest: str, have: dict | None = None, template: str | None = None, quiet: bool = False) -> dict:
-    """The pictures each format needs: the one behind the people on the reel cover, and what the template (this clip's, unless another is
-    given) shows on the YouTube thumbnail. have: what was found before, when a clip now needs the other format too. quiet: another step is
+def _find_pictures(cid: str, plan: dict, work: Path, guest: str, have: dict | None = None, each: list[str] | None = None, quiet: bool = False) -> dict:
+    """The pictures each format needs: the one behind the people on the reel cover, and what the template of each cover (the planned one, unless
+    others are given) shows on the YouTube thumbnail. have: what was found before, when a clip now needs the other format too. quiet: another step is
     on the page while this runs."""
     from . import clip_covers_progress as progress
     from . import clip_covers_story
@@ -596,9 +597,10 @@ def _find_pictures(cid: str, plan: dict, work: Path, guest: str, have: dict | No
             say(cid, message="Making the picture behind the people on the reel cover…")
         bd.update(find_backdrop(plan, work))
     if "youtube" in formats and "youtube" not in looked:
-        sides = templates.PICTURES[template or templates.for_clip(get(cid))]
-        if sides:
-            say(cid, message="Finding the two pictures that tell the story…" if len(sides) == 2 else "Finding a strong picture to put behind them…")
+        other = templates.for_clip(get(cid))
+        sides = [templates.PICTURES[t] for t in each or [o.get("template") or other for o in plan["options"]]]
+        if any(sides):
+            say(cid, message="Finding the two pictures that tell the story…" if ("left", "right") in sides else "Finding a strong picture to put behind them…")
         bd["notes"] = []
         bd["support"] = clip_covers_story.find(plan, work / "backdrop", guest, notes=bd["notes"], sides=sides)
     bd["looked"] = sorted(looked | set(formats))
@@ -1028,6 +1030,17 @@ def _json(reply: str) -> dict:
         raise CoverProblem("Claude's answer wasn't in the expected shape. Press Make covers again.")
 
 
+# Shashank, 2026-12-28, about "No advice for younger me": "the text should put mass appeal first always ... if we talk about the guest, the people may
+# not really care about that but when we bring the viewer in as the stake, there is a higher chance of getting clicks, and also, something
+# like "Oh This happens to sherry mann too??" that emotion".
+MASS_APPEAL = """Mass appeal first, always: the VIEWER is at stake, not the guest. Somebody who has never heard of the guest reads the words and thinks of
+     their own life. Two ways do it: speak to the viewer ("You celebrate everyone except yourself"), or let the guest say what
+     anybody could say about themselves ("I wish 20-year-old me knew this"), so that people think "this happens to them too?". The test:
+     could a stranger in the street say it about their own life, or be asked it? News about the guest fails it ("No advice for younger me",
+     "His reject became my hit"): turn it round to what it means for the viewer, or leave it out. And it stays true to the clip: never
+     let the guest regret, learn or advise something they don't."""
+
+
 PLAN_PROMPT = """You plan the covers for one clip of {host}'s podcast: an Instagram reel cover and a YouTube thumbnail. Read
 cover_guide.md first: it is the show's cover playbook. Read master_prompt.md too: the designer's own rules for the YouTube
 thumbnail (the playbook says how they apply here). Then read text_prompt.md: Shashank's rules for the words, which come first wherever they say something else about them. Then read transcript.txt (what is said in this clip, with times; often
@@ -1059,8 +1072,8 @@ Then work out:
 2. why: one plain sentence on why, and line: the words from the transcript that carry it (as said).
 3. guest: which of the guests above speaks in this clip ("" if none of them).
 4. backdrop: for the REEL COVER, the picture at the top, behind the people.
-   - famous: up to two well-known REAL people the clip is about (full names, e.g. "Vladimir Putin"), only when the clip
-     is really about them. They come from the show's own photo folders, never from AI. [] if none.
+   - famous: up to two well-known REAL people the clip is about (full names, e.g. "Vladimir Putin"), when the clip
+     is really about them, or when they are the best known example of what it says. They come from the show's own photo folders, never from AI. [] if none.
    - scene_ideas: THREE different ideas for the CURIOSITY PICTURE at the top of the reel cover, behind the guest and
      {host}, made by AI (Shashank: "it should be relevant to the context, something that grabs the attention").
      Each is {{"picture": "...", "from": "..."}}:
@@ -1083,8 +1096,9 @@ Then work out:
      faces all tell this one moment.
    - layout: duo ({host} and the guest together), solo (the guest alone, large) or scene (the backdrop leads; people smaller)
    - hook: 3 to 5 words, up to {max_words} only when that is clearer; plain, concrete and felt. Someone who sees only this thumbnail, for one second and without its title, must
-     be able to say what the clip is about, and want to know the rest. So NAME the thing: the person, the song, the place, the
-     figure. The name of a song, film, book or show goes in quote marks and counts as one word (Another singer rejected “3 Peg”). Names keep their own language, in Latin letters; every other word is in simple ENGLISH, even when the clip is in Hindi (translate the idea into
+     be able to say what the clip is about, and want to know the rest.
+     {mass}
+     Be concrete, and NAME what nearly everyone knows: a person, a song, a place, a figure. A name most people don't know says nothing to them. The name of a song, film, book or show goes in quote marks and counts as one word (Another singer rejected “3 Peg”). Names keep their own language, in Latin letters; every other word is in simple ENGLISH, even when the clip is in Hindi (translate the idea into
      natural English). One Hindi word everybody knows may stay when it is felt more (MAA, PAISA); no Hinglish sentences and no Devanagari.
      It has to sound like something a person would say out loud. When the words don't hold the thought, say it another way; never drop a
      word that is missed ("Pizza dough became song", "The line nearly cut").
@@ -1253,7 +1267,8 @@ def check_plan(p: dict, st: dict, c: dict | None = None, *, parts: bool = True) 
             elif k and c and not looks_over(st["photos"][k]) and _looking_over(st, person, mood_of(o, p), c) >= OPTIONS:
                 probs.append(f"Option {i}: {role} \"{k}\" doesn't look at the other person. Take one whose \"looks\" is \"at the other person\".")
         if parts:
-            probs += clip_covers_story.problems(o, i) if template == "prints" else templates.problems(o, i, template, templates.said_in(c))
+            mine = "prints" if template == "prints" and o.get("story") != "two sides" else templates.fitting(o, template)
+            probs += clip_covers_story.problems(o, i) if mine == "prints" else templates.problems(o, i, mine, templates.said_in(c))
     return probs
 
 
@@ -1379,7 +1394,7 @@ def _plan(cid: str, work: Path) -> dict:
             else f"The guest is {c['guest']}." if shown_guest(c)
             else f"The guest's name isn't known: answer \"{c['guest']}\" as the guest, and never write that in a hook.")
     text = PLAN_PROMPT.format(host=host(), guests=", ".join(guests) or "(none yet)", guest_hint=hint, moods=", ".join(MOODS),
-                              n=how_many(c), max_words=MAX_WORDS, changes=changes, template=templates.TEMPLATES[template]["label"],
+                              n=how_many(c), max_words=MAX_WORDS, mass=MASS_APPEAL, changes=changes, template=templates.TEMPLATES[template]["label"],
                               focus=templates.FOCUS[template],
                               ideas="\n".join(f"   - {templates.ask_for(k)}" for k in templates.TEMPLATES if k != "quote" or template == "quote"),
                               quote_shape=f"    {templates.SHAPE['quote']},\n" if template == "quote" else "",
@@ -1418,8 +1433,11 @@ def _plan(cid: str, work: Path) -> dict:
         _tidy_moment(o, c)
         clip_covers_story.tidy(o)
         templates.tidy(o, templates.said_in(c))
-    if template != "prints":                           # what this design can't do without is asked for once more, on its own
-        templates.fill(dict(enumerate(plan["options"], 1)), template, folder, c, plan.get("why") or "")
+        o["template"] = templates.fitting(o, template)
+    for kind in ("quote", "full"):                     # what these designs can't do without is asked for once more, on its own
+        mine = {n: o for n, o in enumerate(plan["options"], 1) if o["template"] == kind}
+        if mine:
+            templates.fill(mine, kind, folder, c, plan.get("why") or "")
     if template == "quote":
         for o in plan["options"]:
             templates.put_quote(o)
@@ -1656,7 +1674,7 @@ def _option_from(o: dict, n: int, bd: dict, plan: dict, c: dict, st: dict, used:
             "moment": o.get("moment"), "lines": o.get("lines") or [],
             "scene": (n - 1) % k if k else None,      # each option its own picture idea
             "famous": [0 if f["pictures"] else None for f in bd["famous"]], "draft": None,
-            **_story_of(o, n, bd, templates.for_clip(c, st))}
+            **_story_of(o, n, bd, o.get("template") or templates.fitting(o, templates.for_clip(c, st)))}
 
 
 def _story_of(o: dict, n: int, bd: dict, template: str = "prints") -> dict:
@@ -2637,7 +2655,7 @@ def _other_format(cid: str, find: bool = True, draw: bool = False) -> None:
     c = get(cid)
     before = c.get("editing") or {"status": "ready", "message": ""}
     progress.begin(cid, ["pictures", "draw"], "one more")
-    bd = _find_pictures(cid, c["plan"], root() / "work" / cid, c.get("guest") or "", c.get("backdrop"), templates.of(c["options"][0]))
+    bd = _find_pictures(cid, c["plan"], root() / "work" / cid, c.get("guest") or "", c.get("backdrop"), [templates.of(o) for o in c["options"]])
     with _lock:
         st = load()
         x = _clip(st, cid)

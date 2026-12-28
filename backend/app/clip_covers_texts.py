@@ -37,6 +37,8 @@ Before you write a single text, work out what this clip makes a person FEEL. Sha
 being portrayed in the clips and we need to show it through the thumbnail. The expressions, the images, it should all reflect the core
 emotion and ideology of the clip". Texts that only report a fact from the clip were turned down: they were correct and nobody felt anything.
 
+{mass}
+
 1. emotion: the clip's core emotion, in a few words. belief: what the speaker believes about life that this clip shows, in one sentence.
    audience: who feels this about their own life, and why they would stop scrolling.
 2. directions: the 4 to 6 genuinely different stories or reasons to click in this clip, the strongest first. Each has a feeling of its own,
@@ -46,16 +48,24 @@ emotion and ideology of the clip". Texts that only report a fact from the clip w
    - moment: when it is told: {{"time": "1:42", "until": "2:19", "what": "what is told there, in one plain sentence"}}.
    - speaks_to: who sees themselves in it. why: why they click.
    - guest_face and host_face: the expression that shows this feeling, each one of {expressions}.
-   - left and right: what the two small photos at the bottom of the thumbnail show, a short plain phrase each: things a camera can photograph, that
-     carry the feeling and don't just repeat the words. full: the one thing that could fill the whole thumbnail behind them instead.
-     reel: the picture behind them on the reel cover. No real people in these, no text, no symbols.
+   - story: the transformation this direction tells, one of {changes}; else "two sides". A transformation: somebody or something was one
+     thing and became another, and that teaches the viewer something, inspires them, or shows how the guest changed. Look for one or two of these in the clip,
+     because they make the strongest thumbnails, but never make one up. An observation or advice is none ("You celebrate everyone except yourself").
+   - left and right: only for a transformation, the two small photos at the bottom of the thumbnail: before, and after. "" when there is none. full: what
+     could fill the whole thumbnail behind the two of them instead: one person everybody knows, or one thing; never a place or an event. reel: the
+     picture behind them on the reel cover. A short plain phrase each: what a camera can photograph, that carries the feeling and
+     doesn't just repeat the words. No text, no symbols, never the guest or {host}.
+     {known} (In this answer the full name goes in the phrase itself: "Chris Martin of Coldplay singing on stage".)
    - texts: 5 to 10 texts for it, the best first. Fewer when the rest would be weak: never fill up.
 3. Each text:
    - text: in CAPITALS, 3 to 5 words, up to {max_words} only when it is clearer, {letters} letters at most. Simple English. One Hindi word everybody
      knows may stay when it is felt more. The name of a song, film, book or show goes in quote marks and counts as one word (“3 PEG”).
-     Say who or what it is about and hold back one thing. It must sound like something a person would say out loud.
+     Say what it is about and hold back one thing. It must sound like something a person would say out loud.
    - accent: the one word (or the name in quote marks) that carries it, copied from the text. It is drawn huge.
    - lines: the text broken into 2 or 3 lines the way one would say it, the accent on a line of its own.
+   - viewer: what somebody who doesn't know the guest thinks about their OWN life when they read it, in their words ("I never celebrate myself
+     either"). "" when it is only about the guest: such a text is thrown away.
+   - change: true only when these very words tell the direction's transformation; else false.
    - trigger: the reason to click from the master prompt. reason: why this viewer clicks, in one short sentence.
    - question: the question it leaves in their mind.
    - from: the line in the clip it rests on, copied letter for letter from transcript.txt, without the times.
@@ -67,7 +77,7 @@ emotion and ideology of the clip". Texts that only report a fact from the clip w
 6. names: every name used in a text, each {{"name": "Aate Di Chiri", "what": "song", "by": "Sharry Mann"}}. what: song, film, show, book, person, place,
    company or event; by: who made it ("" if nobody did). The bot looks up how they are spelled.
 
-What we learned from other channels: name the subject and hold back one thing; a feeling beats trivia; too vague and too detailed both lose
+What we learned from other channels: say what it is about and hold back one thing; a feeling beats trivia; too vague and too detailed both lose
 the click. Test every text before you give it: is it true to the clip? Does it make you feel something? Could it stand on 100 other clips?
 Then it is out. A tale about somebody else must not read as {host}'s or the guest's own.
 {before}
@@ -75,8 +85,8 @@ Answer with one JSON block and nothing after it:
 ```json
 {{"emotion": "...", "belief": "...", "audience": "...",
   "directions": [{{"name": "...", "emotion": "...", "belief": "...", "mood": "...", "moment": {{"time": "0:00", "until": "0:00", "what": "..."}},
-    "speaks_to": "...", "why": "...", "guest_face": "...", "host_face": "...", "left": "...", "right": "...", "full": "...", "reel": "...",
-    "texts": [{{"text": "...", "accent": "...", "lines": ["..."], "trigger": "...", "reason": "...", "question": "...", "from": "...", "listen": false, "score": 0}}]}}],
+    "speaks_to": "...", "why": "...", "guest_face": "...", "host_face": "...", "story": "two sides", "left": "", "right": "", "full": "...", "reel": "...",
+    "texts": [{{"text": "...", "accent": "...", "lines": ["..."], "viewer": "...", "change": false, "trigger": "...", "reason": "...", "question": "...", "from": "...", "listen": false, "score": 0}}]}}],
   "best": ["..."], "titles": ["..."], "names": [{{"name": "...", "what": "...", "by": "..."}}]}}
 ```"""
 
@@ -147,12 +157,15 @@ def _name_missing(c: dict) -> str:
 
 
 def _ask_for_texts(c: dict, folder: Path) -> dict:
+    from . import clip_covers_story as story
+    from . import clip_covers_templates as templates
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "text_prompt.md").write_text(cc.TEXTS.read_text(encoding="utf-8"), encoding="utf-8")
     (folder / "transcript.txt").write_text(f"# Clip: {c['name']}\n" + cc.transcript_text(c) + "\n", encoding="utf-8")
     guest = cc.shown_guest(c)
     text = WRITE_PROMPT.format(host=cc.host(), moods=", ".join(cc.MOODS), expressions=", ".join(cc.EXPRESSIONS), max_words=cc.MAX_WORDS,
-                               letters=cc.MAX_LETTERS, best=BEST, before=_before(c),
+                               letters=cc.MAX_LETTERS, best=BEST, before=_before(c), mass=cc.MASS_APPEAL, known=story.KNOWN,
+                               changes=", ".join(templates.CHANGES),
                                guest_hint=f"The guest is {guest}." if guest else "The guest's name isn't known: never write one for them.")
     raw = cc._json(cc._ask(folder, text))
     new, out = checked(raw, c)
@@ -201,7 +214,8 @@ def checked(raw, c: dict) -> tuple[dict, list[str]]:
     out, best = [], [cc.plain(str(x)) for x in raw.get("best") or [] if str(x).strip()]
     directions = []
     for d in stories:
-        mine = []
+        mine, tells = [], str(d.get("story") or "").strip().lower()
+        tells = tells if tells in templates.CHANGES else "two sides"
         for (of, x), o in zip(given, plan["options"]):
             if of is not d:
                 continue
@@ -209,6 +223,8 @@ def checked(raw, c: dict) -> tuple[dict, list[str]]:
             bad = cc.hook_problem(hook)
             if not bad and not templates.was_said(str(x.get("from") or ""), said):
                 bad = "its \"from\" isn't in transcript.txt. Copy the line it rests on letter for letter."
+            if not bad and not _short(x.get("viewer"), 200):
+                bad = "it is only about the guest. Put the viewer at stake, or leave it out."
             if not bad and cc.plain(hook) in seen:
                 bad = "it was given before."
             if bad:
@@ -222,6 +238,7 @@ def checked(raw, c: dict) -> tuple[dict, list[str]]:
                 score = 0
             mine.append({"id": "t" + uuid.uuid4().hex[:8], "hook": hook, "accent": _accent(hook, cc._caps_text(o["accent"])),
                          "lines": [cc._caps_text(cc.curly(str(v))).strip() for v in o["lines"]][:3] if isinstance(o["lines"], list) else [],
+                         "viewer": _short(x.get("viewer"), 200), "change": x.get("change") is True and tells in templates.CHANGES,
                          "trigger": _short(x.get("trigger"), 60), "reason": _short(x.get("reason"), 220), "question": _short(x.get("question"), 160),
                          "from": _short(x.get("from"), 300), "listen": x.get("listen") is True, "score": score,
                          "best": best.index(was) + 1 if was in best else 0})
@@ -230,7 +247,7 @@ def checked(raw, c: dict) -> tuple[dict, list[str]]:
                                                          ("left", 200), ("right", 200), ("full", 200), ("reel", 300))}
             o = {"moment": d.get("moment"), "guest_face": d.get("guest_face"), "host_face": d.get("host_face")}
             cc._tidy_moment(o, c)
-            directions.append({"id": "d" + uuid.uuid4().hex[:8], **story, "mood": d.get("mood") if d.get("mood") in cc.MOODS else "emotional",
+            directions.append({"id": "d" + uuid.uuid4().hex[:8], **story, "story": tells, "mood": d.get("mood") if d.get("mood") in cc.MOODS else "emotional",
                                "moment": o["moment"], "guest_face": o["guest_face"], "host_face": o["host_face"], "texts": mine})
     ranked = sorted((x for d in directions for x in d["texts"] if x["best"]), key=lambda x: x["best"])
     for n, x in enumerate(ranked, 1):                  # the ones left out leave no gap
@@ -283,7 +300,8 @@ def add(cid: str, text: str, direction: str = "") -> dict:
         if not d:
             raise cc.CoverProblem("Write the texts first, then add your own.")
         d["texts"].insert(0, {"id": "t" + uuid.uuid4().hex[:8], "hook": hook, "accent": _accent(hook, ""), "lines": [], "trigger": "", "reason": "",
-                              "question": "", "from": "", "listen": False, "score": 0, "best": 0, "typed": True})
+                              "question": "", "from": "", "listen": False, "score": 0, "best": 0, "typed": True, "viewer": "",
+                              "change": d.get("story", "two sides") != "two sides"})
         cc.save(st)
     return cc.get(cid)
 
@@ -326,10 +344,11 @@ def _mock_up(cid: str, ids: list[str]) -> None:
     for n, (d, x) in enumerate(chosen, 1):
         o = {"hook": x["hook"], "accent": x["accent"], "lines": x["lines"], "moment": d["moment"], "guest_face": d["guest_face"], "host_face": d["host_face"],
              "mood": d["mood"], "emotion": d["emotion"], "belief": d["belief"], "own_words": True, "from_menu": True, "layout": "duo", "why": x["reason"],
-             "story": "two sides"}
+             "story": d.get("story", "two sides") if x.get("change") else "two sides"}
+        o["template"] = templates.fitting(o, template)
         bd = {"scene": [{"file": sketch(d["reel"], (1080, 1230))}], "famous": [],
               "support": [{} for _ in range(n - 1)] + [{side: [{"file": sketch(d[side], (1280, 720) if side == "full" else None), "show": d[side]}]
-                                                        for side in templates.PICTURES[template] if d[side]}]}
+                                                        for side in templates.PICTURES[o["template"]] if d[side]}]}
         o = cc._option_from(o, n, bd, {"mood": d["mood"]}, c, st, used)
         o["wanted"] = {}
         sheets.append({**o, "id": x["id"], "direction": d["name"], "scene": 0, "pictures": {k: d[k] for k in ("left", "right", "full", "reel")},
@@ -390,7 +409,7 @@ def sketch(what: str, size: tuple[int, int] | None = None) -> str:
     w, h = size or tuple(3 * v for v in print_size())
     folder = cc.root() / "work" / "sketches"
     folder.mkdir(parents=True, exist_ok=True)
-    dest = folder / (hashlib.sha1(f"{what}|{w}x{h}|2".encode()).hexdigest()[:16] + ".png")
+    dest = folder / (hashlib.sha1(f"{what}|{w}x{h}|3".encode()).hexdigest()[:16] + ".png")
     if not dest.exists():
         im = Image.new("RGB", (w, h), (222, 218, 208))
         d = ImageDraw.Draw(im)
@@ -398,8 +417,8 @@ def sketch(what: str, size: tuple[int, int] | None = None) -> str:
             d.line((x, h, x + h, 0), fill=(212, 207, 196), width=3)
         d.rectangle((14, 14, w - 15, h - 15), outline=(120, 114, 102), width=5)
         # behind the two on a reel cover only the part between the show's name and their heads is seen
-        middle, tall = (0.38, 0.2) if h > w and size else (0.55, 0.68)
-        room, words = w * 0.84, (what or "A picture").split()
+        middle, tall = (0.38, 0.2) if h > w and size else (0.36, 0.36) if size else (0.55, 0.68)      # wide: only the gap between their heads
+        room, words = w * (0.4 if size and w > h else 0.84), (what or "A picture").split()
         for big in range(round(h * tall * 0.19), 15, -3):      # as large as fits
             f = cc.font("Inter", big, "SemiBold")
             lines, line = [], ""
@@ -460,7 +479,7 @@ def finish(cid: str, ids: list[str], *, background: bool = True) -> dict:
     have = {m["id"]: m for m in c.get("mockups") or []}
     if any(x not in have for x in ids):
         raise cc.CoverProblem("One of those mockups isn't there any more. Choose again.")
-    keep_these = ("id", "hook", "accent", "lines", "moment", "guest_face", "host_face", "mood", "emotion", "belief", "host_photo", "guest_photo", "pictures", "why")
+    keep_these = ("id", "hook", "accent", "lines", "moment", "guest_face", "host_face", "mood", "emotion", "belief", "host_photo", "guest_photo", "pictures", "why", "story")
     _claim(cid, "Starting…", want="covers", final=[{k: have[x].get(k) for k in keep_these} for x in ids], template=templates.for_clip(c))
     cc._start([cid], background)
     return cc.get(cid)
@@ -476,13 +495,15 @@ def for_plan(chosen: list[dict]) -> str:
         p, m = x.get("pictures") or {}, x.get("moment") or {}
         out += (f"- Option {n}: \"{x['hook']}\" (payoff \"{x['accent']}\"). Feeling: {x['emotion']}. Belief behind it: {x['belief']}"
                 + (f" Moment: {cc._clock(m['start'])} to {cc._clock(m['end'])}, {m['what']}" if m else "")
-                + f"\n  left picture: {p.get('left')}; right picture: {p.get('right')}; full picture: {p.get('full')}; reel cover: {p.get('reel')}\n")
+                + f"\n  story: {x.get('story') or 'two sides'}; left picture: {p.get('left')}; right picture: {p.get('right')}; full picture: {p.get('full')}; reel cover: {p.get('reel')}\n")
     return out
 
 
 def keep(o: dict, x: dict) -> None:
     """A planned cover gets back what the editor chose, whatever the plan says."""
     o.update({k: x.get(k) for k in ("hook", "accent", "lines", "mood", "emotion", "belief")}, own_words=True, from_menu=True)
+    if x.get("story"):
+        o["story"] = x["story"]                        # so it keeps the design of its mockup
     if x.get("moment"):
         o["moment"] = {**x["moment"]}
     for k in ("guest_face", "host_face", "host_photo", "guest_photo"):

@@ -52,9 +52,9 @@ emotion and ideology of the clip". Texts that only report a fact from the clip w
      thing and became another, and that teaches the viewer something, inspires them, or shows how the guest changed. Look for one or two of these in the clip,
      because they make the strongest thumbnails, but never make one up. An observation or advice is none ("You celebrate everyone except yourself").
    - left and right: only for a transformation, the two small photos at the bottom of the thumbnail: before, and after. "" when there is none. full: what
-     could fill the whole thumbnail behind the two of them instead: one person everybody knows, or one thing; never a place or an event. reel: the
-     picture behind them on the reel cover. A short plain phrase each: what a camera can photograph, that carries the feeling and
-     doesn't just repeat the words. No text, no symbols, never {host}. The guest only in left and right, at the time that is told ("Sharry Mann as a child").
+     could fill the whole thumbnail behind the two of them instead: one small scene, thing or person that shows what this direction's texts say. reel: the
+     picture behind them on the reel cover. A short plain phrase each: what a camera can photograph, that shows what the
+     words say and carries the feeling. No text, no symbols, never {host}. The guest only in left and right, at the time that is told ("Sharry Mann as a child").
      {known} (In this answer the full name goes in the phrase itself: "Chris Martin of Coldplay singing on stage".)
    - texts: 5 to 10 texts for it, the best first. Fewer when the rest would be weak: never fill up.
 3. Each text:
@@ -147,7 +147,7 @@ def _write(cid: str) -> None:
         done = c.get("editing") or {}
         status = done.get("status") if c.get("options") else "choosing"
         count = sum(len(d["texts"]) for d in new["directions"])
-        c.update(status=status or "ready", editing=None, faces=[],
+        c.update(status=status or "ready", choosing=True, editing=None, faces=[],
                  message=f"{count} {'more ' if len(c['texts']['directions']) > len(new['directions']) else ''}texts are ready. Tick the ones you like, then press "
                          f"Show mockups.{unseen}{_name_missing(c)}")
         cc.save(st)
@@ -330,13 +330,15 @@ def _mock_up(cid: str, ids: list[str]) -> None:
     work = cc.root() / "work" / cid
     c = cc.get(cid)
     chosen = [_find(c, t) for t in ids]
-    progress.begin(cid, ["moments", "mockups"], "mockups")
+    progress.begin(cid, ["moments", "glance", "mockups"], "mockups")
     cc._step(cid, "moments", "Looking for the faces that show the feeling of each text…")
     try:
         if clip_covers_stills.at_moments(cid, work, [d["moment"] for d, _ in chosen]):
             cc.tag_photos(work)
     except Exception as e:  # noqa: BLE001 - the photos that are there will do
         cc._plain_error(e)
+    cc._step(cid, "glance", "A stranger is looking at each picture: is it clear at once why it is there?")
+    chosen, unclear = _clear_pictures(chosen, c, work)
     cc._step(cid, "mockups", "Drawing the mockups…")
     st, c = cc.load(), cc.get(cid)
     used = {"host": set(), "guest": set()}
@@ -356,13 +358,33 @@ def _mock_up(cid: str, ids: list[str]) -> None:
                        "guest_face": d["guest_face"], "host_face": d["host_face"], "listen": x["listen"], "from": x["from"], "backdrop": bd})
     for m in sheets:
         _draw(cid, m, st, c)
+        if m["id"] in unclear:
+            m["note"] = f"{UNCLEAR} {m['note']}".strip()
     with cc._lock:
         st = cc.load()
         c = cc._clip(st, cid)
         was = c.get("editing") or {}
-        c.update(mockups=sheets, status=was.get("status") or "choosing", editing=None,
+        c.update(mockups=sheets, choosing=True, status=was.get("status") or "choosing", editing=None,
                  message=f"{len(sheets)} mockup{' is' if len(sheets) == 1 else 's are'} ready. Pick up to {MOST_FINAL}, then press Make the final thumbnails.{_name_missing(c)}")
         cc.save(st)
+
+
+UNCLEAR = "A stranger didn't see at once why this picture is here. Think of a clearer one before you choose it."
+
+
+def _clear_pictures(chosen: list[tuple[dict, dict]], c: dict, work: Path) -> tuple[list[tuple[dict, dict]], set[str]]:
+    """The chosen texts, each with pictures that a stranger gets at one look, and the texts whose picture never got there."""
+    from . import clip_covers_glance as glance
+    from . import clip_covers_templates as templates
+    template, items = templates.for_clip(c), {}
+    for n, (d, x) in enumerate(chosen, 1):
+        design = templates.fitting({"story": d.get("story", "two sides") if x.get("change") else "two sides"}, template)
+        sides = [*(templates.PICTURES[design] if "youtube" in cc.formats_of(c) else ()), *(["reel"] if "instagram" in cc.formats_of(c) else [])]
+        items[n] = {"hook": x["hook"], "places": {k: d[k] for k in sides if d.get(k)},
+                    "about": f"Feeling: {d['emotion']}. What it rests on: {(d.get('moment') or {}).get('what') or d['belief']}"}
+    better, unclear = glance.clear(items, work, c)
+    return ([({**d, **{side: _short(p["show"], 200) for side, p in better.get(n, {}).items()}}, x) for n, (d, x) in enumerate(chosen, 1)],
+            {chosen[n - 1][1]["id"] for n in unclear})
 
 
 def _draw(cid: str, m: dict, st: dict, c: dict) -> None:
@@ -467,6 +489,17 @@ def redraw(cid: str) -> None:
     cc._update(cid, mockups=c["mockups"])
 
 
+def choosing(c: dict) -> bool:
+    """Is the clip at the menu or its mockups, so that they come before the covers that were finished earlier? Shashank, 2026-12-28, with three
+    new mockups behind a closed line: "i chose new texts it still shows the old ones"."""
+    if not c.get("texts"):
+        return False
+    if "choosing" in c or not c.get("options"):
+        return c.get("choosing", True)
+    done = {o.get("hook") for o in c["options"]}                # a clip from before this was written down
+    return bool(c.get("mockups")) and not any(m["hook"] in done for m in c["mockups"])
+
+
 # ------------------------------------------------------------------ 3. the finished ones
 
 def finish(cid: str, ids: list[str], *, background: bool = True) -> dict:
@@ -491,7 +524,7 @@ def for_plan(chosen: list[dict]) -> str:
     out = ("\nThe editor has already chosen these covers from mockups. Option 1 is the first one, and so on. Keep each one's words letter for letter, its "
            "moment, its faces and its feeling, and plan the rest around them. They may share a moment. The pictures were described to the editor "
            "in a few words: keep to that idea, and fill in everything the picture finder needs. If one of them can't be photographed, take the closest "
-           "thing that gives the same feeling. The reel ideas are scene_ideas 1, 2 and 3, in this order.\n")
+           "scene that still shows exactly what the words say, never a symbol. The reel ideas are scene_ideas 1, 2 and 3, in this order.\n")
     for n, x in enumerate(chosen, 1):
         p, m = x.get("pictures") or {}, x.get("moment") or {}
         out += (f"- Option {n}: \"{x['hook']}\" (payoff \"{x['accent']}\"). Feeling: {x['emotion']}. Belief behind it: {x['belief']}"

@@ -142,6 +142,22 @@ def test_mockups_show_real_faces_and_say_which_pictures_come(cc, menu):  # noqa:
     assert not c["options"]
 
 
+def test_a_picture_nobody_gets_at_one_look_is_replaced(cc, menu):  # noqa: F811
+    texts, cid, fake = menu
+    ids = _ids(cc.get(cid), "NOBODY IS SAFE NOW", "ONE CALL STOPPED A WAR")
+    cc._update(cid, makes="youtube")
+    fake.hazy, fake.better = ("an old radio",), {"show": "a family looking up at the sky", "articles": ["Sky"], "search": ["sky"], "who": "", "scene": "", "from": "x"}
+    texts.mock_up(cid, ids, background=False)
+    a, b = cc.get(cid)["mockups"]
+    assert a["full"]["show"] == a["pictures"]["full"] == "a family looking up at the sky" and not a["note"].startswith(texts.UNCLEAR)
+    assert b["left"]["show"] == "an empty street"                               # the one that was clear stays
+    blind = [t for t in fake.asked if "with your thumb already moving" in t]
+    assert len(blind) == 2 and "worried" not in blind[0] and "NOBODY IS SAFE NOW" in blind[0]      # only the words and the picture
+    fake.better = {**fake.better, "show": "an old radio on a table"}
+    texts.mock_up(cid, ids, background=False)
+    assert cc.get(cid)["mockups"][0]["note"].startswith(texts.UNCLEAR)          # said on the page when no picture got clear
+
+
 def test_mockups_come_only_in_the_format_the_clip_is_for(cc, menu):  # noqa: F811
     """Shashank, 2026-12-28: "it should not mock up shorts covers if i have selected YT Thumbs and vice versa"."""
     texts, cid, _ = menu
@@ -186,6 +202,11 @@ def test_the_chosen_mockups_become_the_finished_covers(cc, menu, monkeypatch):  
     assert '"ONE CALL STOPPED A WAR"' in asked and "an empty street" in asked and "exactly 2 different covers" in asked
     assert any("meant to make people feel: Hope feeling" in t for t in fake.asked)
     assert c["final"] is None and c["texts"] and c["mockups"]   # the menu is still there for another round
+    assert not texts.choosing(c)                                # and the finished covers come first
+    texts.mock_up(cid, _ids(c, "NOBODY IS SAFE NOW"), background=False)
+    assert texts.choosing(cc.get(cid)) and cc.status()["clips"][0]["choosing"] and cc.get(cid)["options"] == c["options"]
+    old = {k: v for k, v in cc.get(cid).items() if k != "choosing"}      # a clip from before it was written down
+    assert not texts.choosing(old) and texts.choosing({**old, "options": [{**o, "hook": "ANOTHER"} for o in old["options"]]})
 
     # new covers without the menu are new: a text from the menu isn't one the editor typed
     fake.plans = [_plan(cc)]

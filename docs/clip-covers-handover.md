@@ -108,6 +108,14 @@ and then, we make the final 3 thumbnails". `clip_covers_texts.py`:
    whatever the plan says. Each cover has its own `mood` (`mood_of`), because a clip can hold more than one feeling. `from_menu` marks these words: nothing rewrites
    them, but new covers without the menu don't inherit them the way they do words the editor typed.
 
+**Every picture is clear at one look** (Shashank, 2026-12-28: "we need to serve them stuff on a platter like they see it and they figure it out"): the picture
+shows exactly what the words say (`clip_covers_story.KNOWN`), and `clip_covers_glance.py` checks it. Somebody who gets only the words and what is in the
+picture says why it is there. If it takes a clever step, another picture is chosen, twice at most; then the mockup says so. It runs before mockups are
+drawn, and for YouTube thumbnails made without the menu.
+
+**What is being chosen comes first** (Shashank, 2026-12-28, with new mockups behind a closed line: "i chose new texts it still shows the old ones"): while a clip is at the menu
+or its mockups (`choosing`), those are open at the top, the mockups before the texts, and the covers finished earlier stand below under their own heading.
+
 **Only the chosen format** (Shashank, 2026-12-28: "it should not mock up shorts covers if i have selected YT Thumbs and vice versa"): mockups and finished covers are drawn, and
 pictures looked for, only for what the clip is for (`formats_of`). Switching it later takes the other format off the mockups and draws the new one (`only_wanted`). The switch at the
 top of the page also reaches clips that are listed but not started, unless the clip was set by itself (`makes_own`).

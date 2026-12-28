@@ -95,6 +95,13 @@ class FakeClaude:
             exprs = ["serious", "thoughtful"]
             return "```json\n" + json.dumps({"photos": [{"key": k, "expression": exprs[i % 2], "angle": "front", "facing": "picture-left",
                                                          "gaze": "camera", "usable": True, "note": "ok"} for i, k in enumerate(keys)]}) + "\n```"
+        if "with your thumb already moving" in text:                       # clip_covers_glance: is each picture clear at one look?
+            ns = [int(x.split(".")[0]) for x in text.splitlines() if x.split(".")[0].isdigit() and "Picture: " in x]
+            hazy = getattr(self, "hazy", ())
+            line = {n: next(x for x in text.splitlines() if x.startswith(f"{n}. ")) for n in ns}
+            return json.dumps({"thumbnails": [{"n": n, "why": "No idea", "link": "clever" if any(h in line[n] for h in hazy) else "shown"} for n in ns]})
+        if "a picture that viewers don't get" in text:
+            return json.dumps({"thumbnails": [{"n": n, "full": self.better} for n in range(1, 7)]})
         if "You are an ordinary viewer" in text:
             return json.dumps({"thumbnails": self.guesses.pop(0) if getattr(self, "guesses", None) else
                                [{"file": p.name, "about": "The threat of a nuclear war", "sure": 4, "unclear": ""} for p in sorted(folder.iterdir())]})

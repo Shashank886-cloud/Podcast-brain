@@ -135,10 +135,9 @@ FULL_ASK = """full_picture: {{"show": "...", "articles": ["..."], "search": ["..
      photo fills the whole thumbnail behind the guest and {host}, with the hook under it. Their heads cover the left and the right
      third and the words the bottom, so only the middle is seen.
        * """ + clip_covers_story.KNOWN + """
-       * One person everybody knows, or one thing or a row of the same thing, large and in strong colours, that tells the story with the hook in
-         half a second ("Rajasthani string puppets in a row" for "Who controls your life?").
-       * Never a place or an event: no wedding, stadium, temple, street or office. A real place behind them would say they
-         were there. Nobody else in it, never the guest or {host}, no text. A person: close up and alone, on a stage or at an event of their own.
+       * One small scene, thing or person that fits in the middle, large and in strong colours, that shows what the hook says in half a second.
+       * A real place only when the words are about it or about what people do there. Never the guest or {host} in it, no text. A named person: close up and
+         alone, on a stage or at an event of their own.
        * Built from the concrete things that are said, never a worn-out symbol: no chess piece, hourglass, clock, light bulb, crossroads
          or road sign.
      Every option has a different one."""

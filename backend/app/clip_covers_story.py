@@ -35,18 +35,23 @@ PLACES = (*SIDES, "full")     # "full": the one picture behind them both, in the
 # like coldplay or Chris Hemsworth as the main image. The learning here is to visually send a message using things that are popular, people
 # that are popular, companies that people know of so on and so forth".
 # And later that day about Shah Rukh Khan on "Would younger you be proud?": "why did we use sharukh khan?" Nobody in the clip spoke of him.
-KNOWN = """People click on what they already know. So before you choose any picture, ask: which person, brand, product, place, film or event that
-     nearly everyone in India knows says this at one look? "Why foreigners never leave India" is Coldplay's Chris Martin, who keeps coming back,
-     not an oil lamp on a river. A famous PERSON is only right when both are true:
-     (1) the clip speaks of them, or they are a well-known example of exactly what the words say (Coldplay for foreigners who love India);
-     (2) a viewer gets the link in one second, with no explanation. If you have to explain it ("an outsider who became a star" for "Would younger
-     you be proud?"), it is the wrong person, and people think they are the guest.
-     When no famous person passes both, use the guest's own story: a photo of the guest at the time that is told (as a child, at their first
-     show) when the design allows the guest, or the real thing it is about. A brand, product or place everybody knows has to carry the message too.
-     Only free photos can be used: well-known people on a stage or at an event, products, shops. There are none of film scenes, posters or
-     album covers, so ask for the actor, not the character.
-     A real person is always a real photo, with their full name in "who" (never AI, and scene is then ""). Never next to something bad said about
-     people like them, no politician and no religious leader, and never so that it looks as if they were in the conversation."""
+# And then, about Kareena Kapoor Khan for "celebrate yourself" and worn shoes for "what's closest": "what's the point ... we need to serve them stuff
+# on a platter like they see it and they figure it out". So what the words say comes first, and only then who is famous.
+KNOWN = """The picture shows EXACTLY what the words say. The viewer does no thinking at all: they see it and they know why it is there. So show the
+     scene the words talk about, literally: people doing that very thing, or the very thing or place itself. "When did you last celebrate
+     yourself?" is somebody alone at a table with a birthday cake. "Why we ignore what's closest" is tourists photographing a famous
+     monument while a local beside it looks at a phone. Never a symbol, a metaphor, a detail or leftover that hints at it (worn shoes on marble steps
+     for a temple nearby), or anything that needs a sentence to explain. The test: cover everything but the words and the picture. Can a
+     tired stranger say at once why they belong together?
+     Of the scenes that pass, take the one with what nearly everyone in India knows: a famous place, brand, product or event.
+     A famous PERSON only when the clip names them, or when the words are plainly about people like them ("Why foreigners never leave India": Coldplay's Chris
+     Martin). Never for a role, a film line, a quote, their character or their life story: Kareena Kapoor Khan for loving yourself and Shah
+     Rukh Khan for "Would younger you be proud?" were both wrong, because one has to know why, and people take them for the guest.
+     The guest's own story is a photo of the guest at the time that is told (as a child, at their first show), when the design allows the guest.
+     Ordinary people in it are seen from behind, from the side in shadow, or out of focus: never a stranger's face that can be recognised.
+     There are no free photos of film scenes, posters or album covers. A real person is always a real photo, with their full name in "who" (never
+     AI, and scene is then ""). Never next to something bad said about people like them, no politician and no religious leader, and never so that
+     it looks as if they were in the conversation."""
 ASK = """story: the story the two photo prints at the BOTTOM of the YouTube thumbnail tell, one of: {stories}. This design is ONLY
      for a transformation: somebody or something was one thing and became another, and that change teaches the viewer something, inspires them, or
      shows how the guest changed. Look for one: where the guest, their family or the thing they talk about was, and where it is now; or how something began and
@@ -460,8 +465,8 @@ def _big(f: Path, wide: bool = False) -> bool:
 SMALL = "They sit small at the bottom, between the guest and the host, and tell the clip's story."
 LARGE = """A picture for a "full" place fills the whole thumbnail behind the guest and the host and tells the clip's story with the
 headline. Their heads cover its left and right third and the words its lower third, so its main thing is moved into the gap between them and
-drawn large there: what counts is that ONE thing stands out, complete and not cut off by the edge of the picture. It has to be a thing, never
-a real place or an event: that would say the two of them were there. The one exception is a place that names a real person: that person alone,
+drawn large there: what counts is that ONE thing or one small scene stands out, complete and not cut off by the edge of the picture. Ordinary people
+in it are fine from behind, in shadow or out of focus, and a real place when that is what is wanted. When a real person is named: that person alone,
 close, sharp and well lit, recognised at one look: the face towards the camera or half turned, both eyes to be seen, nothing in front of it (a
 microphone, a hand), not looking up, their whole head in the picture, on a stage or in front of a plain, preferably dark background. A white wall or a sponsors' wall with
 logos behind them is a no here, because it would fill the thumbnail; "at" is then the box around their
@@ -505,11 +510,11 @@ other searches of 1 or 2 plain English nouns. Those already tried found nothing,
 ANOTHER = """That picture is
 not there, so choose ANOTHER one that tells the same part of the story and surely has good free photos: a plain object,
 place or scene with a well-illustrated article of its own. Counts, arrangements, words on paper and rare moments can't be
-found. If it was to be a photo of a real person, choose a thing that stands for that moment, with nobody in it. Say in "show" what is in it."""
+found. If it was to be a photo of a real person, choose the thing or place that moment was about, with nobody in it. Never a symbol: a viewer has to get it at one look. Say in "show" what is in it."""
 ANOTHER_THING = """That picture is
 not there, so choose ANOTHER thing that tells the same part of the story and surely has good free photos: an object, or a row of the
-same object, large and colourful, with a well-illustrated article of its own. Never a place, a building or an event, and no people. The one
-exception: another person nearly everyone in India knows, who is a well-known example of exactly what the thumbnail says, so that nobody has to explain it: then their full name goes in "who". Say
+same object, or a famous place, large and colourful, with a well-illustrated article of its own. It must be the very thing the words talk about, never
+a symbol for it or something one has to explain. Another person nearly everyone in India knows only when the words are plainly about people like them: then their full name goes in "who". Say
 in "show" what is in it."""
 PLAIN = """Twice now nothing good was found. Choose the plainest everyday thing that has to do with this part of the story and that
 thousands of people have photographed: a notebook, a microphone, a car, a railway station, a wedding stage. Say in "show" what is in it."""

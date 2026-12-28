@@ -571,7 +571,7 @@ def _make(cid: str):
         _step(cid, "viewer", "A stranger is looking at the thumbnails: can they tell what the clip is about?")
         unseen += viewer.check(cid, work)
     clip_covers_story.clear_old(get(cid))
-    _update(cid, status="ready", editing=None, final=None, finished_at=now(),
+    _update(cid, status="ready", editing=None, final=None, choosing=False, finished_at=now(),
             message=f"{COUNTED.get(count, count)} cover{' is' if count == 1 else 's are'} ready. The mood: {plan['mood']}; the topic: {PILLARS[plan['pillar']]['label'].lower()}. "
                     f"Swap anything, then pick one.{names.reminder(plan.get('checked_names') or [])}{unseen}{_missing(get(cid))}")
 
@@ -1080,7 +1080,7 @@ Then work out:
        * "from" quotes the words in the transcript the picture comes from (a short exact quote).
        * The picture is built from the CONCRETE things the guest actually names: objects, places, roles, numbers,
          events (an offer letter, a graduation gown, a box-office board, a hospital bed, a stock chart, a wedding).
-         A stranger who sees it next to the hook must get the story in one second.
+         It shows exactly what the hook says, literally: a stranger who sees the two together gets it in one second, with nothing to work out.
        * Show the stakes or the tension (the cost, a before and after, something about to go wrong), not a calm
          symbol. Never a generic cliche unless the clip is literally about it: no hourglass, clock, light bulb, chess
          piece, crossroads, road sign, staircase, sunset, brain, or lone silhouette on a hill.
@@ -1441,7 +1441,25 @@ def _plan(cid: str, work: Path) -> dict:
     if template == "quote":
         for o in plan["options"]:
             templates.put_quote(o)
+    if not chosen and "youtube" in formats_of(c):      # the pictures of a mockup were looked at before it was shown
+        _clear_pictures(plan, c, folder.parent)
     return plan
+
+
+def _clear_pictures(plan: dict, c: dict, work: Path) -> None:
+    """Another picture for each cover where a stranger doesn't see at once why it is there (clip_covers_glance.py)."""
+    from . import clip_covers_glance as glance
+    from . import clip_covers_story
+    from . import clip_covers_templates as templates
+    items = {n: {"hook": o["hook"], "about": f"It is about: {(o.get('moment') or {}).get('what') or o.get('why') or ''}",
+                 "places": {side: (o.get(f"{side}_picture") or {}).get("show") for side in templates.PICTURES[o["template"]]
+                            if (o.get(f"{side}_picture") or {}).get("show")}}
+             for n, o in enumerate(plan["options"], 1)}
+    for n, new in glance.clear({n: x for n, x in items.items() if x["places"]}, work, c)[0].items():
+        o = plan["options"][n - 1]
+        o.update({f"{side}_picture": p for side, p in new.items()})
+        clip_covers_story.tidy(o)
+        templates.tidy(o, templates.said_in(c))
 
 
 # ------------------------------------------------------------------ the backdrop
@@ -3118,6 +3136,7 @@ def install_cutouts(*, background: bool = True) -> dict:
 
 def status() -> dict:
     from . import clip_covers_earlier as earlier
+    from . import clip_covers_texts as texts
     from . import clip_covers_progress as progress
     from . import clip_covers_story
     from . import clip_covers_templates as templates
@@ -3150,6 +3169,7 @@ def status() -> dict:
             o["viewer"] = viewer.said_of(o)
             for side in clip_covers_story.PLACES:
                 o[f"{side}_found"] = len(clip_covers_story._found(c, o["n"], side))
+        x["choosing"] = texts.choosing(c)
         clips.append(x)
     return {"folder": str(root()), "inbox": str(inbox()), "inbox_custom": bool(st["settings"].get("inbox")),
             "photos_folder": str(photos_dir()), "final_folder": str(final_dir()), "host": host(),

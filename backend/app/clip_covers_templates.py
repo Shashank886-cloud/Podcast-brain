@@ -6,7 +6,7 @@ drop down menu in individual thumbnails where the user can change the design if 
 - "Two photos" is the one used so far (clip_covers_youtube.py draws it): both of them, a headline, two tilted prints. Only for a text that tells
   a change (fitting): "We need to make sure this template is ONLY used in texts that show transformation of some kind" (Shashank, 2026-12-28).
 - "One quote": the guest alone, close up on the right, beside the words. Covers made in it get the guest's own words, taken from the
-  transcript and checked against it. Quote marks only stand around what the guest really says.
+  transcript and checked against it. The words always stand in double quotes, with "FT." and the guest's name under them.
 - "Full picture": one picture fills the thumbnail behind them both, with the headline at the bottom, its end on yellow. The picture
   is a thing or somebody everyone knows, never a place or an event: a wedding behind them would say they were there.
 
@@ -52,10 +52,11 @@ NARROW = 0.8                                                      # how narrow a
 GRAIN = 4.0                                                       # a photo with more grain than this is calmed (_calmed)
 CALM_VERSION = 1
 # The menu's stand-ins (see CREDITS.md there): two cartoon crash test dummies, where their faces are, and stock pictures.
+NAME_IT = "The guest's name goes under the words as “FT.”: type it under Guest."
 STAND_INS = Path(__file__).with_name("stand_ins")
 DUMMY_FACE = (0.30, 0.152, 0.41, 0.365)
 SAMPLE_SCALE = 0.75
-SAMPLE_VERSION = 2                                                # bump when a template's drawing changes, so the menu shows it as it is
+SAMPLE_VERSION = 3                                                # bump when a template's drawing changes, so the menu shows it as it is
 
 
 def of(o: dict) -> str:
@@ -64,9 +65,9 @@ def of(o: dict) -> str:
 
 
 def words_on(o: dict) -> tuple[str, str, bool]:
-    """(the words on this thumbnail, the main one, whether they stand in quote marks). A cover has one text, whatever its design: "When i
-    change the template on a thumbnail THE TEXT REMAINS THE SAME" (Shashank, 2026-12-23). The marks say that the guest said it, so they
-    are only there when that is known."""
+    """(the words on this thumbnail, the main one, whether they are a quote of the guest's). A cover has one text, whatever its design: "When i
+    change the template on a thumbnail THE TEXT REMAINS THE SAME" (Shashank, 2026-12-23). "One quote" draws double quotes around any
+    text (Shashank, 2026-12-28, asked about words the guest never said: "yes i'm okay with that"); this says whether it is known that they did."""
     s = checked(o) or {}
     return o.get("hook") or "", o.get("accent") or "", of(o) == "quote" and bool(s.get("from") or s.get("own"))
 
@@ -359,8 +360,10 @@ def _done(cid: str, n: int, status: str, notes: list[str]) -> str:
     o = cc._opt(c, n)
     left = cc._missing({"makes": "youtube", "options": [o], "backdrop": {"notes": notes}})
     if of(o) == "quote" and not words_on(o)[2]:
-        left += (f" They have no quote marks, because {_guest(c)} doesn't say them in the clip." if checked(o) else
-                 f" They have no quote marks: Claude couldn't check whether {_guest(c)} says them in the clip.")
+        left += (f" They stand in quote marks, but {_guest(c)} doesn't say exactly this in the clip." if checked(o) else
+                 f" They stand in quote marks, but Claude couldn't check whether {_guest(c)} says this in the clip.")
+    if of(o) == "quote" and not cc.shown_guest(c):
+        left += " " + NAME_IT
     if of(o) == "prints" and o.get("story") not in CHANGES:
         left += " This design is meant for texts that show a change, and this one doesn't: Full picture suits it better."
     again = " Download it again to get it in 4K." if status == "picked" else ""
@@ -531,6 +534,14 @@ def _down(arr, y0: float, y1: float, share: float, s: float) -> None:
     arr *= 1 - share * yt._smooth(np.arange(arr.shape[0], dtype=np.float32)[:, None, None] / s, y0, y1)
 
 
+def _quoted(lines: list[tuple[str, bool]]) -> list[tuple[str, bool]]:
+    """The lines as they stand inside double quotes: marks around the whole text are drawn anyway, and a name keeps single ones (‘3 PEG’)."""
+    text = "\n".join(t for t, _ in lines)
+    if text.startswith("“") and text.endswith("”") and text.count("“") == 1:
+        text = text[1:-1]
+    return [(t, m) for t, (_, m) in zip(text.replace("“", "‘").replace("”", "’").split("\n"), lines)]
+
+
 def draw_quote(c: dict, o: dict, s: float, st: dict):
     """(the thumbnail, the checklist): the guest alone beside their own words."""
     import numpy as np  # noqa: PLC0415
@@ -547,28 +558,28 @@ def draw_quote(c: dict, o: dict, s: float, st: dict):
     canvas = _finish(arr)
     del arr
 
-    words, accent, marks = words_on(o)
-    lines = quote_lines(words, accent, o.get("lines")) or [("", False)]
-    cap = _quote_cap([t for t, _ in lines]) if words else 0
+    # Shashank, 2026-12-28: the HM logo "on top in the center of the frame like the others", "FT." and the guest where the logo was, and "the
+    # main text should be in double quotes".
+    words, accent, _ = words_on(o)
+    lines = _quoted((quote_lines(words, accent, o.get("lines")) if words else []) or [("", False)])
+    cap = _quote_cap([t for t, _ in lines[:-1]] + [lines[-1][0] + "”"]) if words else 0
     step = cap * QUOTE["lead"]
-    head = QUOTE["head"] if marks else 0              # without the marks the words take their place
-    y = max(40.0, QUOTE["middle"] - (head + len(lines) * step + QUOTE["foot"]) / 2)
-    if marks:
-        _line(canvas, "“", QUOTE["x"] - 2, y, 96, YELLOW, s, font="Oswald", weight="Bold", most=200, heavier=0.02)
-    y += head
+    y = max(TAB["tall"] + 24.0, QUOTE["middle"] - (len(lines) * step + QUOTE["foot"]) / 2)
+    hang = _wide(yt.apart("“"), "Oswald", "Bold") * cap + 5
+    left = max(QUOTE["x"], yt.FRAME + 14 + hang)       # large words move in a little, so the mark keeps clear of the frame
     drawn = []
-    for text, main in lines if words else []:
-        drawn.append(_line(canvas, yt.apart(text), QUOTE["x"], y, cap, YELLOW if main else WHITE, s, font="Oswald", weight="Bold", most=QUOTE["maxw"],
-                           heavier=yt.HEAVIER))
+    for i, (text, main) in enumerate(lines if words else []):
+        colour = YELLOW if main else WHITE
+        if i == 0:                                     # it hangs to the left, so every line still starts at the same edge
+            _line(canvas, yt.apart("“"), left - hang, y, cap, colour, s, font="Oswald", weight="Bold", most=200, heavier=yt.HEAVIER)
+        drawn.append(_line(canvas, yt.apart(text + ("”" if i == len(lines) - 1 else "")), left, y, cap, colour, s, font="Oswald", weight="Bold",
+                           most=QUOTE["maxw"], heavier=yt.HEAVIER))
         y += step
-    d = ImageDraw.Draw(canvas)
-    logo = cc.hm_plate(42 * s)
-    canvas.paste(logo, (round(QUOTE["x"] * s), round((y + 18) * s)), logo)
     name = cc.shown_guest(c)
     if name:
-        x = QUOTE["x"] + logo.width / s + 16
-        d.rectangle((round(x * s), round((y + 20) * s), round((x + 5) * s), round((y + 58) * s)), fill=YELLOW)
-        _line(canvas, name.upper(), x + 20, y + 27, 25, WHITE, s, font="Oswald", weight="SemiBold", most=QUOTE["maxw"] - (x + 20 - QUOTE["x"]))
+        _line(canvas, f"FT. {name.upper()}", left + 9, y + 26, 27, BLACK, s, font="Oswald", weight="SemiBold", most=QUOTE["maxw"] - 18, box=YELLOW)
+    logo = cc.hm_plate(TAB["tall"] * s)
+    canvas.paste(logo, (round((canvas.width - logo.width) / 2), round(yt.FRAME * s)), logo)
     yt._frame(canvas, s)
 
     right = max((x["box"][2] for x in drawn), default=0)

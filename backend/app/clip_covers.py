@@ -2982,7 +2982,7 @@ def draw_option(cid: str, n: int, new: dict | None = None) -> None:
         save(st)
 
 
-DRAW_VERSION = 18   # bump when the drawing changes, so old drafts are drawn again
+DRAW_VERSION = 19   # bump when the drawing changes, so old drafts are drawn again
 
 
 def _refresh_drafts() -> None:
@@ -3160,6 +3160,7 @@ def status() -> dict:
         x["next_template"] = templates.for_clip(c, st)
         for o in x.get("options") or []:
             o["template"] = templates.of(o)
+            o["name_it"] = templates.NAME_IT if templates.of(o) == "quote" and "youtube" in formats_of(c) and not shown_guest(c) else ""
             o["says"] = {"quote": templates.words_on(o)[2], "from": (templates.checked(o) or {}).get("from") or "", "checked": bool(templates.checked(o))}
             o["host_photo_file"] = photos.get(o.get("host_photo") or "", {}).get("file")
             o["guest_photo_file"] = photos.get(o.get("guest_photo") or "", {}).get("file")

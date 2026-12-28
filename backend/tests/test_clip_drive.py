@@ -1,7 +1,9 @@
 """Clips from a Google Drive link (app/clip_drive.py). Shashank, 2026-12-16: a place on the Clip covers page to add a
 Google Drive link for new clips. These tests never go online: the folder page and the downloads are canned."""
+import time
 from pathlib import Path
 
+import mock_drive
 import pytest
 
 FOLDER_PAGE = """<div class="flip-entries">
@@ -84,3 +86,70 @@ def test_a_clip_already_on_the_page_is_not_kept_twice(cd):
     cd.start("https://drive.google.com/file/d/1E8B46gM4xnzgjHFDsdJj/view", background=False)
     assert "already on the page" in cd.state()["message"]
     assert len(list(cd.cc.inbox().iterdir())) == 1 and len(cd.cc.load()["clips"]) == 1
+
+
+# ---- Cancel (Shashank, 2026-12-28: "there should be a cancel button in the sectin where we uploda clips from google drive")
+
+FOLDER = "https://drive.google.com/drive/folders/1A_UuM7Zp_7F6fLa3L"
+FIRST, SECOND = "1E8B46gM4xnzgjHFDsdJj", "100Nf7KO4Unr6XkR6"
+
+
+def wait_for(ok, seconds=20):
+    end = time.monotonic() + seconds
+    while not ok() and time.monotonic() < end:
+        time.sleep(0.02)
+    assert ok()
+
+
+@pytest.fixture()
+def live(tmp_path, monkeypatch, request):
+    """The real download, from a local stand-in for Drive that sends the second clip slowly."""
+    from app import drive
+    real = drive._download
+    cd = request.getfixturevalue("cd")
+    monkeypatch.setattr(drive, "_download", real)
+    srv, base = mock_drive.serve()
+    monkeypatch.setenv("PB_DRIVE_BASE", base)
+    for fid, name, how in ((FIRST, "clip7.mp4", "normal"), (SECOND, "clip9.mov", "slow")):
+        monkeypatch.setitem(mock_drive.FILES, fid, (name, fid.encode() + b"0" * (12 << 20)))
+        monkeypatch.setitem(mock_drive.SCENARIO, fid, how)
+    yield cd
+    cd.cancel()
+    srv.shutdown()
+
+
+def test_cancel_stops_the_download_and_keeps_the_clips_already_in(live):
+    from app import drive
+    live.start(FOLDER)
+    wait_for(lambda: live.state()["done"] == 1 and live.state()["bytes"] > 0)
+    s = live.cancel()["drive"]
+    assert s["status"] == "working" and s["cancelling"] and "Cancelling" in s["message"]
+    wait_for(lambda: live.state()["status"] == "cancelled")
+    s = live.state()
+    assert "1 clip" in s["message"] and "kept" in s["message"] and not s["cancelling"], s
+    assert [p.name for p in live.cc.inbox().iterdir()] == ["clip 7 .mp4"] and len(live.cc.load()["clips"]) == 1
+    assert not list(drive.staging_dir().iterdir()) and not drive.jobs_for("clip-covers")   # no half clip left behind
+
+    mock_drive.SCENARIO[SECOND] = "normal"              # the same link again brings only the clip that didn't come in
+    live.start(FOLDER, background=False)
+    assert live.state()["status"] == "done" and len(live.cc.load()["clips"]) == 2, live.state()
+
+
+def test_cancel_works_while_waiting_to_try_again(live, monkeypatch):
+    from app import drive
+
+    def down(*a):
+        raise ConnectionError("no internet")
+    monkeypatch.setattr(drive, "_open", down)
+    live.start(FOLDER)
+    wait_for(lambda: drive.jobs_for("clip-covers") and drive.jobs_for("clip-covers")[0]["retries"] >= 2)   # a 4 second wait
+    live.cancel()
+    wait_for(lambda: live.state()["status"] == "cancelled", 2)
+    assert "No clips were added" in live.state()["message"]
+
+
+def test_cancel_with_nothing_coming_in_changes_nothing(cd):
+    assert cd.cancel()["drive"]["status"] == "idle"
+    cd.start(FOLDER, background=False)                  # and doesn't stop the next one
+    assert cd.state()["status"] == "done"
+    assert cd.cancel()["drive"]["status"] == "done"

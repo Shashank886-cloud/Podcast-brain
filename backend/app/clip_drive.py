@@ -25,6 +25,7 @@ from . import drive
 VIDEO_NAME = re.compile(r"\.(mp4|mov|m4v|mkv|webm|avi)$", re.I)
 _state: dict = {"status": "idle", "message": "", "done": 0, "total": 0, "current": "", "bytes": 0, "size": None}
 _lock = threading.Lock()
+_cancel = threading.Event()
 
 
 def folder_base() -> str:
@@ -39,6 +40,9 @@ def state() -> dict:
         if j:
             s["bytes"], s["size"] = j.get("bytes") or 0, j.get("total")
     s.pop("job", None)
+    s["cancelling"] = s["status"] == "working" and _cancel.is_set()
+    if s["cancelling"]:
+        s["message"] = "Cancelling…"
     return s
 
 
@@ -97,6 +101,7 @@ def start(url: str, *, background: bool = True) -> dict:
     with _lock:
         if _state["status"] == "working":
             raise cc.CoverProblem("Clips are already coming in from Google Drive. Wait for them to finish.")
+        _cancel.clear()
         _state.update(status="working", message="Reading the Google Drive link…", done=0, total=0, current="", bytes=0, size=None)
     if background:
         threading.Thread(target=_run, args=(kind, fid), daemon=True).start()
@@ -105,7 +110,19 @@ def start(url: str, *, background: bool = True) -> dict:
     return cc.status()
 
 
+def cancel() -> dict:
+    """Stop bringing in clips. Clips already in stay; the one half downloaded is removed. Nothing happens if none are coming in."""
+    with _lock:
+        job_id = _state.get("job") if _state["status"] == "working" else None
+        if _state["status"] == "working":
+            _cancel.set()
+    if job_id:
+        drive.cancel(job_id)
+    return cc.status()
+
+
 def _run(kind: str, fid: str):
+    added = 0
     try:
         files = list_folder(fid) if kind == "folder" else [(fid, "")]
         if not files:
@@ -117,8 +134,9 @@ def _run(kind: str, fid: str):
             _set(status="done", message="Nothing new: every clip in that link is already on the page.", done=0, total=0)
             return
         _set(total=len(todo))
-        added = 0
         for k, (file_id, name) in enumerate(todo, 1):
+            if _cancel.is_set():
+                raise drive.ImportCancelled("Cancelled.")
             job_id = f"clip-{uuid.uuid4().hex[:10]}"
             with drive._jobs_lock:
                 drive._jobs[job_id] = {"job_id": job_id, "episode_id": "clip-covers", "kind": "VIDEO", "link": "",
@@ -126,8 +144,12 @@ def _run(kind: str, fid: str):
                                        "message": "", "started_at": drive._now(), "result": None, "retries": 0}
             _set(job=job_id, current=name or "the clip", done=k - 1,
                  message=f"Downloading {name or 'the clip'} ({k} of {len(todo)})…")
+            if _cancel.is_set():                         # pressed just before this download could be told
+                drive.cancel(job_id)
             try:
                 part, got_name = drive._download(job_id, file_id)
+            except drive.ImportCancelled:
+                raise
             except drive.ImportProblem as e:
                 raise cc.CoverProblem(str(e))
             finally:
@@ -164,6 +186,10 @@ def _run(kind: str, fid: str):
         _set(status="done", job=None, current="", message=(f"{added} new clip{'s' if added != 1 else ''} added from Google Drive. "
                                                             "Press Make covers on each one." if added else
                                                             "The clips came in, but they were already on the page."))
+    except drive.ImportCancelled:
+        kept = (f"{added} clip{'s' if added != 1 else ''} that had already come in {'are' if added != 1 else 'is'} kept." if added
+                else "No clips were added.")
+        _set(status="cancelled", job=None, current="", message=f"Cancelled. {kept}")
     except cc.CoverProblem as e:
         _set(status="failed", job=None, message=str(e))
     except Exception as e:  # noqa: BLE001 - say what stopped it

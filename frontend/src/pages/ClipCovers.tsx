@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { Archive, Check, Download, FolderOpen, FolderSearch, ImagePlus, Pencil, RefreshCw, Shuffle, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react'
+import { Archive, Check, Download, FolderOpen, FolderSearch, ImagePlus, Pencil, RefreshCw, Shuffle, Sparkles, Trash2, Upload, Wand2, X } from 'lucide-react'
 import { get, post, type R } from '../api'
 import { Card, Collapse, Empty, ErrorBox, H2, Loading, PageHeader } from '../ui'
 
@@ -531,7 +531,13 @@ function DriveLink({ d }: { d: R }) {
       </form>
       <div className="mt-2">
         <Problem text={act.err || (s.status === 'failed' ? s.message : null)} />
-        {working && <Working text={`${s.message}${s.size ? ` ${mb(s.bytes || 0)} of ${mb(s.size)}.` : ''}`} />}
+        {working && (
+          <div className="flex flex-wrap items-center gap-3">
+            <Working text={`${s.message}${s.size && !s.cancelling ? ` ${mb(s.bytes || 0)} of ${mb(s.size)}.` : ''}`} />
+            <button type="button" disabled={act.busy || s.cancelling} onClick={() => act.run('/api/clip-covers/drive/cancel')} className={btn}><X size={14} aria-hidden />Cancel</button>
+          </div>
+        )}
+        {s.status === 'cancelled' && <div className="text-[13.5px] text-muted">{s.message}</div>}
         {s.status === 'done' && <div className="text-[13.5px] text-go">{s.message}</div>}
       </div>
     </div>

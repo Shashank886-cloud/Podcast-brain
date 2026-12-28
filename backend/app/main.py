@@ -788,6 +788,12 @@ def covers_drive(body: dict = Body(...)):
     return _covers(clip_drive.start, str(body.get("link") or ""))
 
 
+@app.post("/api/clip-covers/drive/cancel")
+def covers_drive_cancel():
+    from . import clip_drive
+    return _covers(clip_drive.cancel)
+
+
 @app.post("/api/clip-covers/make-all")
 def covers_make_all():
     return _covers(clip_covers.make_all_new)

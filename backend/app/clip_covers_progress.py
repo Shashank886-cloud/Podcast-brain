@@ -18,7 +18,7 @@ import time
 from . import clip_covers as cc
 
 # How long a step takes until this computer has its own times, in seconds: from the slow Mac the bot was built on.
-FIRST = {"stills": 80, "look": 60, "plan": 70, "texts": 180, "moments": 70, "pictures": 130, "pictures-youtube-full": 60, "draw": 30, "mockups": 20, "viewer": 60}
+FIRST = {"stills": 80, "look": 60, "plan": 70, "texts": 180, "moments": 70, "pictures": 130, "pictures-youtube-full": 60, "draw": 30, "glance": 45, "mockups": 20, "viewer": 60}
 WORDS = {"faster": 3.0, "mlx": 0.15}     # writing down one second of clip, by transcriber
 KEEP = 5                                 # times remembered of each step
 WARM_UP = 20                             # seconds of clip the usual speed counts for, so an odd first stretch doesn't mislead

@@ -669,8 +669,8 @@ function TextMenu({ c, d, act }: { c: R; d: R; act: ReturnType<typeof useAct> })
   const off = act.busy || d.busy
   const n = wordCount(mine)
   const choice = ({ x, story }: { x: R; story: R }) => <TextChoice key={x.id} x={x} story={story} on={there.includes(x.id)} full={there.length >= TRIES} onTick={() => setTicked(flip(there, x.id))} />
-  return (
-    <section className="mt-4 rounded-2xl border border-line bg-surface-2 p-4" aria-label={`Texts for clip ${c.number}`} data-testid={`texts-${c.number}`}>
+  const menu = (
+    <>
       <h4 className="font-display text-[17px] font-bold">1. Choose the texts</h4>
       <p className="mt-1 text-[14px]"><span className="font-semibold">What this clip makes people feel: {t.emotion}.</span> {t.belief}</p>
       <p className="mt-0.5 text-[13px] text-muted">Tick up to {TRIES}. Each one is drawn as a mockup next.</p>
@@ -716,8 +716,12 @@ function TextMenu({ c, d, act }: { c: R; d: R; act: ReturnType<typeof useAct> })
         <button disabled={off || !there.length} onClick={() => act.run(`/api/clip-covers/${c.id}/mockups`, { ids: there })} className={primary}><Wand2 size={15} aria-hidden />{there.length ? `Show ${there.length} mockup${there.length === 1 ? '' : 's'}` : 'Show mockups'}</button>
         <span className="text-[13px] text-muted">{there.length} of {TRIES} ticked</span>
       </div>
+    </>
+  )
+  return (
+    <section className="mt-4 rounded-2xl border border-line bg-surface-2 p-4" aria-label={`Texts for clip ${c.number}`} data-testid={`texts-${c.number}`}>
       {mockups.length > 0 && (
-        <div className="mt-5 border-t border-line pt-4">
+        <div>
           <h4 className="font-display text-[17px] font-bold">2. Choose the mockups</h4>
           <p className="mt-0.5 text-[13px] text-muted">{shows(c, 'reel') && shows(c, 'youtube') ? 'YouTube thumbnail and reel cover' : shows(c, 'youtube') ? 'YouTube thumbnails only' : 'Reel covers only'}, as chosen for this clip. The words, faces and layout are real. The grey cards say which pictures come there: finding or making those takes a few minutes, so it happens for the ones you choose. Pick up to {FINAL}.</p>
           <ul className="mt-3 grid gap-3 md:grid-cols-3">
@@ -745,6 +749,9 @@ function TextMenu({ c, d, act }: { c: R; d: R; act: ReturnType<typeof useAct> })
           </div>
         </div>
       )}
+      {mockups.length > 0
+        ? <div className="mt-5 border-t border-line pt-4"><Collapse summary="Choose other texts from the menu">{menu}</Collapse></div>
+        : menu}
     </section>
   )
 }
@@ -807,12 +814,18 @@ function Clip({ c, d }: { c: R; d: R }) {
           {stand.map((f) => f.name).join(' and ')}: a freely licensed photo stands in. Add your own to {stand.map((f) => `"${f.folder || `${d.photos_folder}/${f.name}`}"`).join(' and ')} and press Make new covers.
         </p>
       )}
-      {c.texts && !working && c.status !== 'asking' && (c.options?.length > 0
+      {c.texts && !working && c.status !== 'asking' && (c.options?.length > 0 && !c.choosing
         ? <Collapse summary="Choose other texts for this clip"><TextMenu c={c} d={d} act={act} /></Collapse>
         : <TextMenu c={c} d={d} act={act} />)}
+      {c.options?.length > 0 && c.choosing && (
+        <div className="mt-6 border-t border-line pt-4" data-testid="earlier-finished">
+          <h4 className="font-display text-[17px] font-bold">Your finished thumbnails from before</h4>
+          <p className="mt-0.5 text-[13px] text-muted">These have the earlier texts. They stay here until the new ones are made, and are then kept under Earlier thumbnails.</p>
+        </div>
+      )}
       {c.options?.length > 0 && !working && (
         <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-          <button disabled={act.busy} onClick={() => void getAll()} className={primary}><Download size={15} aria-hidden />Download all {c.options.length === 3 ? 'three' : c.options.length} in 4K</button>
+          <button disabled={act.busy} onClick={() => void getAll()} className={c.choosing ? btn : primary}><Download size={15} aria-hidden />Download all {c.options.length === 3 ? 'three' : c.options.length} in 4K</button>
           <span className="text-[13px] text-muted">{savingAll ? 'Drawing them in 4K, a few seconds each…' : 'One zip file with all of them. They are also saved in Final Covers.'}</span>
         </div>
       )}

@@ -54,7 +54,7 @@ emotion and ideology of the clip". Texts that only report a fact from the clip w
    - left and right: only for a transformation, the two small photos at the bottom of the thumbnail: before, and after. "" when there is none. full: what
      could fill the whole thumbnail behind the two of them instead: one person everybody knows, or one thing; never a place or an event. reel: the
      picture behind them on the reel cover. A short plain phrase each: what a camera can photograph, that carries the feeling and
-     doesn't just repeat the words. No text, no symbols, never the guest or {host}.
+     doesn't just repeat the words. No text, no symbols, never {host}. The guest only in left and right, at the time that is told ("Sharry Mann as a child").
      {known} (In this answer the full name goes in the phrase itself: "Chris Martin of Coldplay singing on stage".)
    - texts: 5 to 10 texts for it, the best first. Fewer when the rest would be weak: never fill up.
 3. Each text:

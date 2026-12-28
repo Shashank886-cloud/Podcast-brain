@@ -34,15 +34,19 @@ PLACES = (*SIDES, "full")     # "full": the one picture behind them both, in the
 # Shashank, 2026-12-28, about a lamp on a river behind "Why foreigners never leave India": show "some foreigners who are popular and visit india regularly
 # like coldplay or Chris Hemsworth as the main image. The learning here is to visually send a message using things that are popular, people
 # that are popular, companies that people know of so on and so forth".
+# And later that day about Shah Rukh Khan on "Would younger you be proud?": "why did we use sharukh khan?" Nobody in the clip spoke of him.
 KNOWN = """People click on what they already know. So before you choose any picture, ask: which person, brand, product, place, film or event that
      nearly everyone in India knows says this at one look? "Why foreigners never leave India" is Coldplay's Chris Martin, who keeps coming back,
-     not an oil lamp on a river. Think of two or three and take the best known one that really carries the message; only when none does, a
-     plain thing. A name that has nothing to do with the words is worse than a plain thing.
+     not an oil lamp on a river. A famous PERSON is only right when both are true:
+     (1) the clip speaks of them, or they are a well-known example of exactly what the words say (Coldplay for foreigners who love India);
+     (2) a viewer gets the link in one second, with no explanation. If you have to explain it ("an outsider who became a star" for "Would younger
+     you be proud?"), it is the wrong person, and people think they are the guest.
+     When no famous person passes both, use the guest's own story: a photo of the guest at the time that is told (as a child, at their first
+     show) when the design allows the guest, or the real thing it is about. A brand, product or place everybody knows has to carry the message too.
      Only free photos can be used: well-known people on a stage or at an event, products, shops. There are none of film scenes, posters or
-     album covers, so ask for the actor, not the character ("Kareena Kapoor smiling at an event", not "Geet in Jab We Met").
-     A real person is always a real photo, with their full name in "who" (never AI, and scene is then ""). Only somebody whose own public life
-     shows what the words say, never next to something bad said about people like them, no politician and no religious leader, and never so
-     that it looks as if they were in the conversation."""
+     album covers, so ask for the actor, not the character.
+     A real person is always a real photo, with their full name in "who" (never AI, and scene is then ""). Never next to something bad said about
+     people like them, no politician and no religious leader, and never so that it looks as if they were in the conversation."""
 ASK = """story: the story the two photo prints at the BOTTOM of the YouTube thumbnail tell, one of: {stories}. This design is ONLY
      for a transformation: somebody or something was one thing and became another, and that change teaches the viewer something, inspires them, or
      shows how the guest changed. Look for one: where the guest, their family or the thing they talk about was, and where it is now; or how something began and
@@ -505,7 +509,7 @@ found. If it was to be a photo of a real person, choose a thing that stands for 
 ANOTHER_THING = """That picture is
 not there, so choose ANOTHER thing that tells the same part of the story and surely has good free photos: an object, or a row of the
 same object, large and colourful, with a well-illustrated article of its own. Never a place, a building or an event, and no people. The one
-exception: another person nearly everyone in India knows, whose own public life says the same: then their full name goes in "who". Say
+exception: another person nearly everyone in India knows, who is a well-known example of exactly what the thumbnail says, so that nobody has to explain it: then their full name goes in "who". Say
 in "show" what is in it."""
 PLAIN = """Twice now nothing good was found. Choose the plainest everyday thing that has to do with this part of the story and that
 thousands of people have photographed: a notebook, a microphone, a car, a railway station, a wedding stage. Say in "show" what is in it."""

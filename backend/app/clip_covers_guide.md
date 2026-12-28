@@ -23,7 +23,7 @@ Shashank, 2026-12-28, about three covers that were correct and left people cold 
 Shashank, 2026-12-28, about "No advice for younger me": "the text should put mass appeal first always". People who don't know the guest don't care about news of the guest. They click when it is about their own life, or when a star says what they feel themselves: "this happens to them too?"
 - "You celebrate everyone except yourself", "Would younger you be proud?", "I wish 20-year-old me knew this" (only when the guest means that).
 - Not "No advice for younger me" or "His reject became my hit". Turn it round to what it means for the viewer.
-- **The pictures send the message with what people already know:** a star, a brand, a product, a film's actor. Foreigners who love India are Coldplay, not a lamp on a river.
+- **The pictures send the message with what people already know:** a star, a brand, a product, a film's actor. Foreigners who love India are Coldplay, not a lamp on a river. A famous face only when the clip speaks of them or they are a well-known example of exactly what the words say, and a viewer gets it in a second. Shah Rukh Khan on "Would younger you be proud?" was wrong: nobody spoke of him. The guest's own childhood photo is right.
 
 ## The words: the golden rule
 His master prompt for thumbnail texts (text_prompt.md) comes first wherever the two say different things.

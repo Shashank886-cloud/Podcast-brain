@@ -41,7 +41,16 @@ def cd(tmp_path, monkeypatch):
     monkeypatch.setattr(drive, "ffprobe", lambda p: {"streams": [{"codec_type": "video"}]})
     clip_drive._state.update(status="idle", message="")
     clip_drive.fetched = fetched
-    return clip_drive
+    yield clip_drive
+    clip_drive._cancel.set()                            # no import outlives its test
+    for j in drive.jobs_for("clip-covers"):
+        drive.cancel(j["job_id"])
+    wait_for(lambda: clip_drive._state["status"] != "working")
+
+
+def test_without_a_workspace_of_its_own_a_test_never_reaches_the_real_one():
+    from app import config
+    assert config.workspace_root() != (config.ROOT / "workspace" / "Podcast_Brain_Workspace").resolve()
 
 
 def test_links_to_a_folder_or_a_file_are_understood(cd):

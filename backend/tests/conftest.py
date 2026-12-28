@@ -2,6 +2,7 @@
 import hashlib
 import os
 import shutil
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,13 @@ def tree_hashes(root: Path) -> dict[str, str]:
         if p.is_file() and "__pycache__" not in p.parts:
             out[str(p.relative_to(root))] = hashlib.sha256(p.read_bytes()).hexdigest()
     return out
+
+
+# With no PB_WORKSPACE the app uses the real workspace. A test's own setting ends with the test, but a background thread it
+# started may not: on 2026-12-28 one saved a fake "clip 9.mov" into Shashank's Clips Inbox. So the fallback is an empty folder.
+_NOWHERE = Path(tempfile.mkdtemp(prefix="pb-tests-"))
+os.environ["PB_WORKSPACE"] = str(_NOWHERE / "Podcast_Brain_Workspace")
+os.environ["PB_DOWNLOAD_STAGING"] = str(_NOWHERE / "staging")
 
 
 os.environ.setdefault("PB_ROMANIZE", "builtin")   # captions: no Claude call in tests (app/romanize.py)

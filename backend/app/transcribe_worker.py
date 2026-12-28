@@ -5,7 +5,7 @@ stopped. It prints one JSON line per progress step on stdout and writes the resu
 
 Engines:
   * mlx: MLX Whisper, on the graphics chip of an Apple Silicon Mac (the fast path on a MacBook).
-  * faster: faster-whisper, on the processor (any other computer).
+  * faster: faster-whisper, on an NVIDIA graphics card if there is one that works (gpu.py), else on the processor.
 Neither needs an API key or uses a Claude plan. The model is downloaded once from Hugging Face and then
 works offline.
 """
@@ -34,12 +34,24 @@ def load_audio(path: str):
 
 
 def run_faster(audio, a, total):
-    from faster_whisper import WhisperModel
+    import gpu  # next to this file
     try:
-        model = WhisperModel(a.model, device="cpu", compute_type="int8", local_files_only=True)
+        model = gpu.whisper(a.model, local_files_only=True)
     except Exception:
         say("download")
-        model = WhisperModel(a.model, device="cpu", compute_type="int8")
+        model = gpu.whisper(a.model)
+    try:
+        return listen(model, audio, a, total)
+    except RuntimeError as e:  # most likely the card ran out of memory: start over on the processor
+        if model.model.device != "cuda":
+            raise
+        print(f"graphics card stopped, using the processor: {e}", file=sys.stderr)
+        del model
+        from faster_whisper import WhisperModel
+        return listen(WhisperModel(a.model, **gpu.CPU), audio, a, total)
+
+
+def listen(model, audio, a, total):
     say("listen", done=0, total=total)
     segs, info = model.transcribe(audio, language=a.language, initial_prompt=a.prompt or None, beam_size=5,
                                   condition_on_previous_text=False, vad_filter=True, word_timestamps=a.words)

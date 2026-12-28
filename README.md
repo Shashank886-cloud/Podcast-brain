@@ -116,7 +116,7 @@ Developer notes: [docs/DEVELOPERS.md](docs/DEVELOPERS.md)
 
 ## Version 2: automatic transcription
 
-When you add an episode's video or audio (from Google Drive or by uploading it) and the episode has no transcript yet, the console writes a first draft of the transcript itself, on your computer. On a Mac with an Apple chip it uses MLX Whisper on the graphics chip; anywhere else it uses faster-whisper. It costs nothing, needs no API key, uses none of your Claude plan, and the audio never leaves the computer.
+When you add an episode's video or audio (from Google Drive or by uploading it) and the episode has no transcript yet, the console writes a first draft of the transcript itself, on your computer. On a Mac with an Apple chip it uses MLX Whisper on the graphics chip; anywhere else it uses faster-whisper, on an NVIDIA graphics card if the Windows PC has one that works. Videos are also written with that card. It costs nothing, needs no API key, uses none of your Claude plan, and the audio never leaves the computer.
 
 - **The first time** it downloads the speech model once from the internet (about 3 GB for *Best accuracy*, about 1.6 GB for *Faster*). After that it works offline. Setting it up adds a few minutes to the first start.
 - **Hinglish.** It is told the speech is Hindi and to write English words in Hindi letters, the same way your supplied transcripts are written. It can still get names, brand names, jargon and people talking over each other wrong, and occasionally turns an English sentence into Hindi.

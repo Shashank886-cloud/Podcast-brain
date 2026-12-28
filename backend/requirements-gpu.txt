@@ -1,0 +1,3 @@
+# Speech-to-text on an NVIDIA graphics card (optional; Windows). Installed by start.ps1 when the computer has one.
+nvidia-cublas-cu12==12.9.2.10
+nvidia-cudnn-cu12==9.29.0.40

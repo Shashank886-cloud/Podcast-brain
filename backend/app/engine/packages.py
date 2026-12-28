@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .. import store, timing, transcribe
+from .. import gpu, store, timing, transcribe
 from . import kit
 from .plan import FORMAT_COMPONENT, Step
 
@@ -767,7 +767,10 @@ def _production(ep, step, eid):
          "PRE_PRODUCTION QC": "; ".join(f"{q.get('qc_evaluation_id')}: {q.get('qc_outcome')}" for q in pre) or "NONE",
          "BRAND ASSETS AND CONFIGURATION": "NONE",
          "EXECUTION ENVIRONMENT": f"Operating system: {platform.system()} {platform.release()}\nTools and versions (ffmpeg, ffprobe, other): "
-                                  f"{ver('ffmpeg')}; {ver('ffprobe')}; bash\nWorkspace paths (source, working, output): {paths['source']}, "
+                                  f"{ver('ffmpeg')}; {ver('ffprobe')}; bash"
+                                  + (f"; NVIDIA graphics card encoding works: write H.264 with {' '.join(gpu.h264('medium', 18))} "
+                                     "instead of libx264" if gpu.video() else "") + "\n"
+                                  f"Workspace paths (source, working, output): {paths['source']}, "
                                   f"{paths['work']}, {paths['output']}\nAutomated tracking available: NO",
          "CROP COORDINATES (if reframing and not in instructions)": "NONE",
          "PASS 2 EVIDENCE (pass 2 only)": "Not yet: sent after the script runs.",

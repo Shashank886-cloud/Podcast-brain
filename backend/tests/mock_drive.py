@@ -1,10 +1,11 @@
 """A stand-in for Google Drive's download host, so import tests never touch the real Drive."""
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 FILES: dict[str, tuple[str, bytes]] = {}   # id -> (file name, bytes)
-SCENARIO: dict[str, str] = {}              # id -> normal | confirm | not_shared | quota | flaky | html_body | missing
+SCENARIO: dict[str, str] = {}              # id -> normal | confirm | not_shared | quota | flaky | slow | html_body | missing
 HITS: dict[str, int] = {}
 
 
@@ -69,6 +70,14 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(chunk[: len(chunk) // 2])
             self.wfile.flush()
             self.close_connection = True
+            return
+        if sc == "slow":  # about 5 MB a second
+            try:
+                for i in range(0, len(chunk), 1 << 18):
+                    self.wfile.write(chunk[i:i + (1 << 18)])
+                    time.sleep(0.05)
+            except OSError:  # the other side hung up: cancelled
+                self.close_connection = True
             return
         self.wfile.write(chunk)
 

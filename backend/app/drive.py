@@ -51,6 +51,10 @@ class ImportProblem(Exception):
     """A plain-English reason the import cannot go ahead."""
 
 
+class ImportCancelled(ImportProblem):
+    """The editor pressed Cancel while the file was downloading."""
+
+
 # ------------------------------------------------------------------ links
 
 NOT_SHARED = ("This file isn't shared publicly. In Drive: Share → General access → "
@@ -121,6 +125,18 @@ def jobs_for(ep: str) -> list[dict]:
 def _update(job_id: str, **kw):
     with _jobs_lock:
         _jobs[job_id].update(kw)
+
+
+def cancel(job_id: str):
+    """Ask a download to stop. It stops at its next piece, and what it had so far is removed."""
+    with _jobs_lock:
+        if job_id in _jobs:
+            _jobs[job_id]["cancel"] = True
+
+
+def _stop_if_cancelled(job_id: str):
+    if (job(job_id) or {}).get("cancel"):
+        raise ImportCancelled("Cancelled.")
 
 
 def start(ep: str, url: str, kind: str, *, background: bool = True) -> dict:
@@ -230,6 +246,7 @@ def _download(job_id: str, file_id: str) -> tuple[Path, str]:
     while True:
         offset = part.stat().st_size if part.exists() else 0
         try:
+            _stop_if_cancelled(job_id)
             r, fname = _open(session, file_id, offset)
             if r.status_code == 416:
                 break
@@ -248,9 +265,15 @@ def _download(job_id: str, file_id: str) -> tuple[Path, str]:
                     fh.write(chunk)
                     done += len(chunk)
                     _update(job_id, bytes=done)
+                    _stop_if_cancelled(job_id)
             if total is not None and done < total:
                 raise ConnectionError("The download was cut off")
             break
+        except ImportCancelled:
+            session.close()
+            part.unlink(missing_ok=True)
+            meta.unlink(missing_ok=True)
+            raise
         except ImportProblem:
             raise
         except (requests.RequestException, ConnectionError) as e:
@@ -260,7 +283,10 @@ def _download(job_id: str, file_id: str) -> tuple[Path, str]:
                                     "press Import again later and it will carry on from where it stopped.")
             wait = 2 ** attempt
             _update(job_id, retries=attempt, message=f"Connection lost. Trying again in {wait} seconds (try {attempt} of {RETRIES})…")
-            time.sleep(wait)
+            for _ in range(wait):
+                time.sleep(1)
+                if (job(job_id) or {}).get("cancel"):
+                    break
     meta.unlink(missing_ok=True)
     return part, safe_name(name or "", f"drive_{file_id}")
 

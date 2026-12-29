@@ -665,7 +665,20 @@ def _missing(c: dict) -> str:
             where = ", ".join(f"cover {n} ({' and '.join(sides)})" for n, sides in gone.items() if sides)
             out += f" No good picture was found for {where}: put in your own with Use my own."
             out += "".join(" " + x for x in bd.get("notes") or [])
+        out += _without_flow(c)
     return out
+
+
+def _without_flow(c: dict) -> str:
+    """Which covers have to do without a picture from Google Flow because it failed. Shashank only noticed by looking (2026-12-29)."""
+    from . import clip_covers_templates as templates
+    from . import tools
+    bad = tools.flow_trouble()
+    if not bad or bad["when"] < str(c.get("started_at") or "") and tools.ready("ai_image"):
+        return ""
+    lost = [str(o["n"]) for o in c["options"] if any(((o.get("wanted") or {}).get(side) or {}).get("show") and not o["wanted"][side].get("who") and (o.get(side) or {}).get("source") not in ("ai", "own")
+                                                     for side in templates.PICTURES[templates.of(o)])]
+    return f" Google Flow didn't make the pictures for cover {_and(lost)}: {bad['text']}" if lost else ""
 
 
 # ------------------------------------------------------------------ transcribing
@@ -3260,7 +3273,8 @@ def status() -> dict:
                 o[f"{side}_found"] = len(clip_covers_story._found(c, o["n"], side))
         x["choosing"] = texts.choosing(c)
         clips.append(x)
-    return {"folder": str(root()), "inbox": str(inbox()), "inbox_custom": bool(st["settings"].get("inbox")),
+    from . import tools
+    return {"flow_trouble": tools.flow_trouble(), "folder": str(root()), "inbox": str(inbox()), "inbox_custom": bool(st["settings"].get("inbox")),
             "photos_folder": str(photos_dir()), "final_folder": str(final_dir()), "host": host(),
             "settings": st["settings"], "styles": {k: v["about"] for k, v in STYLES.items()},
             "makes": {k: v["label"] for k, v in MAKES.items()}, "templates": templates.TEMPLATES,

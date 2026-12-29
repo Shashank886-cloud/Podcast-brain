@@ -916,3 +916,17 @@ def test_a_request_in_words_may_name_a_song_too(cc, pictured, monkeypatch):
     cc.ask_for_changes(pictured, "say that 3 Peg was written in five minutes", 1, background=False)
     assert cc.get(pictured)["options"][0]["hook"] == "“3 Peg” written in 5 minutes" and "counts as one word" in says.asked[0]
     assert "counts as one word" in cc.SHORTEN_PROMPT and "counts as one" in cc.HOOKS_PROMPT.replace("\n", " ")
+
+
+def test_a_clip_says_which_covers_flow_failed(cc, tp, ready, monkeypatch):
+    """Clip 7, 2026-12-29: Flow made nothing and Shashank only noticed by looking."""
+    from app import tools
+    c = cc.get(ready)
+    c["started_at"] = "2026-12-29T14:00:00+05:30"
+    want = {"show": "a drum", "who": ""}
+    a, b, d = ({**o, "template": "full"} for o in c["options"])
+    c["options"] = [{**a, "wanted": {"full": want}, "full": {"file": "x", "source": "wikipedia"}}, {**b, "wanted": {"full": want}, "full": {"file": "x", "source": "ai"}},
+                    {**d, "wanted": {"full": {**want, "who": "A. R. Rahman"}}, "full": {"file": "x", "source": "wikipedia"}}]       # a real person is never made
+    assert "Google Flow" not in cc._missing(c)
+    monkeypatch.setattr(tools, "flow_trouble", lambda: {"text": "a pop-up may be in the way.", "when": "2026-12-29T14:49:06+05:30"})
+    assert "Google Flow didn't make the pictures for cover 1: a pop-up may be in the way." in cc._missing(c) and cc.status()["flow_trouble"]["when"]

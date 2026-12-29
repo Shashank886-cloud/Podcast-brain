@@ -107,7 +107,7 @@ function ToolRow({ t, uses, refresh }: { t: R; uses: Record<string, string>; ref
                 <p className="mt-2 text-[12px] text-muted">A clip Flow prices above either limit is skipped and nothing is spent. Flow gives 50 free credits a day; the count starts again each morning.</p>
               </div>
               <div className="space-y-1">
-                <p><strong>Before it can work:</strong> flow-mcp is installed in <span className="font-mono">~/flow-mcp</span> {t.installed ? <span className="text-ok-fg">(found)</span> : <span className="text-bad-fg">(not found on this computer)</span>}, and its Flow Chrome window is open, signed in to Google, with a Flow project open. To sign in, double-click <strong>Flow Login</strong> on the Desktop.</p>
+                <p><strong>Before it can work:</strong> flow-mcp is installed in <span className="font-mono">~/flow-mcp</span> {t.installed ? <span className="text-ok-fg">(found)</span> : <span className="text-bad-fg">(not found on this computer)</span>}, and its Flow Chrome window is signed in to Google. Podcast Brain opens the project by itself. To sign in, double-click <strong>Flow Login</strong> on the Desktop.</p>
                 <p className="text-muted">If that window is closed or signed out when a reel is made, the moment just keeps the speaker on screen and the reel is still made.</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">

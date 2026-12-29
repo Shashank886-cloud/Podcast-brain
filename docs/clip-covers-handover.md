@@ -191,6 +191,13 @@ keeps the clips after it from starting. What a clip had before stays. `Stopped` 
 step has to go through it: start programs with `stopping.run` or `stopping.running`, wait with `stopping.sleep`, give a ThreadPoolExecutor
 `**stopping.helpers()`. Covers that are drawn already stay when only the last check is stopped.
 
+## When Google Flow fails (Shashank, 2026-12-29)
+
+Clip 7's thumbnails came out with library photos and nobody was told: both Flow windows stood on Flow's start page. Now `flow_broll._opened` opens the
+project used last (kept in `podcast-brain-project` beside that account's Chrome profile), or makes one called "Podcast Brain", and asks again once. When
+Flow still makes nothing, `tools.flow_trouble` says why in plain words (`plainly`): at the top of the clips on the page, with a button that checks Flow
+again and ends the waiting time, and in the clip's own message with the covers it is about (`_without_flow`).
+
 ## The designer's master prompt (YouTube thumbnails)
 
 | Part of the prompt | How the bot does it |

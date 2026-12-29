@@ -794,6 +794,12 @@ def covers_drive_cancel():
     return _covers(clip_drive.cancel)
 
 
+@app.post("/api/clip-covers/stop")
+def covers_stop():
+    """Stop the job that is running. What a clip had before stays."""
+    return _covers(clip_covers.stop)
+
+
 @app.post("/api/clip-covers/photo-drive")
 def covers_photo_drive(body: dict = Body(...)):
     """The team's own photos of the host and one guest, from a Drive link."""

@@ -25,6 +25,7 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 from . import clip_covers as cc
+from . import stopping
 
 SIGN_MODEL = Path(__file__).parent / "models" / "face_recognition_sface_2021dec.onnx"   # OpenCV's SFace, Apache 2.0
 WANT = 12          # stills of one person from one clip
@@ -248,7 +249,7 @@ def _pull(video: Path, d: Path, gap: float, key_frames: bool, start: float = 0.0
     for once in (("-fps_mode", "passthrough"), ("-vsync", "0")):       # each frame once: said the new way, then for ffmpeg before 5.1
         for old in d.glob("f*.jpg"):
             old.unlink()
-        p = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-y", *(["-skip_frame", "nokey"] if key_frames else []),
+        p = stopping.run(["ffmpeg", "-hide_banner", "-nostats", "-y", *(["-skip_frame", "nokey"] if key_frames else []),
                             *(["-ss", f"{start:.3f}", "-t", f"{length:.3f}"] if length else []), "-i", str(video),
                             "-an", "-vf", vf, *once, "-q:v", "3", str(d / "f%05d.jpg")], capture_output=True, text=True, errors="replace")
         files = sorted(d.glob("f*.jpg"))

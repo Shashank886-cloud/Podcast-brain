@@ -184,6 +184,13 @@ doesn't help, the first version comes back and the page says so. Words the edito
   camera raw. The bot still takes stills from every clip. `_fresh` takes the given photo with the exact expression first, the least used one, then a
   still from the moment. A removed photo goes to `Clip Covers/Removed Photos`.
 
+## Stopping a job (Shashank, 2026-12-29)
+
+The Stop button beside a running job (`stop`, `app/stopping.py`) ends Claude, the transcriber or ffmpeg at once, cancels a picture Flow is making, and
+keeps the clips after it from starting. What a clip had before stays. `Stopped` is a BaseException, so `except Exception` lets it through. A new long
+step has to go through it: start programs with `stopping.run` or `stopping.running`, wait with `stopping.sleep`, give a ThreadPoolExecutor
+`**stopping.helpers()`. Covers that are drawn already stay when only the last check is stopped.
+
 ## The designer's master prompt (YouTube thumbnails)
 
 | Part of the prompt | How the bot does it |

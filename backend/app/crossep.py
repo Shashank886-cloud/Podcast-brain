@@ -222,7 +222,7 @@ def _claude() -> str | None:
     return runner.claude_bin()
 
 
-def ask(folder: Path, text: str, *, wait_s: int = 6 * 3600) -> str:
+def ask(folder: Path, text: str, *, wait_s: int = 6 * 3600, run=None, sleep=time.sleep) -> str:
     """One question to Claude, read-only, in a folder holding the transcripts. Uses the editor's Claude plan through
     Claude Code (never an API key); in relay mode a helper answers through files, as for episode tasks."""
     if _relay_mode():
@@ -233,7 +233,7 @@ def ask(folder: Path, text: str, *, wait_s: int = 6 * 3600) -> str:
         while time.time() < end:
             if reply.exists() and done.exists():
                 return reply.read_text(encoding="utf-8")
-            time.sleep(2)
+            sleep(2)
         raise CrossProblem("No answer from Claude within 6 hours.")
     exe = _claude()
     if not exe:
@@ -246,7 +246,7 @@ def ask(folder: Path, text: str, *, wait_s: int = 6 * 3600) -> str:
         args += ["--model", model]
     env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
     env["TZ"] = "Asia/Kolkata"
-    p = subprocess.run(args, input=text, capture_output=True, text=True, cwd=folder, env=env, timeout=60 * 60)
+    p = (run or subprocess.run)(args, input=text, capture_output=True, text=True, cwd=folder, env=env, timeout=60 * 60)
     try:
         out = json.loads(p.stdout.strip().splitlines()[-1]) if p.stdout.strip() else {}
     except ValueError:

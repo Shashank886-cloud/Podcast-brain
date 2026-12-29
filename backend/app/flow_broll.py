@@ -23,6 +23,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from . import stopping
 from .config import ROOT
 
 PROJECT = "podcast-brain-broll"      # flow-mcp's folder for our clips (~/flow-mcp-out/podcast-brain-broll)
@@ -181,8 +182,9 @@ def length(need_s: float) -> int:
 def _finished(job: dict, call, wait_s: int) -> dict | None:
     """The job when it is over, or None: it took too long and was cancelled."""
     deadline = time.monotonic() + wait_s
-    while time.monotonic() < deadline:
-        out = call("wait", {"job_ids": [job["id"]], "timeout_seconds": 300}, 360) or {}
+    while time.monotonic() < deadline and not (stopping.mine() and stopping.asked()):
+        # a thumbnail's picture can be stopped by the editor, so Flow is asked more often then
+        out = call("wait", {"job_ids": [job["id"]], "timeout_seconds": 5 if stopping.mine() else 300}, 360) or {}
         job = next((j for j in out.get("jobs") or [] if j.get("id") == job["id"]), job)
         if out.get("finished") or job.get("status") not in ("queued", "running"):
             return job
@@ -190,6 +192,7 @@ def _finished(job: dict, call, wait_s: int) -> dict | None:
         call("cancel", {"job_id": job["id"]}, 60)
     except Exception:  # noqa: BLE001
         pass
+    stopping.check()                    # stopped, not failed: this account isn't left alone for it
     return None
 
 

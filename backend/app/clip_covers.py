@@ -50,6 +50,7 @@ from zoneinfo import ZoneInfo
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 from . import config
+from . import stopping
 from .engine import settings as cfg
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -435,11 +436,16 @@ def _start(ids: list[str], background: bool, job=None):
     from . import clip_covers_texts as texts
 
     def go():
-        for cid in ids:
+        stopping.listen()
+        stopped = False
+        for i, cid in enumerate(ids):
             try:
                 _update(cid, status="working", message="Starting…")
+                stopping.check()
                 (job or (texts._write if get(cid).get("want") == "texts" else _make))(cid)
                 progress.end(cid, finished=True)
+            except stopping.Stopped:
+                _as_before(cid)
             except Exception as e:  # noqa: BLE001 - a job never dies without saying why
                 was = get(cid).get("editing")
                 if was:                        # a change to finished covers: they stay as they were
@@ -449,8 +455,16 @@ def _start(ids: list[str], background: bool, job=None):
             finally:
                 progress.end(cid)
                 with _lock:
-                    _running.discard(cid)
-        learning.maybe()
+                    stopped = stopping.asked()
+                    _running.difference_update(ids[i:] if stopped else [cid])
+                    stopping.clear()
+            if stopped:                        # the clips after it don't start either
+                for later in ids[i + 1:]:
+                    _update(later, message="Stopped before it started. Press Write texts when you want it.")
+                break
+        stopping.listen(False)
+        if not stopped:
+            learning.maybe()
     if background:
         t = threading.Thread(target=go, daemon=True)
         _job["thread"] = t
@@ -459,9 +473,27 @@ def _start(ids: list[str], background: bool, job=None):
         go()
 
 
+def stop() -> dict:
+    """Stop what is running, and the clips waiting for it. It takes a few seconds: the page says so until it has."""
+    with _lock:
+        if not busy():
+            raise CoverProblem("Nothing is running any more.")
+        stopping.ask()
+    return status()
+
+
+def _as_before(cid: str) -> None:
+    """The editor stopped the job: everything it had before is still there."""
+    c = get(cid)
+    was = c.get("editing") or {"status": "ready" if c.get("options") else "choosing" if c.get("texts") else "new"}
+    _update(cid, status=was["status"], editing=None, final=None,
+            message="Stopped. " + ("Everything is as it was before." if c.get("options") or c.get("texts") else "Press Write texts to start again."))
+
+
 def _step(cid: str, name: str, message: str) -> None:
     """A job's next step: what the page says it is doing, and the time left."""
     from . import clip_covers_progress as progress
+    stopping.check()
     progress.step(cid, name)
     _update(cid, message=message)
 
@@ -538,7 +570,7 @@ def _make(cid: str):
     plan = _plan(cid, work)
     count = len(plan["options"])
     _step(cid, "moments", "Looking for the right faces in the moments the covers are about…")
-    with concurrent.futures.ThreadPoolExecutor(1) as pool:         # the pictures take longest: they are looked for meanwhile
+    with concurrent.futures.ThreadPoolExecutor(1, **stopping.helpers()) as pool:         # the pictures take longest: they are looked for meanwhile
         pictures = pool.submit(_find_pictures, cid, plan, work, plan.get("guest") or c.get("guest") or "", quiet=True)
         try:
             # the mockups the editor chose from have the faces of these moments already
@@ -567,11 +599,14 @@ def _make(cid: str):
         save(st)
     for o in get(cid)["options"]:
         draw_option(cid, o["n"])
-    _fit_phones(cid, work)
-    _fit_photos(cid)
-    if "youtube" in formats_of(get(cid)):
-        _step(cid, "viewer", "A stranger is looking at the thumbnails: can they tell what the clip is about?")
-        unseen += viewer.check(cid, work)
+    try:
+        _fit_phones(cid, work)
+        _fit_photos(cid)
+        if "youtube" in formats_of(get(cid)):
+            _step(cid, "viewer", "A stranger is looking at the thumbnails: can they tell what the clip is about?")
+            unseen += viewer.check(cid, work)
+    except stopping.Stopped:                           # they are drawn, so they stay
+        unseen += " You stopped the last check, so look them over yourself."
     clip_covers_story.clear_old(get(cid))
     _update(cid, status="ready", editing=None, final=None, choosing=False, directed=None, finished_at=now(),
             message=f"{COUNTED.get(count, count)} cover{' is' if count == 1 else 's are'} ready. The mood: {plan['mood']}; the topic: {PILLARS[plan['pillar']]['label'].lower()}. "
@@ -665,6 +700,11 @@ def transcribe(video: Path, work: Path, heard=None) -> list[dict]:
     cmd = [sys.executable, worker, "--media", str(video), "--out", str(out), "--engine", eng,
            "--model", tr.MODELS["fast"][eng], "--language", "hi", "--prompt", "", "--pieces", "12"]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+    with stopping.running(p):
+        return _transcribed(p, out, heard)
+
+
+def _transcribed(p: subprocess.Popen, out: Path, heard) -> list[dict]:
     errors: list[str] = []
     reads = threading.Thread(target=lambda: errors.append(p.stderr.read()), daemon=True)
     reads.start()
@@ -688,6 +728,7 @@ def transcribe(video: Path, work: Path, heard=None) -> list[dict]:
         if p.poll() is None:
             p.kill()
     reads.join(10)
+    stopping.check()
     if p.returncode != 0 or not out.exists():
         raise CoverProblem("The clip couldn't be transcribed. " + (why or "".join(errors)[-300:]))
     segs = json.loads(out.read_text(encoding="utf-8")).get("segments") or []
@@ -1019,7 +1060,7 @@ WRONG_FOR = {"serious": ("smiling", "laughing"), "emotional": ("smiling", "laugh
 def _ask(folder: Path, text: str) -> str:
     from . import crossep
     try:
-        return crossep.ask(folder, text)
+        return crossep.ask(folder, text, run=stopping.run, sleep=stopping.sleep)
     except crossep.CrossProblem as e:
         raise CoverProblem(str(e).replace("read the episodes", "plan the covers"))
 
@@ -3215,7 +3256,7 @@ def status() -> dict:
             "moods": list(MOODS), "layouts": list(LAYOUTS), "max_words": MAX_WORDS,
             "word_colours": {k: v["label"] for k, v in yt.COLOURS.items()}, "boxes": yt.BOXES, "photos": photo_list(st),
             "people": people(), "clips": clips, "busy": bool(busy()), "cutouts": {**cut, "size": SEG_SIZE},
-            "drive": _drive_state(), "photo_drive": clip_drive_photos.state(), "learned": sum(map(learning.used, learning.load()["preferences"])), "earlier": earlier.version()}
+            "drive": _drive_state(), "photo_drive": clip_drive_photos.state(), "stopping": stopping.asked(), "learned": sum(map(learning.used, learning.load()["preferences"])), "earlier": earlier.version()}
 
 
 def photo_list(st: dict) -> dict:

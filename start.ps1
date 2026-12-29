@@ -1,5 +1,7 @@
 # Podcast Brain Operator Console for Windows: sets itself up on the first run, then starts.
 # Double-click "Start Podcast Brain.cmd" to run this. The Mac version is ./start.
+# -SetupOnly: set everything up, but don't start (installer/install.ps1).
+param([switch]$SetupOnly)
 $ErrorActionPreference = 'Stop'
 $Root = $PSScriptRoot
 $Port = if ($env:PB_PORT) { $env:PB_PORT } else { '8765' }
@@ -7,6 +9,10 @@ Set-Location $Root
 
 # Pick up tools installed since this window's parent started (winget adds them to PATH).
 $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + $env:Path
+# What installer/install.ps1 put in this folder goes first, and Claude's own folder is found even before Windows knows it.
+foreach ($t in "$env:USERPROFILE\.local\bin", "$Root\tools\ffmpeg\bin", "$Root\tools\node") {
+  if (Test-Path $t) { $env:Path = "$t;$env:Path" }
+}
 # Windows may block small launcher .exe files (Smart App Control), so tools run as python -m <tool>.
 # Production scripts run with bash: use Git for Windows' bash, not WSL's.
 foreach ($g in "$env:ProgramFiles\Git\bin", "$env:LOCALAPPDATA\Programs\Git\bin") {
@@ -15,6 +21,7 @@ foreach ($g in "$env:ProgramFiles\Git\bin", "$env:LOCALAPPDATA\Programs\Git\bin"
 
 function Find-Python {
   $cands = @()
+  if (Test-Path "$Root\tools\python\python.exe") { $cands += , @("$Root\tools\python\python.exe") }
   if (Get-Command py -ErrorAction SilentlyContinue) { $cands += , @('py', '-3.13'); $cands += , @('py', '-3.12'); $cands += , @('py', '-3.11') }
   foreach ($v in '313', '312', '311') {
     foreach ($base in "$env:LOCALAPPDATA\Programs\Python", "$env:ProgramFiles") {
@@ -31,6 +38,17 @@ function Find-Python {
     } catch {}
   }
   return $null
+}
+
+# Already open (its black window is somewhere behind)? Then only show it.
+if (-not $SetupOnly) {
+  try {
+    if ((Invoke-WebRequest "http://127.0.0.1:$Port/api/health" -UseBasicParsing -TimeoutSec 3).Content -match '"workspace"') {
+      Write-Host 'Podcast Brain is already open. Showing it in your browser.'
+      Start-Process "http://127.0.0.1:$Port"
+      exit 0
+    }
+  } catch {}
 }
 
 $venvPy = Join-Path $Root '.venv\Scripts\python.exe'
@@ -67,6 +85,8 @@ if ($env:PB_SKIP_TRANSCRIBE_SETUP -ne '1' -and (Get-Command nvidia-smi -ErrorAct
 if (-not (Get-Command ffprobe -ErrorAction SilentlyContinue)) {
   Write-Host "Note: FFmpeg isn't installed, so imported video and audio can't be checked or transcribed yet."
 }
+# The team's copy (installer/build.py) comes with the finished interface and without its source, so there is nothing to build.
+if (Test-Path 'frontend\src') {
 if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { Write-Host 'Node.js 22 or newer is needed. Ask Claude to install it for you.'; exit 1 }
 if (-not (Test-Path 'frontend\node_modules')) {
   Write-Host 'First run: installing the interface...'
@@ -84,6 +104,8 @@ if ($stale) {
   Push-Location frontend; & npx vite build | Out-Null; $ok = $LASTEXITCODE; Pop-Location
   if ($ok -ne 0) { throw 'Building the interface failed.' }
 }
+}
+if ($SetupOnly) { exit 0 }
 
 $Url = "http://127.0.0.1:$Port"
 Write-Host "Podcast Brain console: $Url"
@@ -91,5 +113,7 @@ Write-Host 'Leave this window open while you use the console. Closing it closes 
 Start-Job -ScriptBlock { param($u) Start-Sleep 2; Start-Process $u } -ArgumentList $Url | Out-Null
 $env:OTEL_SDK_DISABLED = 'true'  # no telemetry, ever
 $env:PYTHONUTF8 = '1'
+# Who approves things on this computer: the setup file asks once.
+if (-not $env:PB_EDITOR_NAME -and (Test-Path 'data\editor_name.txt')) { $env:PB_EDITOR_NAME = (Get-Content 'data\editor_name.txt' -Raw -Encoding UTF8).Trim() }
 Set-Location backend
 & $venvPy -m uvicorn app.main:app --host 127.0.0.1 --port $Port

@@ -1,0 +1,91 @@
+# Installs Podcast Brain on a fresh Windows computer with the team's setup file, opens it, and runs the setup file again as an update.
+# Only when the setup file or the start script changes, or when started by hand. No episodes, photos or keys are used here.
+name: Installer on Windows
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["installer/**", "start.ps1", "Start Podcast Brain.cmd", "backend/requirements*.txt", ".github/workflows/installer.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Build the setup file
+        shell: pwsh
+        run: |
+          Push-Location frontend; npm ci --silent; npx vite build; Pop-Location
+          python -m pip install -q pillow
+          # the Google Flow helper at the reviewed version
+          curl.exe -sSLo "$env:RUNNER_TEMP\flow.zip" https://codeload.github.com/GTAI-1/flow-mcp/zip/068bc1c
+          Expand-Archive "$env:RUNNER_TEMP\flow.zip" "$env:RUNNER_TEMP\flow"
+          $flow = (Get-ChildItem "$env:RUNNER_TEMP\flow" -Directory)[0].FullName
+          Push-Location $flow; npm ci --silent; npx tsc; Pop-Location
+          python installer/build.py --out "$env:RUNNER_TEMP\out" --flow-mcp $flow
+      - name: Is it clean for Windows' virus scanner?
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $mp = Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe", "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -ErrorAction SilentlyContinue | Select-Object -Last 1
+          & $mp.FullName -Scan -ScanType 3 -File "$env:RUNNER_TEMP\out\Install Podcast Brain.cmd" -DisableRemediation
+          "scanner said $LASTEXITCODE (0 is clean)"
+      - name: Install, as on a PC without Python, Node.js, FFmpeg or Git
+        shell: pwsh
+        run: |
+          Rename-Item "$env:ProgramFiles\Git" "Git-hidden"
+          Copy-Item "$env:RUNNER_TEMP\out\Install Podcast Brain.cmd" "$env:USERPROFILE\Downloads-Install Podcast Brain (1).cmd"
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          $env:PB_INSTALL_UNATTENDED = '1'
+          cmd.exe /d /c "`"$env:USERPROFILE\Downloads-Install Podcast Brain (1).cmd`""
+          if ($LASTEXITCODE -ne 0) { throw "setup ended with $LASTEXITCODE" }
+          foreach ($d in 'Podcast Brain', 'Podcast Brain\.venv', 'Podcast Brain\tools', '.cache\huggingface', '.local', 'flow-mcp', 'AppData\Local\Programs\Git', 'AppData\Local\pip') {
+            $n = (Get-ChildItem "$env:USERPROFILE\$d" -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
+            "{0,-32} {1,8:N0} MB" -f $d, ($n / 1MB)
+          }
+      - name: Open it and try its parts
+        shell: pwsh
+        run: |
+          $root = "$env:USERPROFILE\Podcast Brain"
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          Start-Process cmd.exe -ArgumentList '/d', '/c', "`"$root\Start Podcast Brain.cmd`" > `"$env:RUNNER_TEMP\app.log`" 2>&1"
+          $ok = $false
+          for ($i = 0; $i -lt 60 -and -not $ok; $i++) { Start-Sleep 2; try { $ok = (Invoke-WebRequest http://127.0.0.1:8765/api/health).StatusCode -eq 200 } catch {} }
+          Get-Content "$env:RUNNER_TEMP\app.log"
+          if (-not $ok) { throw 'Podcast Brain did not open' }
+          if ((Invoke-WebRequest http://127.0.0.1:8765/).Content -notmatch 'assets/') { throw 'no pages' }
+          $env:Path = "$root\tools\node;$root\tools\ffmpeg\bin;$env:USERPROFILE\.local\bin;$env:Path"
+          claude --version; if ($LASTEXITCODE -ne 0) { throw 'no claude' }
+          if (-not (Test-Path "$env:LOCALAPPDATA\Programs\Git\bin\bash.exe") -and -not (Test-Path "$env:ProgramFiles\Git\bin\bash.exe")) { throw 'no bash' }
+          # somebody speaking, written down by the app's own transcriber
+          Add-Type -AssemblyName System.Speech
+          $v = New-Object System.Speech.Synthesis.SpeechSynthesizer; $v.SetOutputToWaveFile("$env:RUNNER_TEMP\say.wav"); $v.Speak('Welcome to the podcast. Today we talk about money and happiness.'); $v.Dispose()
+          Push-Location "$root\backend"
+          & "$root\.venv\Scripts\python.exe" app\transcribe_worker.py --media "$env:RUNNER_TEMP\say.wav" --out "$env:RUNNER_TEMP\said.json" --engine faster --model large-v3-turbo --language en --prompt '' --pieces 12
+          if ($LASTEXITCODE -ne 0) { throw 'no transcript' }
+          Get-Content "$env:RUNNER_TEMP\said.json"
+          & "$root\.venv\Scripts\python.exe" -c "import onnxruntime as o, glob; [o.InferenceSession(m, providers=['CPUExecutionProvider']) for m in glob.glob('app/models/*.onnx')]; from app import flow_broll as f; assert f.installed() and f.node(); f.start(); print('flow helper answers:', f._health())"
+          if ($LASTEXITCODE -ne 0) { throw 'models or flow' }
+          Pop-Location
+          Get-ChildItem "$root\tools\python\*140*.dll" | ForEach-Object Name
+      - name: Run it again as an update; the team's work stays
+        shell: pwsh
+        run: |
+          $root = "$env:USERPROFILE\Podcast Brain"
+          Get-NetTCPConnection -LocalPort 8765 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
+          New-Item -ItemType Directory -Force "$root\workspace\keep" | Out-Null
+          Set-Content "$root\workspace\keep\mine.txt" 'mine'; Set-Content "$root\data\settings.json" '{}'
+          Set-Content "$root\backend\app\old_file.py" 'old'
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          $env:PB_INSTALL_UNATTENDED = '1'
+          $t = Measure-Command { cmd.exe /d /c "`"$env:USERPROFILE\Downloads-Install Podcast Brain (1).cmd`"" | Out-Host }
+          if ($LASTEXITCODE -ne 0) { throw "update ended with $LASTEXITCODE" }
+          "update took $([int]$t.TotalSeconds) seconds"
+          if ((Get-Content "$root\workspace\keep\mine.txt") -ne 'mine' -or -not (Test-Path "$root\data\settings.json")) { throw 'their work is gone' }
+          if (Test-Path "$root\backend\app\old_file.py") { throw 'old app files stayed' }

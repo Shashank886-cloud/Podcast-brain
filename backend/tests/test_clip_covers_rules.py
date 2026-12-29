@@ -52,8 +52,8 @@ def test_the_logo_is_always_black_on_white(cc, tp, ready):
     assert (a.max(-1) < 20).mean() > 0.12 and (abs(a - a.mean(-1, keepdims=True)) < 2).all()           # nothing but black and white
     c = cc.get(ready)
     o = _with_pictures(cc, c["options"][0])
-    for more, box in (({}, (30, 640, 110, 694)), ({"template": "quote", "hook": "Never again.", "accent": "again."}, (590, 0, 690, 60)),
-                      ({"template": "full"}, (480, 0, 800, 50))):
+    for more, box in (({}, (1057, 636, 1109, 688)), ({"template": "quote", "hook": "Never again.", "accent": "again."}, (590, 0, 690, 60)),
+                      ({"template": "full"}, (1057, 636, 1109, 688))):
         im = _drawn(cc, c, o, **more)
         assert _near(im, (255, 255, 255), box, 6) > 700 and _near(im, (0, 0, 0), box, 12) > 150, more
 
@@ -80,16 +80,16 @@ def test_the_full_picture_names_the_guest(cc, tp, ready):
     c = cc.get(ready)
     o = _full(cc, c["options"][0])
     with_name, without = _drawn(cc, c, o), cc.render({**c, "guest": cc.UNKNOWN + "clip 7"}, o, 1.0, fmt="youtube")
-    tab = (400, 0, 880, 46)
-    assert _near(with_name, YELLOW, tab) > 6000 and not _near(without, YELLOW, tab)                     # no name: only the logo
-    for im in (with_name, without):                                                                     # in the middle either way
-        a = np.asarray(im.crop((0, 2, 1280, 8)).convert("RGB"), int)
-        on = np.where(((abs(a - YELLOW) < 12).all(-1) | (a.min(-1) > 250)).all(0))[0]
-        assert abs((on.min() + on.max()) / 2 - 640) <= 2
-    long = cc.render({**c, "guest": "Sidharth Rajesh Venkataraghavan"}, o, 1.0, fmt="youtube")
-    a = np.asarray(long.crop((0, 2, 1280, 8)).convert("RGB"), int)
-    on = np.where((abs(a - YELLOW) < 12).all(-1).all(0))[0]
-    assert on.max() - on.min() < 420                                                                    # a long name never reaches a face
+    tag = (14, 630, 232, 694)                                                                           # under the guest, left of the words
+    assert _near(with_name, YELLOW, tag) > 3000 and not _near(without, YELLOW, tag)                     # no name: only the logo
+    for im in (with_name, without):
+        assert _near(im, (255, 255, 255), (1057, 636, 1109, 688), 6) > 700
+    long = cc.render({**c, "guest": "Sidharth Rajesh Venkataraghavan"}, {**o, "hook": "Unbelievable transformations everywhere", "accent": "everywhere"},
+                     1.0, fmt="youtube")
+    a = np.asarray(long.crop((0, 600, 260, 712)).convert("RGB"), int)
+    on = np.where((abs(a - YELLOW) < 12).all(-1).any(0))[0]
+    gap = np.setdiff1d(np.arange(on.min(), on.max()), on)
+    assert _near(long, YELLOW, tag) > 3000 and (on.max() <= 233 or len(gap))                            # a long name never reaches the words
 
 
 # ------------------------------------------------------------------ letters

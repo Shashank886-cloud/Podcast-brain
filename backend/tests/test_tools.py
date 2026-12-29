@@ -514,3 +514,106 @@ def test_flow_is_asked_for_a_picture_large_enough_for_a_reel_cover(tools, tmp_pa
         return {"jobs": [{"id": "1", "status": "done", "files": [str(f)], "credits": 0}], "finished": True}
     assert tools.make_image("flow", "a drum", tmp_path / "d.png", "9:16", http=flow)
     assert "2k" in asked[0].lower() or "upscale" in asked[0].lower(), asked[0]
+
+
+# ------------------------------------------------------------------ a Flow window without a project, and telling people that Flow failed
+
+NO_PROJECT = "Signed in, but no project is open. Open or create a project in the Flow Chrome window."
+PID = "0a5fde20-85b0-4878-b71a-753a19634c4e"
+
+
+def _window(tmp_path, account="main", project="", fixable=True):
+    """A Flow window as flow-mcp sees it: it makes nothing until a project is open."""
+    from PIL import Image
+    state = {"project": project, "log": []}
+
+    def call(method, body=None, timeout=0):
+        state["log"].append(method)
+        if method == "status":
+            return {"flow": {"signedIn": True, "inProject": bool(state["project"]), "url": f"https://flow.google.com/project/{state['project']}" if state["project"] else "https://flow.google.com/"}}
+        if method == "new_project":
+            if not fixable:
+                raise OSError("Pressed \"New project\" but Flow did not open a project within 30 s.")
+            state["project"] = PID
+            return {"id": PID, "url": f"https://flow.google.com/project/{PID}"}
+        if method == "generate":
+            return {"jobs": [{"id": "1", "status": "queued", "files": []}]}
+        if not state["project"]:
+            return {"finished": True, "jobs": [{"id": "1", "status": "failed", "error": NO_PROJECT, "files": []}]}
+        f = tmp_path / f"{account}.png"
+        Image.new("RGB", (2688, 1512)).save(f)
+        return {"finished": True, "jobs": [{"id": "1", "status": "done", "files": [str(f)], "credits": 0}]}
+    call.account = account
+    return call, state
+
+
+@pytest.fixture()
+def no_chrome(monkeypatch):
+    """Flow's own Chrome window: which addresses it was asked to open. Never the real one of this computer."""
+    from app import flow_broll as fb
+    asked = []
+
+    def windows(account, path, method="GET"):
+        asked.append(path)
+        return [{"id": "t1", "type": "page", "url": "https://flow.google.com/?hl=en"}] if path == "list" else {}
+    monkeypatch.setattr(fb, "_windows", windows)
+    monkeypatch.setattr(fb.stopping, "sleep", lambda s: None)
+    fb.where("main")["home"].mkdir(parents=True, exist_ok=True)
+    return asked
+
+
+def test_a_flow_window_without_a_project_gets_one_and_the_picture_is_made(tools, tmp_path, flow_installed, no_chrome):
+    """Clip 7, 2026-12-29: both windows stood on Flow's start page, and the thumbnails came out with library photos."""
+    from app import flow_broll as fb
+    tools.update("flow", {"on": True})
+    call, state = _window(tmp_path)
+    assert tools.make_image("flow", "a drum", tmp_path / "d.png", "16:9", http=call) and (tmp_path / "d.png").exists()
+    assert state["log"].count("generate") == 2 and state["log"].count("new_project") == 1 and tools.flow_trouble() is None
+    assert fb._known("main") == PID                                      # and that one is opened the next time
+
+    call, state = _window(tmp_path)                                      # the window was closed: the same project comes back, not another new one
+    real = fb._windows
+
+    def opens(account, path, method="GET"):
+        if path.startswith("new?") and PID in path:
+            state["project"] = PID
+        return real(account, path, method)
+    fb._windows = opens
+    try:
+        assert fb.check(call)["ok"] and "new_project" not in state["log"] and "close/t1" in no_chrome
+    finally:
+        fb._windows = real
+
+
+def test_the_page_says_why_flow_failed_until_it_works(tools, tmp_path, flow_installed, no_chrome, monkeypatch):
+    from app import flow_broll as fb
+    tools.update("flow", {"on": True})
+    call, _ = _window(tmp_path, fixable=False)
+    assert tools.make_image("flow", "a drum", tmp_path / "d.png", "16:9", http=call) is None
+    assert "Open a project in the Flow window" in tools.flow_trouble()["text"] and "flow-mcp" not in tools.flow_trouble()["text"]
+    tools.update("flow", {"on": False})
+    assert tools.flow_trouble() is None                                  # switched off on purpose
+    _backup(tools)
+    second, _ = _window(tmp_path, "backup", project=PID)
+
+    def popup(*a):
+        raise OSError("locator.click: Timeout 30000ms exceeded.")
+    assert tools.make_image("flow", "a drum", tmp_path / "e.png", "16:9", http={"main": popup, "backup": second})
+    assert tools.flow_trouble() is None                                  # the second account made it: nobody has to do anything
+    for _ in range(2):
+        assert tools.make_image("flow", "a drum", tmp_path / "f.png", "16:9", http={"main": popup, "backup": lambda *a: {"jobs": []}}) is None
+    said = tools.flow_trouble()["text"]
+    assert "First account: " in said and "pop-up" in said and "Second account: " in said
+    ok = {"main": False, "backup": True}
+    monkeypatch.setattr(fb, "check", lambda call=None, account="main": {"ok": ok[account], "text": "Working." if ok[account] else NO_PROJECT})
+    tools.test("flow")
+    assert tools.flow_trouble() is None and list(tools._read()["tools"]["flow"]["rests"]) == ["main"]       # checked: the one that works is asked again at once
+    ok["main"] = True
+    tools.test("flow")
+    assert not tools._read()["tools"]["flow"]["rests"] and not tools._read()["tools"]["flow"]["trouble"]
+
+
+def test_flows_reasons_are_said_in_plain_words():
+    from app.flow_broll import plainly
+    assert "signed in" in plainly("The Flow window isn't signed in.") and "limit" in plainly("You've reached your usage limit. Please try again later.")
+    assert "pop-up" in plainly("Timeout 30000ms exceeded") and "pop-up" in plainly("")

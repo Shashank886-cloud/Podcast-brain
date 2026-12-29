@@ -79,6 +79,22 @@ function Problem({ text }: { text?: string | null }) {
   return text ? <div role="alert" className="rounded-xl bg-bad-bg px-3 py-2 text-[14px] text-bad-fg">{text}</div> : null
 }
 
+/** Google Flow failed the last time a picture was asked of it: why, and what to do. Shashank only noticed by looking at the thumbnails (2026-12-29). */
+function FlowTrouble({ d }: { d: R }) {
+  const act = useAct()
+  const bad = d.flow_trouble as R | null
+  if (!bad) return null
+  return (
+    <div role="alert" className="mb-4 rounded-2xl border border-line bg-bad-bg px-4 py-3 text-[14px] text-bad-fg">
+      <p className="font-semibold">Google Flow didn't make the last picture</p>
+      <p className="mt-0.5">{bad.text}</p>
+      <p className="mt-0.5">Until it works, thumbnails get free library photos, or no picture.</p>
+      <button disabled={act.busy || d.busy} onClick={() => act.run('/api/tools/flow/test')} className={`${btn} mt-2.5`}><RefreshCw size={14} aria-hidden />{act.busy ? 'Checking Flow…' : 'I fixed it, check Flow again'}</button>
+      <Problem text={act.err} />
+    </div>
+  )
+}
+
 /** Hand a finished file to the browser's downloads without leaving the page. */
 const download = (url: string) => {
   const a = document.createElement('a')
@@ -1151,6 +1167,7 @@ export default function ClipCovers() {
         </div>
       }>Clips</H2>
       <Problem text={act.err} />
+      <FlowTrouble d={d} />
       {((d.settings?.makes || 'both') !== 'reel' || clips.some((c) => shows(c, 'youtube') && !c.options?.length)) && <Templates d={d} />}
       <div className="mb-4 grid items-start gap-4 lg:grid-cols-2"><DriveLink d={d} /><PhotoDrive d={d} /></div>
       <PeoplePhotos d={d} />

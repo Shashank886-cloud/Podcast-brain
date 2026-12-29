@@ -481,8 +481,12 @@ def test(tid: str, fetch=None) -> dict:
         result = {**flow_broll.check(), "when": _now()}
         if saved.get("backup") or flow_broll.where("backup")["home"].is_dir():      # somebody has begun to sign in to a second account
             _set(tid, backup={**flow_broll.check(account="backup"), "when": _now()})
-        if result["ok"]:
-            _set(tid, rests={})                        # it works again: no need to wait
+        well = {"main": result["ok"], "backup": bool(one(tid)["backup"]["ok"])}
+        _set(tid, rests={a: t for a, t in (saved.get("rests") or {}).items() if not well.get(a)})        # it works again: no need to wait
+        _troubled("main", "" if well["main"] else result["text"])
+        if one(tid)["backup"]["text"]:
+            _troubled("backup", "" if well["backup"] else one(tid)["backup"]["text"])
+        _set(tid, failing=not any(well.values()))
     elif (saved.get("how") or "api") == "folder":
         fs = folders(one(tid)["name"])
         for f in fs.values():
@@ -729,23 +733,29 @@ def flow_cap(t: dict, account: str = "main") -> int:
 FLOW_REST = 600      # seconds the second account isn't asked again after it failed twice in a row
 
 
-def _flow_turns(t: dict, http, go) -> dict | None:
+def _flow_turns(t: dict, http, go, why: list | None = None) -> dict | None:
     """Something from Flow, with the first Google account, or with the second one when that fails or has no credits left (Shashank,
     2026-12-24: "when flow fails on my office google id, switch to ... my personal flow, when the credits run out"). go(account, call) ->
     what was made, or None. Once the first one has failed it is left alone until the next day ("why are you still writing prompts on the
     office account"): Flow's limits start again then. With one account only, it is simply asked every time.
-    http: call(method, body, timeout) for tests, or one for each account."""
+    http: call(method, body, timeout) for tests, or one for each account. why: where go says what Flow answered when it made nothing."""
     from . import flow_broll
+    why = [] if why is None else why
     two = bool(t["backup"]["ok"])
     rests = (_read()["tools"].get("flow") or {}).get("rests") or {}
     for account in flow_broll.ACCOUNTS if two else ("main",):
         if two and (rests.get(account) or "") > _now():
             continue
         call = http.get(account) if isinstance(http, dict) else http
+        why.clear()
         try:
             got = go(account, call or flow_broll.caller(account))
-        except Exception:  # noqa: BLE001 - Flow window closed, signed out, flow-mcp stopped: the other account, or none
+        except Exception as e:  # noqa: BLE001 - Flow window closed, signed out, flow-mcp stopped: the other account, or none
             got = None
+            why.append(str(e))
+        if got or why:                                 # no credits left for a clip says nothing here: Flow wasn't even asked
+            _troubled(account, "" if got else why[-1])
+            _set("flow", failing=not got)
         if not two:
             if got:
                 return got
@@ -766,6 +776,28 @@ def _flow_turns(t: dict, http, go) -> dict | None:
     return None
 
 
+def flow_trouble() -> dict | None:
+    """Why Google Flow made nothing the last time it was asked, for the Clip covers page. None while either account works, or when it is
+    switched off."""
+    t, saved = one("flow"), _read()["tools"].get("flow") or {}
+    bad = saved.get("trouble") or {}
+    if not (t["on"] and saved.get("failing") and bad):
+        return None
+    main, second = bad.get("main"), bad.get("backup")
+    if main and second:
+        text = f"First account: {main['text']} Second account: {second['text']}"
+    else:
+        text = (main or second)["text"]
+    return {"text": text, "when": max(x["when"] for x in bad.values())}
+
+
+def _troubled(account: str, said: str) -> None:
+    """Notes what is wrong with one of Flow's accounts, or that nothing is ("")."""
+    from . import flow_broll
+    bad = {k: v for k, v in ((_read()["tools"].get("flow") or {}).get("trouble") or {}).items() if k != account}
+    _set("flow", trouble={**bad, **({account: {"text": flow_broll.plainly(said), "said": said[:300], "when": _now()}} if said else {})})
+
+
 def flow_second_account() -> dict:
     """Opens the Flow window for a second Google account, for its owner to sign in. It counts once Check says it works."""
     from . import flow_broll
@@ -784,13 +816,15 @@ def _make_with_flow(prompt: str, need_s: float, dest: Path, call=None) -> dict |
         return None
     text = f"Cinematic b-roll shot, no recognisable real people, no logos: {prompt.strip()}. Natural light, slow camera move."
 
+    why: list[str] = []
+
     def go(account: str, ask) -> dict | None:
         cap = flow_cap(t, account)
-        got = flow_broll.make(text, need_s, dest, cap, t["resolution"], call=ask) if cap > 0 else None
+        got = flow_broll.make(text, need_s, dest, cap, t["resolution"], call=ask, why=why) if cap > 0 else None
         if got:
             use_credits("flow", got["credits"], account)
         return got
-    got = _flow_turns(t, call, go)
+    got = _flow_turns(t, call, go, why)
     return {**got, "cost": 0.0, "cost_text": f"{got['credits']} Flow credits"} if got else None      # else the speaker stays on screen
 
 
@@ -961,16 +995,17 @@ def make_image(tid: str, prompt: str, dest: Path, aspect: str = "9:16", http=Non
         if not (t["on"] and "ai_image" in t["uses"] and prompt.strip()):
             return None
         from . import flow_broll
+        why: list[str] = []
 
         def go(account: str, ask) -> dict | None:
             text, shape = FLOW_PICTURE.format(what=prompt.strip().rstrip(".")), "9:16" if aspect == "9:16" else "16:9"
             # a print ("4:3") is small: no need for 2K. The picture on a reel cover ("1:1") is large, and Flow's own size is only 756 px
             # tall, so every one of them was thrown away as too small (clip_covers.AI_MIN_SIDE; clip 7, 2026-12-28)
-            got = flow_broll.picture(text, dest, shape, aspect != "4:3", call=ask)
+            got = flow_broll.picture(text, dest, shape, aspect != "4:3", call=ask, why=why)
             if got and got["credits"]:
                 use_credits("flow", got["credits"], account)
             return got
-        return {"file": dest, "cost": 0.0} if _flow_turns(t, http, go) else None      # else another picture or none
+        return {"file": dest, "cost": 0.0} if _flow_turns(t, http, go, why) else None      # else another picture or none
     if tid in ("cloudflare", "pollinations"):
         if not (t["on"] and "ai_image" in t["uses"] and prompt.strip()) :
             return None

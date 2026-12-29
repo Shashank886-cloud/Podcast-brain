@@ -180,10 +180,15 @@ def test_the_frame_the_name_and_the_logo_stay(cc, ready):
     assert im.size == (1280, 720)
     r, g, b = im.getpixel((3, 360))
     assert r > 200 and g > 150 and b < 90                             # the yellow frame, at the very edge
-    assert max(im.crop((34, 652, 74, 682)).convert("L").getdata()) > 200      # the HM logo, bottom left
-    bar = im.getpixel((round(34 + cc.hm_plate(36).width + 13 + 2), 667))
-    assert bar[0] > 200 and bar[1] > 150 and bar[2] < 90                       # a short yellow bar
-    assert max(im.crop((100, 650, 300, 684)).convert("L").getdata()) > 200    # "FT. <GUEST>"
+    # Shashank, 2026-12-29: the logo in a circle on Himeesh's side, "at the same level of where the guest name is", and the name under the guest
+    import numpy as np
+    a = np.asarray(im.convert("RGB"), int)
+    name = np.argwhere((abs(a[600:712, 12:480] - (240, 192, 47)) < 14).all(-1))
+    disc = np.argwhere((a[600:712, 1020:1140] > 245).all(-1))
+    top, foot = name[:, 0].min(), name[:, 0].max()
+    assert len(name) > 3000 and len(disc) > 1000
+    assert abs((top + foot) / 2 - (disc[:, 0].min() + disc[:, 0].max()) / 2) <= 2
+    assert 1020 + disc[:, 1].max() < 1118                                     # clear of the video's length, which YouTube puts in the corner
     logo = cc.hm_mark(60)
     assert logo.mode == "RGBA" and logo.height == 60 and 90 < logo.width < 120 and logo.getbbox()
     assert cc.three_lines("I became a star by accident", "star") == ("I became a", "star", "by accident")

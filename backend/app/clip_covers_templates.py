@@ -45,9 +45,9 @@ QUOTE = {"cx": 975, "top": 136, "face": 418,                      # the guest: f
          "head": 104, "foot": 58, "tall": 578, "middle": 341}     # above them the quote mark, below the name; room for it all
 LEAST = 0.55                   # a full picture is never drawn smaller than this share of the thumbnail
 GAP = (335, 52, 945, 452)      # the full picture's own place: between the two, under the tab and above the words
-TAB = {"tall": 46, "most": 400}                                 # the logo and the guest's name, top middle
+TAB = {"tall": 46}                                              # One quote's logo, top middle
 FULL = {"cx": {"guest": 176, "host": 1106}, "top": 112, "face": 346,
-        "bottom": 691, "maxw": 800, "cap": 80, "line": 60, "gap": 25}      # the yellow box's lowest edge, the words' sizes
+        "bottom": 691, "maxw": 800, "cap": 80, "line": 60, "gap": 25, "box": (236, 1043)}      # the yellow box's lowest edge, the words' sizes, and the box's room: between the name and the logo
 NARROW = 0.8                                                      # how narrow a long line may be drawn, so it stays tall
 GRAIN = 4.0                                                       # a photo with more grain than this is calmed (_calmed)
 CALM_VERSION = 1
@@ -56,7 +56,7 @@ NAME_IT = "The guest's name goes under the words as “FT.”: type it under Gue
 STAND_INS = Path(__file__).with_name("stand_ins")
 DUMMY_FACE = (0.30, 0.152, 0.41, 0.365)
 SAMPLE_SCALE = 0.75
-SAMPLE_VERSION = 3                                                # bump when a template's drawing changes, so the menu shows it as it is
+SAMPLE_VERSION = 4                                                # bump when a template's drawing changes, so the menu shows it as it is
 
 
 def of(o: dict) -> str:
@@ -635,20 +635,23 @@ def draw_full(c: dict, o: dict, s: float, st: dict):
 
     words, accent, _ = words_on(o)
     first, last = two_lines(words, accent)
-    cap = min(FULL["cap"], FULL["maxw"] / _wide(last, "Inter", "Black") / NARROW) if last else 0
+    x0, x1 = FULL["box"]
+    cap = min(FULL["cap"], (x1 - x0) / (NARROW * _wide(last, "Inter", "Black") + 0.6)) if last else 0
+    room = x1 - x0 - 0.6 * cap - 1
+    cx = min(W / 2, x1 - (min(room, _wide(last, "Inter", "Black") * cap) + 0.6 * cap) / 2) if last else W / 2     # a long box moves off the logo
     small = min(FULL["line"], 0.75 * cap, FULL["maxw"] / _wide(first, "Inter", "Black")) if first else 0
     y = FULL["bottom"] - 1.24 * cap                    # the yellow line's top; its box is a quarter of the capitals larger
     y1 = y - 0.24 * cap - FULL["gap"] - small
     if first:                                          # a bright picture is darkened behind the first line until it reads
         half = _wide(first, "Inter", "Black") * small / 2
-        at = arr[round(y1 * s):round((y1 + small) * s), round((W / 2 - half) * s):round((W / 2 + half) * s)].mean(-1)
+        at = arr[round(y1 * s):round((y1 + small) * s), round((cx - half) * s):round((cx + half) * s)].mean(-1)
         k = min(1.0, 100 / max(1.0, float(np.percentile(at, 95))))
         arr *= 1 - (1 - k) * yt._smooth(np.arange(h, dtype=np.float32)[:, None, None] / s, y1 - 70, y1)
     canvas = _finish(arr)
     del arr
-    A = _line(canvas, first, W / 2, y1, small, WHITE, s, font="Inter", weight="Black", most=FULL["maxw"], centred=True) if first else None
-    B = _line(canvas, last, W / 2, y, cap, BLACK, s, font="Inter", weight="Black", most=FULL["maxw"], centred=True, box=YELLOW) if last else None
-    _tab(canvas, cc.shown_guest(c), s)
+    A = _line(canvas, first, cx, y1, small, WHITE, s, font="Inter", weight="Black", most=FULL["maxw"], centred=True) if first else None
+    B = _line(canvas, last, cx, y, cap, BLACK, s, font="Inter", weight="Black", most=room, centred=True, box=YELLOW) if last else None
+    yt.sign(canvas, cc.shown_guest(c), FULL["cx"]["guest"], FULL["box"][0] - 9, s)
 
     worst = min((x["contrast"] for x in (A, B) if x), default=99.0)
     a, b = A["cap"] if A else 0, B["cap"] if B else 0
@@ -663,23 +666,6 @@ def draw_full(c: dict, o: dict, s: float, st: dict):
         "_people": ([(p["who"], p, FULL["face"], "right" if p["who"] == "guest" else "left") for p in people], st,
                     {"host": host_key, "guest": o.get("guest_photo") or ""}),
         "_caps": (a, b)}, "youtube", w, FULL["face"] * s if people else 0)
-
-
-def _tab(canvas: Image.Image, name: str, s: float) -> None:
-    """At the top, where no face can be under it: the HM logo, and the guest's name beside it on yellow."""
-    tall = round(TAB["tall"] * s)
-    logo = cc.hm_plate(tall)
-    d = ImageDraw.Draw(canvas)
-    text, z, side = f"FT. {name.upper()}" if name else "", 27, 17 * s
-    while text and z > 16 and logo.width + d.textlength(text, font=cc.font("Oswald", round(z * s), "SemiBold")) + 2 * side > TAB["most"] * s:
-        z -= 1
-    f = cc.font("Oswald", round(z * s), "SemiBold")
-    wide = logo.width + (d.textlength(text, font=f) + 2 * side if text else 0)
-    x = round((canvas.width - wide) / 2)
-    if text:
-        d.rectangle((x, 0, round(x + wide) - 1, tall - 1), fill=YELLOW)
-        d.text((round(x + logo.width + side), round(tall / 2 + cc._cap(f) / 2)), text, font=f, fill=BLACK, anchor="ls")
-    canvas.paste(logo, (x, 0), logo)
 
 
 def _backdrop(file: Path, w: int, h: int, s: float, at=None, least: float = LEAST):

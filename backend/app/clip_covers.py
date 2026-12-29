@@ -2953,6 +2953,19 @@ def hm_plate(h: float) -> Image.Image:
     return im
 
 
+def hm_circle(d: float) -> Image.Image:
+    """The logo black on a white circle this wide, with a thin yellow edge that lifts it off a light picture."""
+    d, ss = max(8, round(d)), 4
+    im = Image.new("RGBA", (d * ss, d * ss), (0, 0, 0, 0))
+    draw, edge = ImageDraw.Draw(im), round(0.045 * d * ss)
+    draw.ellipse((0, 0, d * ss - 1, d * ss - 1), fill=(*STYLES["Blueprint"]["band"], 255))
+    draw.ellipse((edge, edge, d * ss - 1 - edge, d * ss - 1 - edge), fill=(255, 255, 255, 255))
+    im = im.resize((d, d), Image.LANCZOS)
+    mark = hm_mark(0.36 * d)
+    im.alpha_composite(mark, (round((d - mark.width) / 2), round((d - mark.height) / 2)))
+    return im
+
+
 def three_lines(hook: str, accent: str) -> tuple[str, str, str]:
     """The YouTube words: what comes before the payoff, the payoff (huge), what comes after. The payoff can be anywhere
     in the hook ("I became a STAR by accident"); if Claude's accent isn't in the hook, it's the last word or two."""
@@ -3012,7 +3025,7 @@ def draw_option(cid: str, n: int, new: dict | None = None) -> None:
         save(st)
 
 
-DRAW_VERSION = 19   # bump when the drawing changes, so old drafts are drawn again
+DRAW_VERSION = 20   # bump when the drawing changes, so old drafts are drawn again
 
 
 def _refresh_drafts() -> None:

@@ -157,7 +157,7 @@ sources), asked for samples first, corrected them, and said "great". What came o
 | **6 words at most** (Shashank, 2026-12-29; it was 7, and 5 and 4 before; the 3 to 5 in his text master prompt no longer counts). The name of a song or a film goes in quote marks, counts as one word and keeps its own language, in Latin letters | `words`, `NAMED`, `hook_problem`; the page counts the same way (`wordCount`) |
 | **Expressions from the moment itself,** fitting what is told there | `at_moments`, `guest_face`, `host_face`, `_fresh`, `NEAR` |
 | **They look at each other:** "it should be a rule of thumb ... if the frames allow". Not at the camera, not up, down or away | `turn` (measured), `looks_over`, `ordered_photos`; such a pick goes back to Claude while there are better ones |
-| **The HM logo is their file,** "this is our branding, it should remain like this only": black on white, never redrawn | `HM` is traced from it; `hm_plate` puts it on a white plate in all three templates |
+| **The HM logo is their file,** "this is our branding, it should remain like this only": black on white, never redrawn | `HM` is traced from it; `hm_plate` puts it on a white plate in One quote, `hm_circle` in a white circle with a yellow edge in the two others |
 | **The frame stands at the very edge** | `_frame`, `FRAME` |
 | **Two photos only for a change** (2026-12-28, `fitting`); the others get Full picture. **It always has two,** which tell the story together (how it began, what came of it) | `told`; a place that stays empty is made with AI, then looked for twice more, the last time as something plain |
 | **Never a guessed face.** A sample went out with a face far too large, behind the words, because no face was found in a half-copied photo and its place was guessed | `_person` and `_place_person` leave such a photo out; `ordered_photos` never offers it |
@@ -215,7 +215,9 @@ measured in 1280 x 720 units:
   line (`BOXES`, `box_for`: covers take turns, and the page has a menu for it), with a **brush stroke** under the last line (`_stroke`).
 - **Two tilted photo prints** with a white edge (`PRINTS`, `_card`) and a **hand-drawn arrow** (`_arrow`). A print is cropped around
   the face in it (`card_crop`).
-- **"FT. GUEST"** in capitals behind a short bar, bottom left. The HM logo moved in front of it, because the prints now fill the
+- **The logo and the name (Shashank, 2026-12-29), in Two photos and Full picture (`sign`):** the HM logo small in a circle at the bottom on
+  Himeesh's side, level with "FT: GUEST" on yellow under the guest. The logo stands left of YouTube's time stamp. One quote keeps its own.
+- **Before that, "FT. GUEST"** in capitals behind a short bar, bottom left. The HM logo moved in front of it, because the prints now fill the
   bottom centre.
 
 Kept as ours: the dark studio, white + deep red, the yellow frame, a few English words, and real people only in real photos.
@@ -287,7 +289,7 @@ finished pictures behind. `clip_covers_earlier.py`:
 | **Topic colours on reel covers**: relationships crimson, money emerald, mindset/psychology sapphire, everything else the book's yellow | `PILLARS`. Deep, rich shades, never bright. YouTube uses the master prompt's colours instead |
 | **Brand "Blueprint"**, from Himeesh's book *The Manifestation Blueprint*: black, yellow `#F0C02F`, the **HM logo**, traced from his own file (`HM`, `hm_plate`) | An earlier redraw from a small screenshot was thinner than the real one; on 2026-12-24 he sent the file: "it should remain like this only" |
 | YouTube always uses **Oswald** (tall, narrow); Instagram words use the picker's font, default **Inter Black** | His choices |
-| YouTube layout: faces big at the edges, words centred, up to two tilted prints at the bottom centre, thin yellow frame, HM logo and "FT. GUEST" bottom left; bottom right kept clear for YouTube's time stamp | The master prompt's composition, with the frame, name and logo he had approved on 2026-12-16. `clip_covers_youtube.render` |
+| YouTube layout: faces big at the edges, words centred, up to two tilted prints at the bottom centre, thin yellow frame, "FT: GUEST" under the guest and the HM logo in a circle on Himeesh's side; bottom right kept clear for YouTube's time stamp | The master prompt's composition, with the frame, name and logo he had approved on 2026-12-16. `clip_covers_youtube.render` |
 | **Text checklist** on every cover: leading, alignment, contrast ≥ 4.5:1, hierarchy (payoff ≥ 1.5× the rest), tracking, and a **phone test** at the smallest size shown | `render_checked`, `_mobile`, `MIN_CONTRAST`. Contrast is fixed by darkening only a thin halo round the letters, so the picture still shows |
 | **Real people are never AI-made.** Himeesh, guests and famous people come only from photo folders | Hard rule. `PICTURE_STYLE` says "no recognisable real person"; famous people use `People Photos/<Name>/` or a freely licensed stand-in |
 | On YouTube, **real photographs before AI pictures** | The master prompt: "NOT AI-generated", "use genuine uploaded photographs wherever possible". `clip_covers_story.look` |

@@ -61,6 +61,7 @@ PRINTS = {"left": (503, 551, 232, 262, 7.5), "right": (798, 551, 256, 280, -6.5)
 EDGE = 7                                  # their white edge
 HEAVIER = 0.012                           # the letters are drawn this much of their size wider on both sides
 GAP = 1.15                                # and this share of that further apart, so they never touch
+LOGO = (1083, 662, 64)                     # the HM logo's circle: its middle, level with the guest's name, and how wide it is
 FRAME = 8                                 # the yellow frame, at the very edge
 LIGHT = 1.2                               # how much of the studio's own light is left behind them
 LAYER_VERSION = 2                         # bump when the cut-out below changes, so it is made again
@@ -571,6 +572,38 @@ def told(o: dict, sides: tuple) -> dict:
     return {"ok": not gone, "note": what + ". Put in your own with Use my own, or press Next picture" if gone else "every picture its story needs is there"}
 
 
+def sign(canvas: Image.Image, guest: str, cx: float, right: float, s: float) -> None:
+    """The HM logo in a circle at the bottom on Himeesh's side, and "FT: <GUEST>" under the guest, whose middle is at cx, left of right.
+    Shashank, 2026-12-29: the logo is small and "at the same level of where the guest name is". It stands as near the corner as it can
+    without the video's length on it: on a phone (375 wide, measured that day) YouTube's label starts at 1122 for 10:00 to 59:59, and at
+    1145 for a shorter clip."""
+    x, y, wide = LOGO
+    logo = cc.hm_circle(wide * s)
+    canvas.paste(logo, (round((x - wide / 2) * s), round((y - wide / 2) * s)), logo)
+    if not guest:
+        return
+    d, side, left = ImageDraw.Draw(canvas), 12, FRAME + 14
+
+    def wide_at(lines: list[str], z: float) -> float:
+        return max(d.textlength(x, font=cc.font("Oswald", round(z * s), "SemiBold")) for x in lines) / s + 2 * side
+    words, z = f"FT: {guest.upper()}".split(), 32
+    lines = [" ".join(words)]
+    while z > 21 and wide_at(lines, z) > right - left:
+        z -= 1
+    if wide_at(lines, z) > right - left and len(words) > 2:            # a long name goes on two lines before it gets too small to read
+        lines = min(([" ".join(words[:k]), " ".join(words[k:])] for k in range(2, len(words))), key=lambda two: wide_at(two, 21))
+    while z > 10 and wide_at(lines, z) > right - left:
+        z -= 1
+    f = cc.font("Oswald", round(z * s), "SemiBold")
+    half, cap = wide_at(lines, z) / 2, cc._cap(f)
+    cx = max(left + half, min(cx, right - half))
+    step, mid = 1.5 * cap, y * s
+    tall = cap * 0.95 + step * (len(lines) - 1) / 2
+    d.rectangle((round((cx - half) * s), round(mid - tall), round((cx + half) * s), round(mid + tall)), fill=cc.STYLES["Blueprint"]["band"])
+    for k, line in enumerate(lines):
+        d.text((round(cx * s), round(mid + cap / 2 + step * (k - (len(lines) - 1) / 2))), line, font=f, fill=(0, 0, 0), anchor="ms")
+
+
 def _frame(canvas: Image.Image, s: float) -> None:
     """The yellow frame, at the very edge: further in it ran across the ear of whoever stands there."""
     ImageDraw.Draw(canvas).rectangle((0, 0, canvas.width - 1, canvas.height - 1), outline=cc.STYLES["Blueprint"]["band"],
@@ -665,21 +698,7 @@ def draw_prints(c: dict, o: dict, s: float, st: dict):
     if arrow and all(drawn):
         _arrow(canvas, look["arrow"], s)
 
-    pal = cc.STYLES["Blueprint"]
-    d = ImageDraw.Draw(canvas)
-    guest = cc.shown_guest(c)
-    x, y = 34, 667                                     # bottom left: the HM logo, a short bar, "FT. <GUEST>"
-    logo = cc.hm_plate(36 * s)
-    canvas.paste(logo, (round(x * s), round((y - 18) * s)), logo)
-    if guest:
-        x += logo.width / s + 13
-        d.rectangle((round(x * s), round((y - 17) * s), round((x + 5) * s), round((y + 17) * s)), fill=pal["band"])
-        words = f"FT. {guest.upper()}"
-        z = 31
-        while z > 18 and d.textlength(words, font=cc.font("Oswald", round(z * s), "SemiBold")) > (PRINTS["left"][0] - 135 - x - 16) * s:
-            z -= 1
-        f = cc.font("Oswald", round(z * s), "SemiBold")
-        d.text((round((x + 15) * s), round(y * s + cc._cap(f) / 2)), words, font=f, fill=WHITE, anchor="ls")
+    sign(canvas, cc.shown_guest(c), SPOTS["guest"], PRINTS["left"][0] - 142, s)
     _frame(canvas, s)
 
     def name(p: dict) -> str:

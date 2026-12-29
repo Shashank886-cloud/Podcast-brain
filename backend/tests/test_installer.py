@@ -50,13 +50,14 @@ def test_the_build_stops_at_anything_private(tmp_path, name, text):
 
 
 def test_a_script_with_a_zip_behind_it(tmp_path):
-    (tmp_path / "in").mkdir()
+    (tmp_path / "in" / "Episode Workspaces").mkdir(parents=True)
     (tmp_path / "in" / "a.txt").write_text("hello")
     build.pack(tmp_path / "in", tmp_path / "x.cmd")
     raw = (tmp_path / "x.cmd").read_bytes()
     script = raw[:raw.index(b"PK\x03\x04")]
     assert script.startswith(b"@echo off\r\n") and script.endswith(b"exit /b %PB_E%\r\n") and not re.search(rb"[^\r]\n", script)
     assert zipfile.ZipFile(tmp_path / "x.cmd").read("a.txt") == b"hello"
+    assert zipfile.ZipFile(tmp_path / "x.cmd").getinfo("Episode Workspaces/").is_dir()          # empty folders come along
 
 
 def test_the_scripts_are_plain_ascii():

@@ -164,6 +164,8 @@ def pack(folder: Path, out: Path) -> None:
         for p in sorted(folder.rglob("*")):
             if p.is_file():
                 z.write(p, p.relative_to(folder).as_posix())
+            elif not any(p.iterdir()):                   # an empty library's folders
+                z.writestr(p.relative_to(folder).as_posix() + "/", b"")
     out.write_bytes(body.getvalue())
 
 

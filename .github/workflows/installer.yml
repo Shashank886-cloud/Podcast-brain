@@ -61,6 +61,9 @@ jobs:
           if (-not $ok) { throw 'Podcast Brain did not open' }
           if ((Invoke-WebRequest http://127.0.0.1:8765/).Content -notmatch 'assets/') { throw 'no pages' }
           $env:Path = "$root\tools\node;$root\tools\ffmpeg\bin;$env:USERPROFILE\.local\bin;$env:Path"
+          $links = foreach ($n in 'Podcast Brain', 'Flow Login') { (New-Object -ComObject WScript.Shell).CreateShortcut("$([Environment]::GetFolderPath('Desktop'))\$n.lnk").TargetPath }
+          $links; foreach ($l in $links) { if (-not (Test-Path $l)) { throw 'a shortcut leads nowhere' } }
+          claude auth login --help | Out-Null; if ($LASTEXITCODE -ne 0) { throw 'no claude auth login' }
           claude --version; if ($LASTEXITCODE -ne 0) { throw 'no claude' }
           if (-not (Test-Path "$env:LOCALAPPDATA\Programs\Git\bin\bash.exe") -and -not (Test-Path "$env:ProgramFiles\Git\bin\bash.exe")) { throw 'no bash' }
           # somebody speaking, written down by the app's own transcriber

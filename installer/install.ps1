@@ -2,7 +2,7 @@
 # It needs no admin rights: Python, Node.js and FFmpeg go into Podcast Brain's own folder and nothing else on the PC changes.
 # Safe to run again: finished steps are skipped, and episodes, clips, thumbnails, settings and sign-ins are never touched.
 #
-# For tests: PB_INSTALL_DIR (another folder), PB_INSTALL_UNATTENDED=1 (no questions, no sign-in, no shortcuts), PB_INSTALL_SKIP_MODEL=1.
+# For tests: PB_INSTALL_DIR (another folder), PB_INSTALL_UNATTENDED=1 (no questions, no sign-in), PB_INSTALL_SKIP_MODEL=1.
 param([Parameter(Mandatory = $true)][string]$Payload)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -85,7 +85,7 @@ function Install-All {
   $update = Test-Path $Mark
   Write-Host ''
   Write-Host $(if ($update) { "Updating Podcast Brain to the version of $($New.version)." } else { 'Setting up Podcast Brain.' }) -ForegroundColor Green
-  if (-not $update) { Write-Host 'It downloads about 3 GB, so it can take 20 to 40 minutes. You can use the PC meanwhile, but leave this window open.' }
+  if (-not $update) { Write-Host 'It downloads 2 to 3 GB, so it can take 10 to 40 minutes. You can use the PC meanwhile, but leave this window open.' }
 
   # ---- is this PC all right?
   if (-not [Environment]::Is64BitOperatingSystem -or $env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { Stop-Here 'Podcast Brain needs a normal 64-bit (Intel or AMD) Windows PC.' }
@@ -201,7 +201,6 @@ function Install-All {
   Step 'Last things'
   Copy-Item (Join-Path $Payload 'installed.json') $Mark -Force
   Remove-Item (Join-Path $Root 'setup-started.txt') -Force -ErrorAction SilentlyContinue
-  if ($Quiet) { return }
   try {
     $sh = New-Object -ComObject WScript.Shell
     foreach ($place in [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs')) {
@@ -212,6 +211,7 @@ function Install-All {
     }
   } catch { Say "Note: the Desktop shortcuts couldn't be made. Open $Root and double-click Start Podcast Brain." }
 
+  if ($Quiet) { return }
   $claude = Find-Claude
   & $claude auth status | Out-Null
   if ($LASTEXITCODE -ne 0) {

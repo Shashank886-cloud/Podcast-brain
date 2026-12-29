@@ -105,7 +105,7 @@ def sign_in(account: str) -> str:
     where(account)["home"].mkdir(parents=True, exist_ok=True)
     subprocess.Popen([exe, str(home() / "dist" / "login.js")], cwd=str(home()), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True, env=_env(account))
-    return "A new Chrome window opens on Flow. Sign in there with the second Google account, open or create a project, then press Check."
+    return "A new Chrome window opens on Flow. Sign in there with the second Google account, then press Check Flow."
 
 
 def start(account: str = "main") -> None:
@@ -139,7 +139,99 @@ def caller(account: str = "main"):
             start(account)
             begun.append(True)
         return api(method, body, timeout, account)
+    call.account = account              # so a closed project can be opened again in the right window (_opened)
     return call
+
+
+# ------------------------------------------------------------------ the project the pictures go into
+# After its window was closed, Flow opens on its start page and makes nothing: "Signed in, but no project is open" (clip 7, 2026-12-29:
+# both accounts, and the thumbnails came out with library photos and nobody was told). So the project is opened here.
+
+NEW_PROJECT = "Podcast Brain"
+PROJECT_URL = re.compile(r"flow\.google\.com/project/([0-9a-f-]{36})")
+
+
+def _windows(account: str, path: str, method: str = "GET"):
+    """What that account's own Chrome says about its tabs (only on this computer)."""
+    req = urllib.request.Request(f"http://127.0.0.1:{where(account)['cdp']}/json/{path}", method=method)
+    with urllib.request.urlopen(req, timeout=10) as r:
+        raw = r.read().decode("utf-8")
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return raw
+
+
+def _remember(account: str, url: str = "") -> None:
+    """Notes which project is open, to open the same one next time."""
+    try:
+        url = url or " ".join(str(t.get("url")) for t in _windows(account, "list") if t.get("type") == "page")
+        found = PROJECT_URL.search(url)
+        if found:
+            (where(account)["home"] / "podcast-brain-project").write_text(found[1], encoding="utf-8")
+    except Exception:  # noqa: BLE001 - a new one is made next time, then
+        pass
+
+
+def _known(account: str) -> str:
+    try:
+        pid = (where(account)["home"] / "podcast-brain-project").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    return pid if re.fullmatch(r"[0-9a-f-]{36}", pid) else ""
+
+
+def _opened(call) -> bool:
+    """Opens the project used last in that account's Flow window, or makes a new one. Spends nothing."""
+    account = getattr(call, "account", None)
+    if not account:
+        return False
+    pid = _known(account)
+    if pid:
+        try:
+            old = [t for t in _windows(account, "list") if t.get("type") == "page" and re.match(r"https://flow\.google\.com/", str(t.get("url")))]
+            _windows(account, f"new?https://flow.google.com/project/{pid}?hl=en", "PUT")
+            for t in old:                       # flow-mcp works in the first Flow tab it finds, so the start page goes
+                if not PROJECT_URL.search(str(t.get("url"))):
+                    _windows(account, f"close/{t['id']}")
+            for _ in range(15):
+                stopping.sleep(1)
+                if pid in str(((call("status", {"detailed": False}, 60) or {}).get("flow") or {}).get("url")):
+                    stopping.sleep(4)           # the page itself needs a moment more
+                    return True
+        except Exception:  # noqa: BLE001 - then a new one
+            pass
+    made = call("new_project", {"title": NEW_PROJECT}, 120) or {}
+    _remember(account, str(made.get("url") or ""))
+    return bool(made.get("id"))
+
+
+def _asked(call, body: dict, wait_s: int) -> dict | None:
+    """One thing asked of Flow, and asked again once when only its project had to be opened. Nothing was made or spent the first time then."""
+    for again in (False, True):
+        jobs = (call("generate", body, 120) or {}).get("jobs") or []
+        job = _finished(jobs[0], call, wait_s) if jobs else None
+        if again or not job or not re.search(r"no project is open", str(job.get("error") or ""), re.I) or not _opened(call):
+            break
+    if job and job.get("status") == "done" and getattr(call, "account", None):
+        _remember(call.account)
+    return job
+
+
+def plainly(error: str) -> str:
+    """Why Flow made nothing and what to do about it, for whoever makes the thumbnails."""
+    e = str(error or "")
+    if re.search(r"not signed in|isn't signed in|signed out", e, re.I):
+        return "its window isn't signed in. Sign in to Google in the Flow window."
+    if re.search(r"no (flow )?project is open|new project", e, re.I):
+        return "no project is open in its window, and Podcast Brain couldn't open one. Open a project in the Flow window."
+    if re.search(r"usage limit|quota|too many|daily limit|out of credits|not enough credits", e, re.I):
+        return "it has reached its limit for now. It works again later, usually the next day."
+    if re.search(r"isn't installed|Node\.js|didn't start", e, re.I):
+        return "the program that works with Flow didn't start on this computer. Restart Podcast Brain, and tell whoever set it up if that doesn't help."
+    if re.search(r"policy|policies|violat|prominent people|blocked by", e, re.I):
+        return "it refused what the picture was to show. Try again, or put in your own picture."
+    return "its window didn't answer as expected. Look at the Flow window: a pop-up may be in the way. Close it."
 
 
 def api(method: str, body: dict | None = None, timeout: float = 120, account: str = "main") -> dict:
@@ -161,10 +253,14 @@ def api(method: str, body: dict | None = None, timeout: float = 120, account: st
 
 
 def check(call=None, account: str = "main") -> dict:
-    """Is Flow ready: flow-mcp running, its Chrome window signed in, a project open. Spends nothing."""
+    """Is Flow ready: flow-mcp running, its Chrome window signed in, a project open (it is opened when it isn't). Spends nothing."""
     call = call or caller(account)
     try:
         st = (call("status", {"detailed": False}, 90) or {}).get("flow") or {}
+        if st.get("signedIn") and not st.get("inProject") and _opened(call):
+            st = (call("status", {"detailed": False}, 90) or {}).get("flow") or {}
+        if st.get("inProject") and getattr(call, "account", None):
+            _remember(account, str(st.get("url") or ""))
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "text": str(e)[:200] or "flow-mcp didn't answer."}
     if not st.get("signedIn"):
@@ -212,20 +308,21 @@ def _fetched(call, job: dict, quality: str) -> list[str]:
         return []
 
 
-def picture(prompt: str, dest: Path, aspect: str = "16:9", large: bool = True, call=None, wait_s: int = 300) -> dict | None:
+def picture(prompt: str, dest: Path, aspect: str = "16:9", large: bool = True, call=None, wait_s: int = 300, why: list | None = None) -> dict | None:
     """One picture from Flow for a thumbnail. Flow's pictures cost no credits; one it quotes above 1 is skipped. The small Gemini
     star Flow puts in the lower right corner stays where it is: what the picture is about has to be in the middle, and only the
-    middle is seen on a thumbnail."""
+    middle is seen on a thumbnail. why: gets Flow's own words when nothing was made."""
     call = call or caller()
     if not prompt.strip():
         return None
     quality = "upscaled" if large else "original"
     scene = {"prompt": prompt.strip(), "type": "image", "aspect_ratio": aspect, "max_credits": 1, "retries": 1, "download_quality": quality}
-    jobs = (call("generate", {"project": PICTURES, "scenes": [scene], "max_credits": 1}, 120) or {}).get("jobs") or []
-    job = _finished(jobs[0], call, wait_s) if jobs else None
+    job = _asked(call, {"project": PICTURES, "scenes": [scene], "max_credits": 1}, wait_s)
     done = bool(job) and job.get("status") == "done"
     files = _images((job or {}).get("files")) if done else _fetched(call, job, quality) if job else []
     if not files:
+        if why is not None:
+            why.append(str((job or {}).get("error") or "it took too long"))
         return None
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(files[0], dest)
@@ -233,7 +330,7 @@ def picture(prompt: str, dest: Path, aspect: str = "16:9", large: bool = True, c
 
 
 def make(prompt: str, need_s: float, dest: Path, max_credits: int, resolution: str = "720p", call=None,
-         wait_s: int = 1500) -> dict | None:
+         wait_s: int = 1500, why: list | None = None) -> dict | None:
     """One clip from Flow for a b-roll moment, never over max_credits (Flow's quote is checked first).
     -> {"file", "seconds", "credits"} or None. call(method, body, timeout) -> dict is for tests."""
     call = call or caller()
@@ -244,10 +341,9 @@ def make(prompt: str, need_s: float, dest: Path, max_credits: int, resolution: s
              "max_credits": int(max_credits), "retries": 1}
     if resolution:
         scene["resolution"] = resolution
-    jobs = (call("generate", {"project": PROJECT, "scenes": [scene], "max_credits": int(max_credits)}, 120) or {}).get("jobs") or []
-    if not jobs:
-        return None
-    job = _finished(jobs[0], call, wait_s)
+    job = _asked(call, {"project": PROJECT, "scenes": [scene], "max_credits": int(max_credits)}, wait_s)
+    if (job is None or job.get("status") != "done") and why is not None:
+        why.append(str((job or {}).get("error") or "it took too long"))
     if job is None:
         return None
     files = [f for f in job.get("files") or [] if str(f).lower().endswith((".mp4", ".mov"))]

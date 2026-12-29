@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { Archive, Brain, Check, Download, FolderOpen, FolderSearch, ImagePlus, Pencil, RefreshCw, Shuffle, Sparkles, Trash2, Upload, Wand2, X } from 'lucide-react'
+import { Archive, Brain, Check, Download, FolderOpen, FolderSearch, ImagePlus, Pencil, RefreshCw, Shuffle, Sparkles, Square, Trash2, Upload, Wand2, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { get, post, type R } from '../api'
 import { Card, Collapse, Empty, ErrorBox, H2, Loading, PageHeader } from '../ui'
@@ -45,6 +45,18 @@ const timeLeft = (s: number) => {
 }
 
 /** What is being done now and, when the bot can tell, how far the whole job is and how long is left. */
+/** Stops the job that is running. Shashank, 2026-12-29: "stop whatever thimbnail bot is doing". */
+function WorkingOn({ c, d }: { c: R; d: R }) {
+  const act = useAct()
+  return (
+    <div data-testid="working-on">
+      <Working text={d.stopping ? 'Stopping… this can take a few seconds.' : c.message} progress={d.stopping ? null : c.progress} />
+      <button type="button" disabled={act.busy || d.stopping} onClick={() => act.run('/api/clip-covers/stop')} className={`${btn} mt-2`}><Square size={12} aria-hidden />Stop</button>
+      <Problem text={act.err} />
+    </div>
+  )
+}
+
 function Working({ text, progress }: { text: string; progress?: R | null }) {
   const pct = progress ? Math.floor(100 * progress.share) : 0
   return (
@@ -436,7 +448,7 @@ function Direction({ c, o, d, base, act, onUsed }: { c: R; o: R; d: R; base: str
         <button type="submit" disabled={act.busy || d.busy || !text.trim()} className={`${got ? btn : primary} mt-1`}><Sparkles size={13} aria-hidden />{got ? 'Write others' : 'Write options'}</button>
         {d.busy && !working && <span className="ml-2 text-[12.5px] text-muted">Claude is working on another clip first.</span>}
       </form>
-      {working && <div className="mt-2"><Working text={c.message} /></div>}
+      {working && <div className="mt-2"><WorkingOn c={c} d={d} /></div>}
       {got && !working && <>
         <p className="mt-2.5 text-[12.5px] font-semibold">Pick one for “{got.asked}”</p>
         {got.cannot && <p className="mt-0.5 text-[12.5px] text-warn-fg">{got.cannot}</p>}
@@ -945,7 +957,7 @@ function Clip({ c, d }: { c: R; d: R }) {
         </div>
       </div>
       <div className="mt-3">
-        {working ? <Working text={c.message} progress={c.progress} /> : c.status === 'failed' ? <Problem text={c.message} /> : <div className="text-[14px] text-muted">{c.message}</div>}
+        {working ? <WorkingOn c={c} d={d} /> : c.status === 'failed' ? <Problem text={c.message} /> : <div className="text-[14px] text-muted">{c.message}</div>}
         {c.status === 'asking' && c.faces?.length > 0 && <WhoIsHost c={c} d={d} act={act} />}
         {!c.file_found && <Problem text="The clip's file isn't in the clips folder any more." />}
       </div>
@@ -1082,7 +1094,7 @@ function LoadedOne({ c, d }: { c: R; d: R }) {
     <div className="min-w-0" data-testid={`loaded-${c.number}`}>
       <div className="mb-1.5 text-[12.5px] text-muted">From <span className="font-semibold">{c.name}</span>{known ? ` with ${c.guest}` : ''}</div>
       <div className="grid gap-3">{(c.options as R[]).map((o) => <Option key={`${o.n}-${o.hook}-${o.accent}`} c={c} o={o} d={d} />)}</div>
-      <div className="mt-2">{working ? <Working text={c.message} progress={c.progress} /> : <p className="text-[13px] text-muted">{c.message}</p>}</div>
+      <div className="mt-2">{working ? <WorkingOn c={c} d={d} /> : <p className="text-[13px] text-muted">{c.message}</p>}</div>
       {c.guest && !known && !working && <div className="mt-2"><Guest c={c} guests={[]} act={act} working={working} /></div>}
       {!working && (
         <Ask c={c} d={d} act={act}>

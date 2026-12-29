@@ -26,6 +26,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageOps
 
 from . import clip_covers as cc
+from . import stopping
 from . import clip_covers_stills
 from .clip_covers_youtube import STORIES, card_crop, print_size
 
@@ -206,7 +207,7 @@ def look(places: list[dict], d: Path, here: tuple = (), fetch=None, *, exact: bo
             need = [p for p in need if not got.get(p["id"])]
         if not need:
             continue
-        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        with concurrent.futures.ThreadPoolExecutor(4, **stopping.helpers()) as pool:
             # a picture no library has is made while the others are looked for; the check then sees both and takes the one that tells it best
             scenes = [] if quick or how is not another else [p for p in need if p.get("scene") and not p.get("who") and not _names(p["scene"], here)]
             making = pool.submit(_scenes, scenes, d)
@@ -337,7 +338,7 @@ class _Free:
     def _ask(self, url: str) -> dict:
         with _Free._turn:
             for again in (True, False):
-                time.sleep(max(0.0, _Free._last + PAUSE - time.monotonic()))
+                stopping.sleep(max(0.0, _Free._last + PAUSE - time.monotonic()))
                 wait = 3
                 try:
                     d = self.fetch(url)
@@ -351,7 +352,7 @@ class _Free:
                 finally:
                     _Free._last = time.monotonic()
                 if again:
-                    time.sleep(wait)
+                    stopping.sleep(wait)
         raise _Busy("the free picture library is too busy")
 
 
@@ -414,6 +415,7 @@ def _photographs(p: dict, d: Path, lib: _Free) -> list[dict]:
     out, seen, tag = [], set(), uuid.uuid4().hex[:4]
     is_them = clip_covers_stills.shows(p["who"]) if who else None
     for x in turns:
+        stopping.check()
         key = x.get("file") or (x.get("credit") or {}).get("url") or x.get("url")
         if key in seen or len(out) >= PER_PLACE:
             continue
@@ -445,6 +447,7 @@ def _made(p: dict, d: Path, tag: str) -> list[dict]:
     """An AI picture of it, when an AI picture tool is switched on. Never of a real person."""
     from . import tools
     for tid in tools.ready("ai_image"):
+        stopping.check()
         dest = d / f"story-{p['id']}-{tag}.png"
         got = tools.make_image(tid, p["show"], dest, "16:9" if p.get("wide") else "4:3")
         if got and _big(dest, bool(p.get("wide"))):

@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import actions, change_request, derive, drive, search, store
 from . import episodes as new_episode
+from . import updates
 from . import activity, carousel_images, clip_covers, clip_covers_earlier, clip_covers_texts, crossep, episode_delete, guest_words, media, production_replace, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
 from .engine import auto as engine_auto, orchestration as engine_orch, production as engine_prod, settings as engine_settings
 from .engine import dryrun as engine_dryrun, merge as engine_merge, plan as engine_plan, runner as engine_runner
@@ -22,6 +23,7 @@ actions.register("merge_task", engine_merge.build_merge, engine_merge.after_conf
 engine_auto.resume_after_restart()
 crossep.recover()
 clip_covers.recover()
+updates.start()
 from .config import ROOT, workspace_root
 
 app = FastAPI(title="Podcast Brain Operator Console", docs_url="/api/docs", openapi_url="/api/openapi.json")
@@ -39,6 +41,20 @@ def _ep(ep: str) -> str:
 def health():
     ws = workspace_root()
     return {"ok": ws.is_dir(), "workspace": str(ws)}
+
+
+@app.get("/api/updates")
+def updates_status():
+    return updates.status()
+
+
+@app.post("/api/updates/install")
+def updates_install():
+    """Closes Podcast Brain, puts the update in and opens it again (only on the team's copies)."""
+    try:
+        return updates.install()
+    except updates.UpdateProblem as e:
+        raise HTTPException(409, str(e))
 
 
 @app.get("/api/episodes")

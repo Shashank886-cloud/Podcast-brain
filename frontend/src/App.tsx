@@ -31,6 +31,7 @@ import ClipCovers from './pages/ClipCovers'
 import ClipCoversLearned from './pages/ClipCoversLearned'
 import { episodeName } from './pages/Home'
 import { ModeSwitch, useExpert } from './mode'
+import UpdateNotice from './UpdateNotice'
 
 function Logo() {
   return (
@@ -165,6 +166,7 @@ function Shell() {
       <main className="min-w-0 flex-1 px-10 pb-10 pt-5">
         <div className="no-print mx-auto mb-4 flex max-w-[1200px] justify-end"><ModeSwitch /></div>
         <div className="mx-auto max-w-[1200px]">
+          <UpdateNotice />
           <EpContext.Provider value={ep || ''}>
             <Outlet />
           </EpContext.Provider>

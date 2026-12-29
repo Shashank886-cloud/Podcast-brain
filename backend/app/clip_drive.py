@@ -85,6 +85,14 @@ def folder_page(folder_id: str) -> str:
     return r.text
 
 
+def folder_files(folder_id: str) -> list[tuple[str, str]]:
+    """The (file id, name) of everything in a folder shared with Anyone with the link."""
+    page = folder_page(folder_id)
+    ids = re.findall(r'id="entry-([A-Za-z0-9_-]{10,})"', page)
+    names = [html.unescape(x).strip() for x in re.findall(r'flip-entry-title">([^<]*)<', page)]
+    return list(zip(ids, names))
+
+
 def list_folder(folder_id: str) -> list[tuple[str, str]]:
     """The (file id, name) of each video in a folder shared with Anyone with the link."""
     page = folder_page(folder_id)

@@ -1,3 +1,5 @@
+# checks that an update of a team copy is really Shashank's (app/updates.py)
+cryptography==51.0.1
 fastapi==0.165.2
 httpx==0.29.0
 jsonschema==4.26.0

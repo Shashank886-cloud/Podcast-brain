@@ -110,7 +110,8 @@ if ($SetupOnly) { exit 0 }
 $Url = "http://127.0.0.1:$Port"
 Write-Host "Podcast Brain console: $Url"
 Write-Host 'Leave this window open while you use the console. Closing it closes the console.'
-Start-Job -ScriptBlock { param($u) Start-Sleep 2; Start-Process $u } -ArgumentList $Url | Out-Null
+# After an update the page that asked for it is still open and loads again by itself.
+if ($env:PB_NO_BROWSER -ne '1') { Start-Job -ScriptBlock { param($u) Start-Sleep 2; Start-Process $u } -ArgumentList $Url | Out-Null }
 $env:OTEL_SDK_DISABLED = 'true'  # no telemetry, ever
 $env:PYTHONUTF8 = '1'
 # Who approves things on this computer: the setup file asks once.

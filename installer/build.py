@@ -3,6 +3,10 @@
 
   python3 installer/build.py --out DIR [--workspace DIR] [--clip-covers DIR] [--flow-mcp DIR]
 
+  python3 installer/build.py --out DIR --update --key KEY --note "What is new" [--note ...]     an update for the copies already installed:
+                             it goes into the Drive folder of installer/updates.json, and those copies show "Update available"
+  python3 installer/build.py --new-key FILE     makes the key that signs updates, once. It stays on Shashank's PC, never in git or a cloud folder
+
 The file is a small batch script with a zip behind it: cmd.exe stops reading at "exit /b", and Windows' own tar.exe finds the zip from the end.
 It is a .cmd and not an .exe because Windows' Smart App Control blocks an unsigned .exe with no way round it.
 
@@ -17,6 +21,7 @@ Nothing goes in unless it is named here:
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime as dt
 import hashlib
 import io
@@ -157,8 +162,8 @@ def check(folder: Path) -> None:
             sys.exit(f"Old Windows versions can't unpack this name: {rel}")
 
 
-def pack(folder: Path, out: Path) -> None:
-    body = io.BytesIO(STUB.replace("\n", "\r\n").encode("ascii"))
+def pack(folder: Path, stub: str = STUB) -> bytes:
+    body = io.BytesIO(stub.replace("\n", "\r\n").encode("ascii"))
     body.seek(0, 2)
     with zipfile.ZipFile(body, "a", zipfile.ZIP_DEFLATED) as z:
         for p in sorted(folder.rglob("*")):
@@ -166,18 +171,69 @@ def pack(folder: Path, out: Path) -> None:
                 z.write(p, p.relative_to(folder).as_posix())
             elif not any(p.iterdir()):                   # an empty library's folders
                 z.writestr(p.relative_to(folder).as_posix() + "/", b"")
-    out.write_bytes(body.getvalue())
+    return body.getvalue()
+
+
+def new_key(file: Path) -> str:
+    """Makes the private key and gives back its public half, which goes into installer/updates.json."""
+    from cryptography.hazmat.primitives import serialization as s
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    if file.exists():
+        sys.exit(f"{file} is already there. A new key would lock out every copy that is installed.")
+    k = Ed25519PrivateKey.generate()
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_bytes(k.private_bytes(s.Encoding.PEM, s.PrivateFormat.PKCS8, s.NoEncryption()))
+    file.chmod(0o600)
+    return public(k)
+
+
+def public(key) -> str:
+    from cryptography.hazmat.primitives import serialization as s
+    return base64.b64encode(key.public_key().public_bytes(s.Encoding.Raw, s.PublicFormat.Raw)).decode()
+
+
+def update(payload: bytes, about: dict, notes: list[str], key: Path, expect: str) -> bytes:
+    """payload.zip with what it says about itself, signed (backend/app/updates.py checks it)."""
+    from cryptography.hazmat.primitives.serialization import load_pem_private_key
+    k = load_pem_private_key(key.read_bytes(), None)
+    if public(k) != expect:
+        sys.exit("This isn't the key of installer/updates.json, so the team's copies would refuse the update.")
+    said = json.dumps({"build": about["build"], "version": about["version"], "notes": notes, "sha256": hashlib.sha256(payload).hexdigest()},
+                      ensure_ascii=False).encode("utf-8")
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr("update.json", said)
+        z.writestr("update.sig", base64.b64encode(k.sign(b"podcast-brain-update-1\n" + said)))
+        z.writestr("payload.zip", payload)
+    return out.getvalue()
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--out", type=Path)
     ap.add_argument("--workspace", type=Path)
     ap.add_argument("--clip-covers", type=Path)
     ap.add_argument("--flow-mcp", type=Path)
     ap.add_argument("--host", default="Himeesh")
     ap.add_argument("--stills-guest", default="", help="the guest the host's stills were taken with")
+    ap.add_argument("--update", action="store_true")
+    ap.add_argument("--key", type=Path)
+    ap.add_argument("--note", action="append", default=[])
+    ap.add_argument("--new-key", type=Path)
+    ap.add_argument("--updates", type=Path, default=ROOT / "installer" / "updates.json", help="the Drive folder and public key (tests use their own)")
     a = ap.parse_args()
+    if a.new_key:
+        print(new_key(a.new_key))
+        return
+    if not a.out:
+        ap.error("--out is needed")
+    if a.update and not (a.key and a.note):
+        ap.error("--update needs --key and at least one --note")
+    if a.update and (a.workspace or a.clip_covers or a.flow_mcp):
+        ap.error("an update carries only the app")
+    if a.update and git("status", "--porcelain", "--untracked-files=no").strip():
+        sys.exit("There are changes that aren't committed. An update is made only from what is in git.")
+    where = json.loads(a.updates.read_text(encoding="utf-8")) if a.updates.exists() else {}
     with tempfile.TemporaryDirectory() as t:
         d = Path(t)
         app(d / "app")
@@ -195,11 +251,13 @@ def main() -> None:
         for p in (*d.rglob("*.cmd"), *d.rglob("*.ps1")):       # Windows reads these reliably only with its own line ends
             p.write_bytes(p.read_bytes().decode("ascii").replace("\r\n", "\n").replace("\n", "\r\n").encode("ascii"))
         now = dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30)))
-        write(d / "installed.json", {"version": f"{now:%d %B %Y, %H:%M}", "commit": git("rev-parse", "--short", "HEAD").strip()})
+        about = {"version": f"{now.day} {now:%B %Y, %H:%M}", "build": int(f"{now:%Y%m%d%H%M}"), "commit": git("rev-parse", "--short", "HEAD").strip(), **where}
+        write(d / "installed.json", about)
         check(d)
         a.out.mkdir(parents=True, exist_ok=True)
-        pack(d, a.out / NAME)
-    print(f"{a.out / NAME}: {(a.out / NAME).stat().st_size / 1e6:.0f} MB")
+        file = a.out / (f"Podcast Brain update {about['build']}.zip" if a.update else NAME)
+        file.write_bytes(update(pack(d, ""), about, a.note, a.key, where["key"]) if a.update else pack(d))
+    print(f"{file}: {file.stat().st_size / 1e6:.0f} MB")
 
 
 if __name__ == "__main__":

@@ -52,7 +52,7 @@ def test_the_build_stops_at_anything_private(tmp_path, name, text):
 def test_a_script_with_a_zip_behind_it(tmp_path):
     (tmp_path / "in" / "Episode Workspaces").mkdir(parents=True)
     (tmp_path / "in" / "a.txt").write_text("hello")
-    build.pack(tmp_path / "in", tmp_path / "x.cmd")
+    (tmp_path / "x.cmd").write_bytes(build.pack(tmp_path / "in"))
     raw = (tmp_path / "x.cmd").read_bytes()
     script = raw[:raw.index(b"PK\x03\x04")]
     assert script.startswith(b"@echo off\r\n") and script.endswith(b"exit /b %PB_E%\r\n") and not re.search(rb"[^\r]\n", script)

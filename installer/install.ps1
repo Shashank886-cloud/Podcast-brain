@@ -2,14 +2,19 @@
 # It needs no admin rights: Python, Node.js and FFmpeg go into Podcast Brain's own folder and nothing else on the PC changes.
 # Safe to run again: finished steps are skipped, and episodes, clips, thumbnails, settings and sign-ins are never touched.
 #
+# -UpdateOf FOLDER: started by Podcast Brain itself (backend/app/updates.py) to update the copy in that folder. It asks nothing, opens Podcast
+# Brain again, and puts the old version back if the new one doesn't open. Older versions call it this way, so this must keep working.
+#
 # For tests: PB_INSTALL_DIR (another folder), PB_INSTALL_UNATTENDED=1 (no questions, no sign-in), PB_INSTALL_SKIP_MODEL=1.
-param([Parameter(Mandatory = $true)][string]$Payload)
+param([Parameter(Mandatory = $true)][string]$Payload, [string]$UpdateOf = '')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-$Quiet = $env:PB_INSTALL_UNATTENDED -eq '1'
-$Root = if ($env:PB_INSTALL_DIR) { $env:PB_INSTALL_DIR } else { Join-Path $env:USERPROFILE 'Podcast Brain' }
+$Updating = $UpdateOf -ne ''
+$Quiet = $Updating -or $env:PB_INSTALL_UNATTENDED -eq '1'
+$Port = if ($env:PB_PORT) { $env:PB_PORT } else { '8765' }
+$Root = if ($Updating) { $UpdateOf } elseif ($env:PB_INSTALL_DIR) { $env:PB_INSTALL_DIR } else { Join-Path $env:USERPROFILE 'Podcast Brain' }
 $Tools = Join-Path $Root 'tools'
 $Mark = Join-Path $Root 'installed.json'
 $FlowHome = if ($env:PB_FLOW_MCP) { $env:PB_FLOW_MCP } else { Join-Path $env:USERPROFILE 'flow-mcp' }
@@ -78,7 +83,32 @@ function Find-Claude {
 }
 
 function Test-Open {
-  try { return (Invoke-WebRequest 'http://127.0.0.1:8765/api/health' -UseBasicParsing -TimeoutSec 3).StatusCode -eq 200 } catch { return $false }
+  try { return (Invoke-WebRequest "http://127.0.0.1:$Port/api/health" -UseBasicParsing -TimeoutSec 3).StatusCode -eq 200 } catch { return $false }
+}
+
+# A list of Python packages that changed is installed again.
+function Reset-Packages($backend) {
+  $stamp = @{ 'requirements.txt' = '.installed'; 'requirements-transcribe.txt' = '.transcribe-installed'; 'requirements-gpu.txt' = '.gpu-installed' }
+  foreach ($r in $stamp.Keys) {
+    $old = Join-Path $Root "backend\$r"
+    if ((Test-Path $old) -and (Get-FileHash $old).Hash -ne (Get-FileHash (Join-Path $backend $r)).Hash) {
+      Remove-Item (Join-Path $Root ".venv\$($stamp[$r])") -Force -ErrorAction SilentlyContinue
+    }
+  }
+}
+
+function Copy-App($from, $to) {
+  Copy-Folder (Join-Path $from 'backend') (Join-Path $to 'backend') -Exact
+  Copy-Folder (Join-Path $from 'frontend') (Join-Path $to 'frontend') -Exact
+  Get-ChildItem $from -File | ForEach-Object { Copy-Item $_.FullName $to -Force }
+}
+
+# Opens Podcast Brain without another browser page: the page that asked for the update loads again by itself.
+function Open-Again {
+  $env:PB_NO_BROWSER = '1'
+  Start-Process (Join-Path $Root 'Start Podcast Brain.cmd') -WorkingDirectory $Root
+  for ($i = 0; $i -lt 60; $i++) { Start-Sleep 2; if (Test-Open) { return $true } }
+  return $false
 }
 
 function Install-All {
@@ -96,6 +126,14 @@ function Install-All {
   New-Item -ItemType Directory -Force $Root | Out-Null
   $free = [math]::Floor((New-Object IO.DriveInfo ([IO.Path]::GetPathRoot([IO.Path]::GetFullPath($Root)))).AvailableFreeSpace / 1GB)
   if (-not $update -and $free -lt 10) { Stop-Here "This PC has $free GB free, and Podcast Brain needs 10 GB. Make some room, then double-click the setup file again." }
+  if ($Updating) {
+    for ($i = 0; $i -lt 60 -and (($env:PB_OLD_PID -and (Get-Process -Id $env:PB_OLD_PID -ErrorAction SilentlyContinue)) -or (Test-Open)); $i++) { Start-Sleep 1 }
+    $prev = Join-Path $Root 'previous'
+    if (Test-Path $prev) { Remove-Item $prev -Recurse -Force }
+    New-Item -ItemType Directory -Force $prev | Out-Null
+    Copy-App $Root $prev
+    $script:Previous = $prev                                    # complete, so it can be put back
+  }
   while ((-not $env:PB_INSTALL_DIR) -and (Test-Open)) {
     if ($Quiet) { Stop-Here 'Podcast Brain is open. Close it first.' }
     Ask 'Podcast Brain is open. Close its black window, then press Enter here' | Out-Null
@@ -104,17 +142,8 @@ function Install-All {
 
   # ---- 1. the app. Only the app's own folders are replaced.
   Step 'Copying Podcast Brain'
-  $req = 'requirements.txt', 'requirements-transcribe.txt', 'requirements-gpu.txt'
-  $stamp = @{ 'requirements.txt' = '.installed'; 'requirements-transcribe.txt' = '.transcribe-installed'; 'requirements-gpu.txt' = '.gpu-installed' }
-  foreach ($r in $req) {
-    $old = Join-Path $Root "backend\$r"
-    if ((Test-Path $old) -and (Get-FileHash $old).Hash -ne (Get-FileHash (Join-Path $Payload "app\backend\$r")).Hash) {
-      Remove-Item (Join-Path $Root ".venv\$($stamp[$r])") -Force -ErrorAction SilentlyContinue
-    }
-  }
-  Copy-Folder (Join-Path $Payload 'app\backend') (Join-Path $Root 'backend') -Exact
-  Copy-Folder (Join-Path $Payload 'app\frontend') (Join-Path $Root 'frontend') -Exact
-  Get-ChildItem (Join-Path $Payload 'app') -File | ForEach-Object { Copy-Item $_.FullName $Root -Force }
+  Reset-Packages (Join-Path $Payload 'app\backend')
+  Copy-App (Join-Path $Payload 'app') $Root
 
   $ws = Join-Path $Root 'workspace\Podcast_Brain_Workspace'
   $firstTime = -not (Test-Path (Join-Path $Root 'workspace'))
@@ -226,8 +255,22 @@ function Install-All {
   }
 }
 
+$Previous = $null
+if ($Updating) {
+  $log = Join-Path $Root 'data\updates'                        # what this window said, for when something goes wrong
+  New-Item -ItemType Directory -Force $log | Out-Null
+  try { Start-Transcript (Join-Path $log 'last-update.txt') | Out-Null } catch {}
+}
 try {
   Install-All
+  if ($Updating) {
+    Say 'Opening Podcast Brain...'
+    if (-not (Open-Again)) { Stop-Here "The new version didn't open." }
+    Remove-Item $Previous -Recurse -Force -ErrorAction SilentlyContinue
+    Set-Location $env:TEMP
+    Remove-Item $Payload -Recurse -Force -ErrorAction SilentlyContinue
+    exit 0
+  }
   Remove-Item $Downloads -Recurse -Force -ErrorAction SilentlyContinue
   Write-Host ''
   Write-Host 'Podcast Brain is ready.' -ForegroundColor Green
@@ -240,6 +283,17 @@ try {
 } catch {
   $m = $_.Exception.Message
   Write-Host ''
+  if ($Updating) {
+    Write-Host "The update didn't go in: $($m -replace '^PB:', '')" -ForegroundColor Yellow
+    if ($Previous) {
+      Write-Host 'Putting the version you had back...'
+      try { Reset-Packages (Join-Path $Previous 'backend'); Copy-App $Previous $Root } catch { Write-Host "($($_.Exception.Message))" }
+    }
+    Open-Again | Out-Null
+    Write-Host 'Your work is safe. Send Shashank a photo of this window.' -ForegroundColor Yellow
+    if ($env:PB_INSTALL_UNATTENDED -ne '1') { Read-Host 'Press Enter to close it' | Out-Null }
+    exit 1
+  }
   if ($m.StartsWith('PB:')) { Write-Host $m.Substring(3) -ForegroundColor Yellow }
   else {
     Write-Host 'The setup stopped. Double-click the setup file again; it carries on from where it was. If it stops again, send Shashank a photo of this window.' -ForegroundColor Yellow

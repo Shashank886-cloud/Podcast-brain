@@ -4,7 +4,7 @@ name: Installer on Windows
 on:
   workflow_dispatch:
   pull_request:
-    paths: ["installer/**", "start.ps1", "Start Podcast Brain.cmd", "backend/requirements*.txt", ".github/workflows/installer.yml"]
+    paths: ["installer/**", "start.ps1", "Start Podcast Brain.cmd", "backend/requirements*.txt", "backend/app/updates.py", ".github/workflows/installer.yml"]
 permissions:
   contents: read
 concurrency:
@@ -22,13 +22,16 @@ jobs:
         shell: pwsh
         run: |
           Push-Location frontend; npm ci --silent; npx vite build; Pop-Location
-          python -m pip install -q pillow
+          python -m pip install -q pillow cryptography
           # the Google Flow helper at the reviewed version
           curl.exe -sSLo "$env:RUNNER_TEMP\flow.zip" https://codeload.github.com/GTAI-1/flow-mcp/zip/068bc1c
           Expand-Archive "$env:RUNNER_TEMP\flow.zip" "$env:RUNNER_TEMP\flow"
           $flow = (Get-ChildItem "$env:RUNNER_TEMP\flow" -Directory)[0].FullName
           Push-Location $flow; npm ci --silent; npx tsc; Pop-Location
-          python installer/build.py --out "$env:RUNNER_TEMP\out" --flow-mcp $flow
+          # a key and a folder of this test's own; the real ones are never here
+          $key = python installer/build.py --new-key "$env:RUNNER_TEMP\test.pem"
+          "{`"updates`": `"testfolder01`", `"key`": `"$key`"}" | Set-Content "$env:RUNNER_TEMP\updates.json"
+          python installer/build.py --out "$env:RUNNER_TEMP\out" --flow-mcp $flow --updates "$env:RUNNER_TEMP\updates.json"
       - name: Is it clean for Windows' virus scanner?
         shell: pwsh
         continue-on-error: true
@@ -92,3 +95,40 @@ jobs:
           "update took $([int]$t.TotalSeconds) seconds"
           if ((Get-Content "$root\workspace\keep\mine.txt") -ne 'mine' -or -not (Test-Path "$root\data\settings.json")) { throw 'their work is gone' }
           if (Test-Path "$root\backend\app\old_file.py") { throw 'old app files stayed' }
+      - name: An update by the button in the app; then one that doesn't open, which must be taken back
+        shell: pwsh
+        run: |
+          $root = "$env:USERPROFILE\Podcast Brain"
+          $shelf = "$env:RUNNER_TEMP\shelf"; New-Item -ItemType Directory -Force $shelf | Out-Null
+          $build = { param($note) Start-Sleep 61; python installer/build.py --out $shelf --update --key "$env:RUNNER_TEMP\test.pem" --updates "$env:RUNNER_TEMP\updates.json" --note $note; if ($LASTEXITCODE -ne 0) { throw 'no update' } }
+          & $build 'A good update'
+          $py = (Get-Command python).Source
+          Start-Process $py -ArgumentList "installer\test_shelf.py `"$shelf`" 8799"
+          function State { try { Invoke-RestMethod http://127.0.0.1:8765/api/updates -TimeoutSec 3 } catch { $null } }
+          function Wait-For($what, $test, $n = 100) { for ($i = 0; $i -lt $n; $i++) { $s = State; if ($s -and (& $test $s)) { return $s }; Start-Sleep 2 }; Get-Content "$root\data\updates\last-update.txt" -ErrorAction SilentlyContinue; Get-Content "$env:RUNNER_TEMP\app2.log"; throw "no $what" }
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          $env:PB_DRIVE_BASE = 'http://127.0.0.1:8799'; $env:PB_DRIVE_FOLDER_BASE = 'http://127.0.0.1:8799'; $env:PB_INSTALL_UNATTENDED = '1'
+          Start-Process cmd.exe -ArgumentList "/d /c `"`"$root\Start Podcast Brain.cmd`" > `"$env:RUNNER_TEMP\app2.log`" 2>&1`""
+          $s = Wait-For 'update offered' { param($s) $s.available }
+          "offered: $($s.available.version), $($s.available.notes)"; $want = $s.available.build
+          $t = Get-Date; Invoke-RestMethod http://127.0.0.1:8765/api/updates/install -Method Post
+          Wait-For 'new version' { param($s) $s.build -eq $want } | Out-Null
+          "updated by the button in $([int]((Get-Date) - $t).TotalSeconds) seconds"
+          if ((Get-Content "$root\workspace\keep\mine.txt") -ne 'mine') { throw 'their work is gone' }
+          Start-Sleep 5
+          if (Test-Path "$root\previous") { throw 'the old version was left behind' }
+
+          # one that can't open
+          $env:Path = "$(Split-Path $py);$env:ProgramFiles\Git-hidden\cmd;$env:Path"
+          Add-Content backend/app/main.py "`nraise SystemExit(3)"
+          git -c user.name=t -c user.email=t@example.com commit -qam 'broken on purpose, for this test only'
+          Remove-Item "$shelf\*"; & $build 'A broken update'
+          Get-NetTCPConnection -LocalPort 8765 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }   # opening again looks at once
+          Start-Sleep 3
+          Start-Process cmd.exe -ArgumentList "/d /c `"`"$root\Start Podcast Brain.cmd`" > `"$env:RUNNER_TEMP\app2.log`" 2>&1`""
+          $s = Wait-For 'broken update offered' { param($s) $s.available -and $s.available.build -gt $want }
+          Invoke-RestMethod http://127.0.0.1:8765/api/updates/install -Method Post
+          Start-Sleep 10
+          Wait-For 'old version back' { param($s) $s.build -eq $want -and -not $s.installing } 150 | Out-Null
+          Get-Content "$root\data\updates\last-update.txt" -Tail 15
+          "the broken one was taken back"

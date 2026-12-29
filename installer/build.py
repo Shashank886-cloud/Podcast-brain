@@ -40,6 +40,8 @@ STUB = r"""@echo off
 rem Podcast Brain setup. Double-click this file. What it does is in installer/install.ps1 in the Podcast Brain repository.
 setlocal
 title Podcast Brain setup
+rem A newer PowerShell's own modules would hide the ones that Windows' PowerShell needs.
+set "PSModulePath="
 set "PB_T=%TEMP%\podcast-brain-setup-%RANDOM%"
 echo Opening the setup. This takes a few seconds...
 if not exist "%SystemRoot%\System32\tar.exe" echo This Windows is too old. Run Windows Update first.& pause& exit /b 1

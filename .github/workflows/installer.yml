@@ -54,9 +54,9 @@ jobs:
         run: |
           $root = "$env:USERPROFILE\Podcast Brain"
           $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
-          Start-Process cmd.exe -ArgumentList '/d', '/c', "`"$root\Start Podcast Brain.cmd`" > `"$env:RUNNER_TEMP\app.log`" 2>&1"
+          Start-Process cmd.exe -ArgumentList "/d /c `"`"$root\Start Podcast Brain.cmd`" > `"$env:RUNNER_TEMP\app.log`" 2>&1`""
           $ok = $false
-          for ($i = 0; $i -lt 60 -and -not $ok; $i++) { Start-Sleep 2; try { $ok = (Invoke-WebRequest http://127.0.0.1:8765/api/health).StatusCode -eq 200 } catch {} }
+          for ($i = 0; $i -lt 40 -and -not $ok; $i++) { Start-Sleep 2; try { $ok = (Invoke-WebRequest http://127.0.0.1:8765/api/health).StatusCode -eq 200 } catch {} }
           Get-Content "$env:RUNNER_TEMP\app.log"
           if (-not $ok) { throw 'Podcast Brain did not open' }
           if ((Invoke-WebRequest http://127.0.0.1:8765/).Content -notmatch 'assets/') { throw 'no pages' }

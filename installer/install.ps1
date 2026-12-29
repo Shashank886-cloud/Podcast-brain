@@ -168,7 +168,7 @@ function Install-All {
   Step 'Getting the speech model, which writes down what is said in a clip (1.6 GB)'
   if ($env:PB_INSTALL_SKIP_MODEL -eq '1') { Say 'Skipped.' } else {
     $env:HF_HUB_DISABLE_SYMLINKS_WARNING = '1'; $env:HF_HUB_DISABLE_TELEMETRY = '1'
-    & $venv -c 'from faster_whisper import download_model; download_model("large-v3-turbo")'
+    & $venv -c "from faster_whisper import download_model; download_model('large-v3-turbo')"
     if ($LASTEXITCODE -ne 0) { Say "Note: this didn't finish. Podcast Brain gets it by itself with the first clip, which then takes longer." }
   }
 
@@ -193,7 +193,7 @@ function Install-All {
     if (-not (Find-Chrome)) { Say 'Note: Chrome was not installed. Get it from google.com/chrome, then double-click Flow Login on the Desktop.' }
   }
   if (-not (Find-Claude)) {
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command '[Net.ServicePointManager]::SecurityProtocol = "Tls12"; irm https://claude.ai/install.ps1 | iex'
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command '[Net.ServicePointManager]::SecurityProtocol = 3072; irm https://claude.ai/install.ps1 | iex'
     if (-not (Find-Claude)) { Stop-Here "Claude couldn't be installed. Double-click the setup file again. It carries on from here." }
   }
 
@@ -220,9 +220,9 @@ function Install-All {
     if ($LASTEXITCODE -ne 0) { Say 'Note: you are not signed in to Claude yet. Double-click the setup file again to sign in.' }
   }
   if (-not (Test-Path (Join-Path $env:USERPROFILE '.flow-mcp\chrome-profile')) -and (Find-Chrome)) {
-    Ask 'Next, Google Flow: a Chrome window opens. Sign in to Google there and open or create a project. Press Enter to open it' | Out-Null
+    Ask 'Next, Google Flow: a Chrome window opens. Sign in to Google there. Press Enter to open it' | Out-Null
     & "$Tools\node\node.exe" (Join-Path $FlowHome 'dist\login.js') | Out-Null
-    Ask 'When you are signed in and a Flow project is open, press Enter here' | Out-Null
+    Ask 'When you are signed in, leave that window open and press Enter here' | Out-Null
   }
 }
 

@@ -21,6 +21,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from . import clip_covers as cc
+from . import clip_covers_learning as learning
 
 MOST_MOCKUPS = 6
 MOST_FINAL = 3
@@ -58,7 +59,7 @@ emotion and ideology of the clip". Texts that only report a fact from the clip w
      {known} (In this answer the full name goes in the phrase itself: "Chris Martin of Coldplay singing on stage".)
    - texts: 5 to 10 texts for it, the best first. Fewer when the rest would be weak: never fill up.
 3. Each text:
-   - text: in CAPITALS, 3 to 5 words, up to {max_words} only when it is clearer, {letters} letters at most. Simple English. One Hindi word everybody
+   - text: in CAPITALS, at most {max_words} words, as many as the thought needs (this replaces the 3 to 5, and the 7, in text_prompt.md), {letters} letters at most. Simple English. One Hindi word everybody
      knows may stay when it is felt more. The name of a song, film, book or show goes in quote marks and counts as one word (“3 PEG”).
      Say what it is about and hold back one thing. It must sound like something a person would say out loud.
    - accent: the one word (or the name in quote marks) that carries it, copied from the text. It is drawn huge.
@@ -115,6 +116,8 @@ def write(cid: str, feedback: str = "", *, background: bool = True) -> dict:
     c = cc.get(cid)
     said = [*(c.get("text_feedback") or []), feedback.strip()[:600]] if feedback.strip() else c.get("text_feedback") or []
     _claim(cid, "Starting…", want="texts", text_feedback=said[-6:])
+    if feedback.strip():
+        learning.note(f'About the texts on the menu: "{feedback.strip()[:600]}"', c["name"])
     cc._start([cid], background)
     return cc.get(cid)
 
@@ -165,7 +168,7 @@ def _ask_for_texts(c: dict, folder: Path) -> dict:
     (folder / "transcript.txt").write_text(f"# Clip: {c['name']}\n" + cc.transcript_text(c) + "\n", encoding="utf-8")
     guest = cc.shown_guest(c)
     text = WRITE_PROMPT.format(host=cc.host(), moods=", ".join(cc.MOODS), expressions=", ".join(cc.EXPRESSIONS), max_words=cc.MAX_WORDS,
-                               letters=cc.MAX_LETTERS, best=BEST, before=_before(c), mass=cc.MASS_APPEAL, known=story.KNOWN,
+                               letters=cc.MAX_LETTERS, best=BEST, before=_before(c) + learning.for_prompt(), mass=cc.MASS_APPEAL, known=story.KNOWN,
                                changes=", ".join(templates.CHANGES),
                                guest_hint=f"The guest is {guest}." if guest else "The guest's name isn't known: never write one for them.")
     raw = cc._json(cc._ask(folder, text))
@@ -194,6 +197,10 @@ def _before(c: dict) -> str:
     if c.get("text_feedback"):
         out += "\nThe editor's own words about the texts (the last one counts most; do what it asks):\n" + "\n".join(f"- {x}" for x in c["text_feedback"]) + "\n"
     return out
+
+
+def _quoted(hooks) -> str:
+    return ", ".join(f'"{x}"' for x in hooks)
 
 
 def _short(v, most: int) -> str:
@@ -304,6 +311,7 @@ def add(cid: str, text: str, direction: str = "") -> dict:
                               "question": "", "from": "", "listen": False, "score": 0, "best": 0, "typed": True, "viewer": "",
                               "change": d.get("story", "two sides") != "two sides"})
         cc.save(st)
+    learning.note(f'Typed a text of their own: "{hook}"', c["name"])
     return cc.get(cid)
 
 
@@ -319,6 +327,8 @@ def mock_up(cid: str, ids: list[str], *, background: bool = True) -> dict:
     for t in ids:
         _find(c, t)
     _claim(cid, "Looking for the faces that show the feeling of each text…")
+    top = [x["hook"] for d in c["texts"]["directions"] for x in d["texts"] if x["best"] and x["id"] not in ids]
+    learning.note("Ticked these texts for mockups: " + _quoted(_find(c, t)[1]["hook"] for t in ids) + (". Passed over the bot's favourites " + _quoted(top) if top else ""), c["name"])
     cc._start([cid], background, lambda x: _mock_up(x, ids))
     return cc.get(cid)
 
@@ -333,8 +343,8 @@ def _mock_up(cid: str, ids: list[str]) -> None:
     progress.begin(cid, ["moments", "glance", "mockups"], "mockups")
     cc._step(cid, "moments", "Looking for the faces that show the feeling of each text…")
     try:
-        if clip_covers_stills.at_moments(cid, work, [d["moment"] for d, _ in chosen]):
-            cc.tag_photos(work)
+        clip_covers_stills.at_moments(cid, work, [d["moment"] for d, _ in chosen])
+        cc.tag_photos(work)                            # also photos that came in from Drive since
     except Exception as e:  # noqa: BLE001 - the photos that are there will do
         cc._plain_error(e)
     cc._step(cid, "glance", "A stranger is looking at each picture: is it clear at once why it is there?")
@@ -515,6 +525,8 @@ def finish(cid: str, ids: list[str], *, background: bool = True) -> dict:
         raise cc.CoverProblem("One of those mockups isn't there any more. Choose again.")
     keep_these = ("id", "hook", "accent", "lines", "moment", "guest_face", "host_face", "mood", "emotion", "belief", "host_photo", "guest_photo", "pictures", "why", "story")
     _claim(cid, "Starting…", want="covers", final=[{k: have[x].get(k) for k in keep_these} for x in ids], template=templates.for_clip(c))
+    left = [m["hook"] for x, m in have.items() if x not in ids]
+    learning.note("Chose these mockups for the final thumbnails: " + _quoted(have[x]["hook"] for x in ids) + (". Turned down " + _quoted(left) if left else ""), c["name"])
     cc._start([cid], background)
     return cc.get(cid)
 

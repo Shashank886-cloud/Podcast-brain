@@ -794,6 +794,52 @@ def covers_drive_cancel():
     return _covers(clip_drive.cancel)
 
 
+@app.post("/api/clip-covers/photo-drive")
+def covers_photo_drive(body: dict = Body(...)):
+    """The team's own photos of the host and one guest, from a Drive link."""
+    from . import clip_drive_photos
+    return _covers(clip_drive_photos.start, str(body.get("link") or ""), str(body.get("guest") or ""))
+
+
+@app.post("/api/clip-covers/photo-drive/cancel")
+def covers_photo_drive_cancel():
+    from . import clip_drive_photos
+    return _covers(clip_drive_photos.cancel)
+
+
+@app.post("/api/clip-covers/people-photo")
+def covers_people_photo(body: dict = Body(...)):
+    """Who is on a photo the team gave (person), or take it off (remove)."""
+    from . import clip_drive_photos
+    key = str(body.get("key") or "")
+    return _covers(clip_drive_photos.remove, key) if body.get("remove") is True else _covers(clip_drive_photos.belongs_to, key, str(body.get("person") or ""))
+
+
+@app.get("/api/clip-covers/learned")
+def covers_learned():
+    from . import clip_covers_learning
+    return clip_covers_learning.page()
+
+
+@app.post("/api/clip-covers/learned")
+def covers_learned_add(body: dict = Body(...)):
+    from . import clip_covers_learning
+    return _covers(clip_covers_learning.add, str(body.get("text") or ""), str(body.get("about") or "texts"))
+
+
+@app.post("/api/clip-covers/learned/now")
+def covers_learned_now():
+    from . import clip_covers_learning
+    return _covers(clip_covers_learning.learn_now)
+
+
+@app.post("/api/clip-covers/learned/{pid}")
+def covers_learned_edit(pid: str, body: dict = Body(...)):
+    from . import clip_covers_learning
+    return _covers(clip_covers_learning.edit, pid, text=None if body.get("text") is None else str(body["text"]),
+                   on=body["on"] is True if "on" in body else None, remove=body.get("remove") is True)
+
+
 @app.post("/api/clip-covers/make-all")
 def covers_make_all():
     return _covers(clip_covers.make_all_new)
@@ -997,6 +1043,19 @@ def covers_backdrop(cid: str, n: int, body: dict = Body(...)):
 def covers_words(cid: str, n: int, body: dict = Body(...)):
     return _covers(clip_covers.set_words, cid, n, str(body.get("hook") or ""),
                    None if body.get("accent") is None else str(body.get("accent")))
+
+
+@app.post("/api/clip-covers/{cid}/{n}/direction")
+def covers_direction(cid: str, n: int, body: dict = Body(...)):
+    """New words for this cover in the direction the editor gives, to pick from."""
+    from . import clip_covers_directions
+    return _covers(clip_covers_directions.ask, cid, n, str(body.get("text") or ""))
+
+
+@app.post("/api/clip-covers/{cid}/{n}/direction/use")
+def covers_direction_use(cid: str, n: int, body: dict = Body(...)):
+    from . import clip_covers_directions
+    return _covers(clip_covers_directions.use, cid, n, str(body.get("id") or ""))
 
 
 @app.post("/api/clip-covers/{cid}/{n}/layout")

@@ -236,14 +236,15 @@ def test_a_still_never_goes_with_another_guest_and_own_photos_come_first(cc, cs,
     assert [cc.ordered_photos("Himeesh", "serious", st, "host", x)[0] for x in (a, b)] == [own, own]
 
 
-def test_enough_photos_of_their_own_means_no_stills(cc, cs, bot, video):
-    for i in range(cs.ENOUGH):
+def test_stills_are_taken_also_when_the_team_gave_photos(cc, cs, bot, video):
+    """Shashank, 2026-12-29: "That does not mean that the bot does not take screenshots from the uploaded clips it will still do that"."""
+    for i in range(14):
         _photo(cc.photos_dir() / "Himeesh" / f"h{i}.jpg", (60 + 14 * i, 90, 80))
     cs.remember("Himeesh", [face("Himeesh", 900 + i)["sig"] for i in range(6)])
     bot(talk(), name="Dean Graziosi")
     cid = _add(cc, video, "Dean 1")
     cc.make(cid, background=False)
-    assert cc.get(cid)["stills"]["host"] == 0 and cc.get(cid)["stills"]["guest"] == cs.WANT
+    assert cc.get(cid)["stills"]["host"] == cs.WANT and cc.get(cid)["stills"]["guest"] == cs.WANT
 
 
 def test_it_asks_once_who_the_host_is_on_a_new_computer(cc, cs, bot, video):

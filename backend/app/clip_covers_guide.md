@@ -28,7 +28,7 @@ Shashank, 2026-12-28, about "No advice for younger me": "the text should put mas
 
 ## The words: the golden rule
 His master prompt for thumbnail texts (text_prompt.md) comes first wherever the two say different things.
-- **3 to 5 words; up to 7 only when that is clearer.** The name of a song, film, book or show goes in quote marks and counts as one word (“3 Peg”).
+- **At most 6 words, as many as the thought needs** (Shashank, 2026-12-29; it replaces the 3 to 5, and the 7, in text_prompt.md). The name of a song, film, book or show goes in quote marks and counts as one word (“3 Peg”).
 - **Plain and concrete.** Name the thing, tell a small story, leave its question open:
   - **A question the clip answers:** "World War 3?", "Why Dhoni said no"
   - **What is at stake:** "₹50 crore gone", "He lost his voice"
@@ -86,7 +86,7 @@ Read master_prompt.md. It describes the "Two photos" template; the two others ar
 - **The story (section 7).** All four examples tell a change, so look for one first: failure to success, old to new, middle class to wealth, rejection to success, movie to real life, or how something began and what came of it (an empty page, then the party the song became). Then the left picture is the "before" (shown in black and white), the right one the "after", and an arrow joins them. This template is ONLY for such a change (Shashank, 2026-12-28). If the clip tells none, don't invent one: say "two sides", and that cover gets the "Full picture" template.
 - **The two pictures.** Each is about 2 cm wide on a phone, so one clear subject: a place, an object, an event, an achievement. Name what a photographer could point a camera at ("a steel glass of whisky on a bar", "the Golden Temple at night"), not a feeling. Real photographs are looked for first, because the thumbnail must not look AI-made, so prefer things that have been photographed. Read together with the hook, the two must tell the story in a second.
 - **Real people (section 3).** Only real photos, never redrawn, never AI. A famous guest belongs in the story: ask for a real photo of them at another moment (an award, a premiere, on stage), best as the "after". Free ones are found by their name, and their face is checked. A film still or a childhood photo of the guest has to come from the editor: if the story needs one, name it plainly in "show" with the person in "who", and the editor will be asked for it.
-- **Headlines.** The show's own rules above still count: 3 to 5 words, 7 at most, in simple English (the prompt's Hinglish is for talking with the editor, not for the thumbnail).
+- **Headlines.** The show's own rules above still count: 6 words at most, in simple English (the prompt's Hinglish is for talking with the editor, not for the thumbnail).
 
 ### The other two templates
 Shashank chose them on 2026-12-23. The editor picks a template before the covers are made and can switch any finished thumbnail, which keeps its words. So give every option the pictures for both designs that have some, and take the most care over the template that is asked for.

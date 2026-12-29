@@ -18,6 +18,7 @@ def tree_hashes(root: Path) -> dict[str, str]:
     return out
 
 
+os.environ["PB_LEARN"] = "off"                   # no background Claude call after a choice (app/clip_covers_learning.py)
 os.environ.setdefault("PB_ROMANIZE", "builtin")   # captions: no Claude call in tests (app/romanize.py)
 
 

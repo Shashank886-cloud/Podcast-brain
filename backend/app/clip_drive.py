@@ -73,8 +73,8 @@ def parse(url: str) -> tuple[str, str]:
                                              "Share it with Anyone with the link."))
 
 
-def list_folder(folder_id: str) -> list[tuple[str, str]]:
-    """The (file id, name) of each video in a folder shared with Anyone with the link."""
+def folder_page(folder_id: str) -> str:
+    """The list of a folder shared with Anyone with the link, as Google shows it."""
     try:
         r = requests.get(f"{folder_base()}/embeddedfolderview", params={"id": folder_id}, timeout=(15, 60))
     except requests.RequestException as e:
@@ -82,7 +82,12 @@ def list_folder(folder_id: str) -> list[tuple[str, str]]:
     if r.status_code in (401, 403, 404) or "accounts.google.com" in urlparse(r.url).netloc:
         raise cc.CoverProblem("This folder isn't shared publicly. In Drive: Share → General access → Anyone with the link "
                               "→ Viewer. Then paste the link again.")
-    page = r.text
+    return r.text
+
+
+def list_folder(folder_id: str) -> list[tuple[str, str]]:
+    """The (file id, name) of each video in a folder shared with Anyone with the link."""
+    page = folder_page(folder_id)
     out = []
     for fid, body in re.findall(r'id="entry-([A-Za-z0-9_-]{10,})"(.*?)</div>\s*</div>\s*</div>', page, re.S):
         m = re.search(r'flip-entry-title">([^<]*)<', body)

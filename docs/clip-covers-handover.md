@@ -42,7 +42,7 @@ list and a first guess in `FIRST`.
    take screenshots from the uploaded clips?"). It goes through the clip's key frames, finds the faces and groups them by
    person. The group that looks like Himeesh's remembered face is him; the largest other one is the guest. It keeps about 12
    of each: from the conversation only (a promo at the end has other clothes and another room), large, sharp, the whole head,
-   different from each other. They go to `People Photos/<Name>/From clips/`. Someone with 12 photos of their own gets none.
+   different from each other. They go to `People Photos/<Name>/From clips/`. Also when the team gave photos of them (2026-12-29).
    - **Faces are remembered** in `Clip Covers/Faces/<Name>.json`: signatures of 128 numbers from OpenCV's SFace, no
      pictures. They stay on that computer and never go in the code: **the repository is public**. Every photo filed under a
      name teaches that face too. Deleting the file forgets it. In three episodes, with other glasses, clothes and light,
@@ -154,7 +154,7 @@ sources), asked for samples first, corrected them, and said "great". What came o
 | **A headline sounds like something a person would say.** Not "Pizza dough became song" | `PLAN_PROMPT`, `JUDGE` |
 | **A tale about somebody else is not the guest's own.** "Same drunk father, opposite sons" stood next to Taapsee: a tale told in the clip | `PLAN_PROMPT`; the stranger's judge changes a headline that could be taken that way |
 | **Three different true moments,** not three wordings of one. In 363 recent clips of 14 Indian podcast channels, which moment is shown mattered more than how it looks | `moments`, `_moment_problems` |
-| **3 to 5 words, 7 at most** (it was 5 until 2026-12-28, and 4 before; his text master prompt). The name of a song or a film goes in quote marks, counts as one word and keeps its own language, in Latin letters | `words`, `NAMED`, `hook_problem`; the page counts the same way (`wordCount`) |
+| **6 words at most** (Shashank, 2026-12-29; it was 7, and 5 and 4 before; the 3 to 5 in his text master prompt no longer counts). The name of a song or a film goes in quote marks, counts as one word and keeps its own language, in Latin letters | `words`, `NAMED`, `hook_problem`; the page counts the same way (`wordCount`) |
 | **Expressions from the moment itself,** fitting what is told there | `at_moments`, `guest_face`, `host_face`, `_fresh`, `NEAR` |
 | **They look at each other:** "it should be a rule of thumb ... if the frames allow". Not at the camera, not up, down or away | `turn` (measured), `looks_over`, `ordered_photos`; such a pick goes back to Claude while there are better ones |
 | **The HM logo is their file,** "this is our branding, it should remain like this only": black on white, never redrawn | `HM` is traced from it; `hm_plate` puts it on a white plate in all three templates |
@@ -168,6 +168,21 @@ clip seems to be about, how sure it is (1 to 5) and what it didn't understand. A
 right. A thumbnail the stranger didn't get is made clearer once (words, pictures or both), and so is a picture they couldn't make out; if that
 doesn't help, the first version comes back and the page says so. Words the editor typed are never changed. It is the opinion of an AI, not a test with viewers: YouTube Studio's own
 "Test and compare" is that.
+
+## Directions, learning and the team's own photos (Shashank, 2026-12-29)
+
+- **Edit words → Give a direction** (`clip_covers_directions.py`). The editor says where the words of one finished cover should go ("Use the word
+  mindset here"); Claude writes about six, each resting on a line of the clip (`checked`), and the editor picks one. Only the words change. The
+  direction comes before the show's rules; a text that breaks one says which (`against`, shown as a note). Never given up: true to the clip, and
+  letters the covers can draw.
+- **What it has learned** (`clip_covers_learning.py`, the page `/clip-covers/learned`, the file `Clip Covers/learned.json`). `note` writes every
+  choice down in one sentence. After three new ones, with nothing else running, Claude turns them into preferences. One is used from the second
+  choice on, or when the team switches it on or writes it. What the team wrote or corrected is never changed, what it deleted never comes back.
+  `for_prompt` gives them to the menu of texts, the plan and the directions. Tests set `PB_LEARN=off`.
+- **Photos from a Drive link** (`clip_drive_photos.py`): a link and the guest's name. Each photo goes to `People Photos/<Name>`: the host is known by the
+  face, everybody else is that guest; one it isn't sure of is marked on the page. Left out, and said so: no clear face, two people, HEIC and
+  camera raw. The bot still takes stills from every clip. `_fresh` takes the given photo with the exact expression first, the least used one, then a
+  still from the moment. A removed photo goes to `Clip Covers/Removed Photos`.
 
 ## The designer's master prompt (YouTube thumbnails)
 
@@ -267,7 +282,7 @@ finished pictures behind. `clip_covers_earlier.py`:
 | They **look at each other**; guest mid-sentence, Himeesh listening | "must feel like they are talking". Tag `facing` + `talking`; a photo facing the wrong way is mirrored |
 | **Expressions match the emotion**; no smiles on serious, emotional, shocking or controversial clips | `WRONG_FOR`; a smiling pick on such a clip is sent back |
 | Every option uses **different photos** of both people and a **different picture idea** | `_fresh`, `_option_from` |
-| Hook: **3 to 5 words, 7 at most** (his text master prompt, 2026-12-28), says one feeling, simple **English** except names and at most one familiar Hindi word | `MAX_WORDS`, `HINDI_WORDS`, `FAMILIAR`, `hook_problem`. Only from what was actually said: it can ask or tease, never claim |
+| Hook: **6 words at most** (Shashank, 2026-12-29), says one feeling, simple **English** except names and at most one familiar Hindi word | `MAX_WORDS`, `HINDI_WORDS`, `FAMILIAR`, `hook_problem`. Only from what was actually said: it can ask or tease, never claim |
 | **One huge payoff word** on YouTube, on the deep red box or right under it | He chose one huge word (mockup "A"); the colours are the master prompt's. Claude picks the word (`accent`) |
 | **Topic colours on reel covers**: relationships crimson, money emerald, mindset/psychology sapphire, everything else the book's yellow | `PILLARS`. Deep, rich shades, never bright. YouTube uses the master prompt's colours instead |
 | **Brand "Blueprint"**, from Himeesh's book *The Manifestation Blueprint*: black, yellow `#F0C02F`, the **HM logo**, traced from his own file (`HM`, `hm_plate`) | An earlier redraw from a small screenshot was thinner than the real one; on 2026-12-24 he sent the file: "it should remain like this only" |

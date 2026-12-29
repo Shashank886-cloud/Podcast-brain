@@ -673,7 +673,7 @@ def test_what_cannot_be_done_is_said_and_nothing_else_happens(cc, pictured, monk
     for a, b in zip(before, c["options"]):
         _same_except(a, b)
     assert c["status"] == "ready" and c["message"].startswith("Nothing was changed. Not done: ")
-    for part in ("no smiling photo", "No photo of Dean Graziosi fits", "at most 7", "a yeti"):
+    for part in ("no smiling photo", "No photo of Dean Graziosi fits", "at most 6", "a yeti"):
         assert part in c["message"], c["message"]
 
 

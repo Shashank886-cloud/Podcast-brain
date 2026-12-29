@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { Archive, Check, Download, FolderOpen, FolderSearch, ImagePlus, Pencil, RefreshCw, Shuffle, Sparkles, Trash2, Upload, Wand2, X } from 'lucide-react'
+import { Archive, Brain, Check, Download, FolderOpen, FolderSearch, ImagePlus, Pencil, RefreshCw, Shuffle, Sparkles, Trash2, Upload, Wand2, X } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { get, post, type R } from '../api'
 import { Card, Collapse, Empty, ErrorBox, H2, Loading, PageHeader } from '../ui'
 
@@ -11,7 +12,7 @@ import { Card, Collapse, Empty, ErrorBox, H2, Loading, PageHeader } from '../ui'
 
 const useCovers = () => useQuery({
   queryKey: ['clip-covers'], queryFn: () => get<R>('/api/clip-covers'),
-  refetchInterval: (q) => (q.state.data?.busy || q.state.data?.cutouts?.status === 'downloading' || q.state.data?.drive?.status === 'working' ? 3000 : false),
+  refetchInterval: (q) => (q.state.data?.busy || q.state.data?.cutouts?.status === 'downloading' || q.state.data?.drive?.status === 'working' || q.state.data?.photo_drive?.status === 'working' ? 3000 : false),
 })
 
 const fileUrl = (rel: string, small = false) => `/api/clip-covers/file?path=${encodeURIComponent(rel)}${small ? '&small=1' : ''}`
@@ -371,24 +372,32 @@ function OwnPicture({ label, disabled, onFile }: { label: string; disabled?: boo
 /** Every photo of the guest or Himeesh, to put exactly that one on the cover, or a new one from this computer. */
 function Photos({ who, person, c, o, d, base, act }: { who: 'guest' | 'host'; person: string; c: R; o: R; d: R; base: string; act: ReturnType<typeof useAct> }) {
   const from = (p: R) => (!p.still ? 0 : p.clip === c.sha ? 1 : 2)
-  const list = (((d.photos || {})[person] || []) as R[]).filter((p) => from(p) < 2 || (c.guest && p.with === c.guest)).sort((a, b) => from(a) - from(b))
+  const list = (((d.photos || {})[person] || []) as R[]).filter((p) => (from(p) < 2 || (c.guest && p.with === c.guest))).sort((a, b) => from(a) - from(b))
   const now = who === 'host' ? o.host_photo : o.guest_photo
+  const groups = ([['Photos you gave', list.filter((p) => !p.still)], ['Taken from the clips', list.filter((p) => p.still)]] as [string, R[]][]).filter(([, x]) => x.length)
   return (
     <div className="mt-2 rounded-xl border border-line bg-canvas p-2">
       <div className="text-[12.5px] font-semibold">Choose the photo of {person}</div>
-      <ul className="mt-1.5 grid max-h-[260px] grid-cols-3 gap-1.5 overflow-y-auto">
-        {list.map((p) => (
-          <li key={p.key}>
-            <button type="button" disabled={act.busy} aria-pressed={p.key === now} title={p.expression}
-              onClick={() => p.key !== now && act.run(`${base}/photo`, { who, key: p.key })}
-              className={`w-full rounded-lg border-2 p-0.5 disabled:opacity-60 ${p.key === now ? 'border-accent' : 'border-transparent hover:border-line'}`}>
-              <img src={fileUrl(p.file, true)} loading="lazy" alt={`${person}, ${p.expression || 'not looked at yet'}`} className="aspect-video w-full rounded object-cover" />
-              <span className="block truncate text-[11.5px] text-muted">{p.expression || 'new photo'}{p.talking ? ', talking' : ''}</span>
-              <span className="block truncate text-[11px] text-muted">{['your photo', 'from this clip', 'from another clip'][from(p)]}</span>
-            </button>
-          </li>
+      <div className="mt-1.5 max-h-[340px] overflow-y-auto">
+        {groups.map(([title, photos]) => (
+          <div key={title} className="mb-2">
+            <div className="mb-1 text-[12px] text-muted">{title} ({photos.length})</div>
+            <ul className="grid grid-cols-3 gap-1.5">
+              {photos.map((p) => (
+                <li key={p.key}>
+                  <button type="button" disabled={act.busy} aria-pressed={p.key === now} title={p.expression}
+                    onClick={() => p.key !== now && act.run(`${base}/photo`, { who, key: p.key })}
+                    className={`w-full rounded-lg border-2 p-0.5 disabled:opacity-60 ${p.key === now ? 'border-accent' : 'border-transparent hover:border-line'}`}>
+                    <img src={fileUrl(p.file, true)} loading="lazy" alt={`${person}, ${p.expression || 'not looked at yet'}`} className="aspect-video w-full rounded object-cover" />
+                    <span className="block truncate text-[11.5px] text-muted" title={p.bad || undefined}>{p.bad || `${p.expression || 'new photo'}${p.talking ? ', talking' : ''}`}</span>
+                    {from(p) === 2 && <span className="block truncate text-[11px] text-muted">another clip</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
         ))}
-      </ul>
+      </div>
       <div className="mt-2"><OwnPicture label="Use my own photo" disabled={act.busy} onFile={(f) => act.send(`${base}/photo-file?who=${who}`, f)} /></div>
     </div>
   )
@@ -413,6 +422,45 @@ function Support({ side, o, base, act }: { side: 'left' | 'right' | 'full'; o: R
   )
 }
 
+/** New words in the direction the editor gives. Shashank, 2026-12-29: "it asks the user the direction they want to take the text ... and presents them with option of what we can use". */
+function Direction({ c, o, d, base, act, onUsed }: { c: R; o: R; d: R; base: string; act: ReturnType<typeof useAct>; onUsed: () => void }) {
+  const got = c.directed?.[o.n] as R | undefined
+  const [text, setText] = useState<string>(got?.asked || '')
+  const working = c.status === 'working'
+  return (
+    <div>
+      <form onSubmit={(e) => { e.preventDefault(); void act.run(`${base}/direction`, { text }) }}>
+        <label className="text-[12.5px] font-semibold" htmlFor={`dir-${c.id}-${o.n}`}>Which direction should the words take?</label>
+        <textarea id={`dir-${c.id}-${o.n}`} value={text} rows={2} maxLength={600} onChange={(e) => setText(e.target.value)} placeholder="Use the word mindset here. Or: make it a question about their own life."
+          className="mt-1 w-full rounded-lg border border-line bg-canvas p-1.5 text-[13.5px]" />
+        <button type="submit" disabled={act.busy || d.busy || !text.trim()} className={`${got ? btn : primary} mt-1`}><Sparkles size={13} aria-hidden />{got ? 'Write others' : 'Write options'}</button>
+        {d.busy && !working && <span className="ml-2 text-[12.5px] text-muted">Claude is working on another clip first.</span>}
+      </form>
+      {working && <div className="mt-2"><Working text={c.message} /></div>}
+      {got && !working && <>
+        <p className="mt-2.5 text-[12.5px] font-semibold">Pick one for “{got.asked}”</p>
+        {got.cannot && <p className="mt-0.5 text-[12.5px] text-warn-fg">{got.cannot}</p>}
+        <ul className="mt-1.5 space-y-1.5" data-testid="directed">
+          {(got.texts as R[]).map((x) => {
+            const on = x.hook === o.hook
+            return (
+              <li key={x.id}>
+                <button type="button" disabled={act.busy || on} aria-pressed={on} onClick={async () => { if (await act.run(`${base}/direction/use`, { id: x.id })) onUsed() }}
+                  className={`w-full rounded-lg border-2 px-2.5 py-2 text-left ${on ? 'border-accent' : 'border-line hover:border-accent'} disabled:opacity-70`}>
+                  <span className="block break-words font-display text-[15.5px] font-bold leading-tight">{x.hook}</span>
+                  {x.why && <span className="mt-0.5 block text-[12.5px] text-muted">{x.why}</span>}
+                  {x.against && <span className="mt-0.5 block text-[12.5px] font-semibold text-warn-fg">Note: {x.against}</span>}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+        <p className="mt-1.5 text-[12px] text-muted">Only the words change. The photos, the pictures and the design stay.</p>
+      </>}
+    </div>
+  )
+}
+
 function Option({ c, o, d }: { c: R; o: R; d: R }) {
   const act = useAct()
   const reel = shows(c, 'reel'), tube = shows(c, 'youtube')
@@ -420,6 +468,7 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
   const [open, setOpen] = useState<'' | 'words' | 'host' | 'guest'>('')
   const [hook, setHook] = useState<string>(o.hook)
   const [accent, setAccent] = useState<string>(o.accent || '')
+  const [how, setHow] = useState<'type' | 'direct'>(c.directed?.[o.n] ? 'direct' : 'type')
   const n = wordCount(hook)
   const [saving, setSaving] = useState(false)
   const saved = !!o.is_saved
@@ -447,6 +496,7 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
       {o.name && <div className="text-[13px]">“{o.hook}”</div>}
       {template === 'quote' && o.says?.from && <div className="text-[12.5px] text-muted">Said in the clip: “{o.says.from}”</div>}
       {template === 'quote' && o.says?.checked && !o.says.quote && <div className="text-[12.5px] text-muted">These aren't the guest's exact words in the clip.</div>}
+      {o.rule_note && <div className="text-[12.5px] font-semibold text-warn-fg">Note: {o.rule_note}</div>}
       {o.name_it && <div className="text-[12.5px] font-semibold text-warn-fg">{o.name_it}</div>}
       {tube && o.viewer && <FirstSight v={o.viewer} />}
       {tube && o.checks?.youtube && <Wrong checks={o.checks.youtube} />}
@@ -469,7 +519,14 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
         </>}
       </div>
       {open === 'words' && (
-        <div className="mt-2 space-y-1.5">
+        <div className="mt-2 space-y-1.5 rounded-xl border border-line bg-canvas p-2.5">
+          <div role="radiogroup" aria-label="How to change the words" className="inline-flex flex-wrap rounded-xl border border-line p-0.5">
+            {([['type', 'Type the words'], ['direct', 'Give a direction']] as const).map(([k, l]) => (
+              <button key={k} type="button" role="radio" aria-checked={how === k} onClick={() => setHow(k)}
+                className={`rounded-lg px-3 py-1.5 text-[12.5px] font-semibold ${how === k ? 'bg-accent text-white shadow-sm' : 'text-muted hover:text-ink'}`}>{l}</button>
+            ))}
+          </div>
+          {how === 'direct' ? <Direction c={c} o={o} d={d} base={base} act={act} onUsed={() => setOpen('')} /> : <div className="space-y-1.5">
           <label className="text-[12.5px] font-semibold" htmlFor={`hook-${c.id}-${o.n}`}>Words ({n} of {d.max_words})</label>
           <input id={`hook-${c.id}-${o.n}`} value={hook} onChange={(e) => setHook(e.target.value)} className="w-full rounded-lg border border-line bg-canvas p-1.5 text-[13.5px]" />
           <label className="text-[12.5px] font-semibold" htmlFor={`acc-${c.id}-${o.n}`}>{template === 'quote' ? 'The main word, in yellow' : template === 'full' ? 'The main word' : 'The main word, drawn biggest'}</label>
@@ -477,6 +534,7 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
           {n > d.max_words && <p className="text-[12.5px] text-bad-fg">At most {d.max_words} words.</p>}
           <p className="text-[12px] text-muted">The name of a song or a film in quote marks, like “3 Peg”, counts as one word. {template === 'quote' ? 'They stand in double quotes, with the guest\'s name under them. ' : ''}Words you type are used exactly as they are, in every template and also when you make new covers.</p>
           <button disabled={act.busy || n === 0 || n > d.max_words} onClick={async () => { if (await act.run(`${base}/words`, { hook, accent })) setOpen('') }} className={primary}>Save words</button>
+          </div>}
         </div>
       )}
       {open === 'guest' && c.guest && <Photos c={c} who="guest" person={c.guest} o={o} d={d} base={base} act={act} />}
@@ -514,6 +572,87 @@ function Option({ c, o, d }: { c: R; o: R; d: R }) {
   )
 }
 
+/** Paste a Google Drive link to the photos taken during the podcast. Shashank, 2026-12-29: "another drive link for the expressions images of guest and himeesh". */
+function PhotoDrive({ d }: { d: R }) {
+  const act = useAct()
+  const [link, setLink] = useState('')
+  const [guest, setGuest] = useState('')
+  const s = (d.photo_drive || {}) as R
+  const working = s.status === 'working'
+  const names = (d.people as R[]).filter((x) => !x.host && !x.unknown).map((x) => x.name as string)
+  return (
+    <div className="rounded-2xl border border-line bg-surface p-4" data-testid="photo-drive">
+      <h3 className="text-[14.5px] font-semibold">Add photos of {d.host} and the guest from Google Drive</h3>
+      <p className="mt-0.5 text-[13px] text-muted">Paste a link to a folder with their expressions, shared with Anyone with the link. It tells {d.host} and the guest apart by their faces, and still takes its own stills from every clip.</p>
+      <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={async (e) => { e.preventDefault(); if (await act.run('/api/clip-covers/photo-drive', { link, guest })) setLink('') }}>
+        <label className="min-w-[220px] flex-[2] text-[12.5px] font-semibold">Drive link
+          <input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://drive.google.com/drive/folders/…" disabled={working}
+            className="mt-1 w-full rounded-lg border border-line bg-canvas px-3 py-1.5 text-[13.5px] font-normal" />
+        </label>
+        <label className="min-w-[150px] flex-1 text-[12.5px] font-semibold">Guest's name
+          <input value={guest} onChange={(e) => setGuest(e.target.value)} list="guest-names" maxLength={60} placeholder="Sharry Mann" disabled={working}
+            className="mt-1 w-full rounded-lg border border-line bg-canvas px-3 py-1.5 text-[13.5px] font-normal" />
+        </label>
+        <datalist id="guest-names">{names.map((n) => <option key={n} value={n} />)}</datalist>
+        <button type="submit" disabled={act.busy || working || !link.trim() || !guest.trim()} className={primary}><Download size={15} aria-hidden />Add photos</button>
+      </form>
+      <div className="mt-2">
+        <Problem text={act.err || (s.status === 'failed' ? s.message : null)} />
+        {working && (
+          <div className="flex flex-wrap items-center gap-3">
+            <Working text={s.message} />
+            <button type="button" disabled={act.busy || s.cancelling} onClick={() => act.run('/api/clip-covers/photo-drive/cancel')} className={btn}><X size={14} aria-hidden />Cancel</button>
+          </div>
+        )}
+        {s.status === 'cancelled' && <div className="text-[13.5px] text-muted">{s.message}</div>}
+        {s.status === 'done' && <div className="text-[13.5px] text-go">{s.message}</div>}
+      </div>
+    </div>
+  )
+}
+
+/** The photos the team gave, each person's on their own: the host's are used with every guest, a guest's only with that guest. */
+function PeoplePhotos({ d }: { d: R }) {
+  const act = useAct()
+  const people = (d.people as R[]).filter((p) => !p.unknown).map((p) => ({ ...p, given: (((d.photos || {})[p.name] || []) as R[]).filter((x) => !x.still) }) as R)
+    .filter((p) => p.given.length)
+  const names = (d.people as R[]).filter((p) => !p.unknown).map((p) => p.name as string)
+  const check = people.reduce((n, p) => n + (p.given as R[]).filter((x) => x.unsure).length, 0)
+  if (!people.length) return null
+  return (
+    <Card className="mb-4" data-testid="people-photos">
+      <h3 className="font-display text-[16px] font-bold">Your photos, by person</h3>
+      <p className="mt-0.5 text-[13px] text-muted">{d.host}'s photos are used with every guest. A guest's photos are only used on that guest's clips.{check ? ` ${check} ${check === 1 ? 'needs' : 'need'} a check: is it filed under the right person?` : ''}</p>
+      <div className="mt-3 space-y-2">
+        {people.map((p) => (
+          <Collapse key={p.name} defaultOpen={(p.given as R[]).some((x) => x.unsure)} summary={<span className="text-[14px] font-semibold">{p.name} ({p.given.length})</span>}>
+            <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-7">
+              {(p.given as R[]).map((x) => (
+                <li key={x.key} className={`min-w-0 rounded-xl border p-1 ${x.unsure ? 'border-warn-fg' : 'border-line'}`}>
+                  <img src={fileUrl(x.file, true)} loading="lazy" alt={`${p.name}, ${x.expression || 'not looked at yet'}`} className="aspect-square w-full rounded-lg object-cover object-top" />
+                  <div className="mt-0.5 truncate px-0.5 text-[12px]" title={x.bad || x.expression}>{x.bad ? `Not used: ${x.bad}` : x.expression || 'new photo'}</div>
+                  <div className="flex items-center gap-1">
+                    <label className="min-w-0 flex-1"><span className="sr-only">Who is this?</span>
+                      <select value={x.unsure ? '' : p.name} disabled={act.busy} onChange={(e) => act.run('/api/clip-covers/people-photo', { key: x.key, person: e.target.value })}
+                        className="w-full rounded border border-line bg-canvas px-1 py-0.5 text-[11.5px]">
+                        {x.unsure && <option value="" disabled>Who is this?</option>}
+                        {names.map((n) => <option key={n} value={n}>{n}</option>)}
+                      </select>
+                    </label>
+                    <button type="button" disabled={act.busy} aria-label={`Remove this photo of ${p.name}`} title="Remove. The file is kept in Removed Photos" onClick={() => act.run('/api/clip-covers/people-photo', { key: x.key, remove: true })}
+                      className="shrink-0 rounded p-1 text-muted hover:text-ink"><Trash2 size={13} aria-hidden /></button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Collapse>
+        ))}
+      </div>
+      <div className="mt-2"><Problem text={act.err} /></div>
+    </Card>
+  )
+}
+
 /** Paste a Google Drive link to one clip or a shared folder: the clips are downloaded into the clips folder and added. */
 function DriveLink({ d }: { d: R }) {
   const act = useAct()
@@ -522,7 +661,7 @@ function DriveLink({ d }: { d: R }) {
   const working = s.status === 'working'
   const mb = (b: number) => `${Math.round(b / 1e6).toLocaleString()} MB`
   return (
-    <div className="mb-4 rounded-2xl border border-line bg-surface p-4" data-testid="drive-link">
+    <div className="rounded-2xl border border-line bg-surface p-4" data-testid="drive-link">
       <label htmlFor="drive-link" className="text-[14.5px] font-semibold">Add clips from Google Drive</label>
       <p className="mt-0.5 text-[13px] text-muted">Paste a link to one clip or to a folder of clips, shared with Anyone with the link. They download into the clips folder and appear below. Clips already brought in are skipped.</p>
       <form className="mt-2 flex flex-wrap gap-2" onSubmit={async (e) => { e.preventDefault(); if (await act.run('/api/clip-covers/drive', { link })) setLink('') }}>
@@ -966,11 +1105,12 @@ export default function ClipCovers() {
   const fresh = clips.filter((c) => c.status === 'new').length
   return (
     <div>
-      <PageHeader title="Clip covers" sub={<>Reel covers for Instagram and thumbnails for YouTube. Podcast Brain listens to each clip, works out what it makes people feel, and writes texts for you to choose from. You see a mockup of the ones you like, and it makes the final three: {d.host} and the guest with expressions that match, and pictures that tell the clip's story.</>} />
+      <PageHeader title="Clip covers" sub={<>Reel covers for Instagram and thumbnails for YouTube. Podcast Brain listens to each clip, works out what it makes people feel, and writes texts for you to choose from. You see a mockup of the ones you like, and it makes the final three: {d.host} and the guest with expressions that match, and pictures that tell the clip's story.</>}
+        right={<Link to="/clip-covers/learned" className={`${btn} shrink-0`}><Brain size={14} aria-hidden />What it has learned{d.learned ? ` (${d.learned})` : ''}</Link>} />
 
       <ol className="mb-6 grid gap-3 md:grid-cols-4" aria-label="How it works">
         {[
-          ['Add clips', 'Choose what they are for (reel cover, YouTube thumbnail or both) and a template for the thumbnails. Then paste a Google Drive link, or put clips in the clips folder and press Check for new clips.'],
+          ['Add clips', 'Choose what they are for (reel cover, YouTube thumbnail or both) and a template for the thumbnails. Then paste a Google Drive link, or put clips in the clips folder and press Check for new clips. You can add your own photos of both, too.'],
           ['Choose the texts', `Press Write texts. It writes down what is said, takes stills of ${d.host} and the guest from the clip, and gives you a menu of texts. Tick the ones you like and look at their mockups.`],
           ['Make the final three', 'Pick up to three mockups. It finds or makes the pictures and finishes them. A few minutes per clip.'],
           ['Download', 'Change a photo, a picture, the words or the template of a thumbnail, or ask for a change in your own words: only that changes. Then download one cover or all three, in 4K, ready to upload. What you worked on is kept under Earlier thumbnails.'],
@@ -1000,7 +1140,8 @@ export default function ClipCovers() {
       }>Clips</H2>
       <Problem text={act.err} />
       {((d.settings?.makes || 'both') !== 'reel' || clips.some((c) => shows(c, 'youtube') && !c.options?.length)) && <Templates d={d} />}
-      <DriveLink d={d} />
+      <div className="mb-4 grid items-start gap-4 lg:grid-cols-2"><DriveLink d={d} /><PhotoDrive d={d} /></div>
+      <PeoplePhotos d={d} />
       <Earlier d={d} />
       {clips.length === 0 && !loaded.length && <Empty title="No clips yet." next="Put clips in the clips folder, then press Check for new clips." />}
       <div className="grid gap-4"><LoadedBack clips={loaded} d={d} />{clips.map((c) => <Clip key={c.id} c={c} d={d} />)}</div>

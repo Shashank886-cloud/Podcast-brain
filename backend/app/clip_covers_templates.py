@@ -319,6 +319,7 @@ def change(cid: str, n: int, template: str, *, background: bool = True) -> dict:
     there. A picture the new design needs and this cover doesn't have yet is found first, and beside a guest alone it is looked up once
     whether they say the words (words_on); otherwise the new design is there at once."""
     from . import clip_covers_story as story
+    from . import clip_covers_learning as learning
     known(template)
     with cc._lock:
         st, c = cc._editable(cid)
@@ -336,6 +337,7 @@ def change(cid: str, n: int, template: str, *, background: bool = True) -> dict:
             c.update(editing={"status": c["status"], "message": c.get("message") or ""}, status="working", started_at=cc.now(),
                      message=f"Getting cover {n} ready for the \"{TEMPLATES[template]['label']}\" template…")
             cc.save(st)
+    learning.note(f'Changed the design of "{o.get("hook")}" from {TEMPLATES[of(o)]["label"]} to {TEMPLATES[template]["label"]}', c["name"])
     if search:
         cc._start([cid], background, lambda x: _change(x, n, template))
     else:

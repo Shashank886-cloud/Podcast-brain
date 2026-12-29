@@ -649,9 +649,11 @@ def swap(cid: str, n: int, side: str) -> dict:
         files = [x["file"] for x in pics]
         cur = (o.get(side) or {}).get("file")
         i = files.index(cur) + 1 if cur in files else 0
+        old = o.get(side)
         o[side] = pics[i] if i < len(pics) else None
         cc.save(st)
     cc.draw_option(cid, n)
+    _changed(c, o, old, o[side], "")
     return cc.get(cid)
 
 
@@ -677,13 +679,21 @@ def put(cid: str, n: int, side: str, data: bytes, name: str = "") -> dict:
         sup[n - 1][side] = [pic] + [x for x in sup[n - 1].get(side) or [] if x["file"] != pic["file"]]
         o.setdefault("left", None)
         o.setdefault("right", None)
+        old = o.get(side)
         o[side] = pic
         if small < MIN_SIDE:
             c["message"] = (f"Cover {n} has your {'picture' if side == 'full' else side + ' picture'}. It is small ({small} pixels on its short side), so it looks "
                             "soft in 4K: a bigger copy will look sharper.")
         cc.save(st)
     cc.draw_option(cid, n)
+    _changed(c, o, old, pic, " of their own")
     return cc.get(cid)
+
+
+def _changed(c: dict, o: dict, old: dict | None, new: dict | None, own: str) -> None:
+    from . import clip_covers_learning as learning
+    learning.note(f'For the words "{o.get("hook")}", ' + (f'put in a picture{own} ("{new.get("show") or ""}")' if new else "took the picture off")
+                  + (f' instead of "{old.get("show") or ""}"' if old else ""), c["name"])
 
 
 def opened(data: bytes) -> Image.Image:

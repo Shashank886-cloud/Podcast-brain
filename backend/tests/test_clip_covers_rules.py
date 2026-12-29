@@ -320,7 +320,7 @@ def test_a_name_in_quote_marks_counts_as_one_word(cc, hook, n):
 
 def test_names_keep_their_own_language_and_everything_else_is_english(cc):
     """The team head: a thumbnail about "Aatte Di Chiri" has to say so. Shashank said yes to names, and to one word more."""
-    assert cc.MAX_WORDS == 7 and cc.hook_problem("The story behind “Kya Baat Ay”") is None
+    assert cc.MAX_WORDS == 6 and cc.hook_problem("The story behind “Kya Baat Ay”") is None
     assert "Hinglish" in cc.hook_problem("Zindagi badal gayi kya")
     assert "Devanagari" in cc.hook_problem("“तीन पैग” in 5 minutes")
     assert cc.hook_problem("One two three four five six seven ten").startswith("8 words")

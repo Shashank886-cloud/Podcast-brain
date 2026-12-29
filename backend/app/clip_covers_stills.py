@@ -28,7 +28,6 @@ from . import clip_covers as cc
 
 SIGN_MODEL = Path(__file__).parent / "models" / "face_recognition_sface_2021dec.onnx"   # OpenCV's SFace, Apache 2.0
 WANT = 12          # stills of one person from one clip
-ENOUGH = 12        # with this many good photos of their own, nobody needs stills
 LOOKS = 240        # frames looked at in one clip
 FEW = 40           # with fewer key frames than this, ordinary frames are looked at instead
 SIDE = 960         # px: the frames are looked at this small; the stills are saved full size
@@ -357,12 +356,8 @@ def _best(faces: list[dict], height: int, n: int = WANT, apart: float = 1.5) -> 
 
 # ------------------------------------------------------------------ taking them
 
-def _photo_count(st: dict, name: str) -> int:
-    return sum(1 for v in st["photos"].values() if v.get("person") == name and not v.get("still") and v.get("usable", True))
-
-
 def take(cid: str, work: Path) -> str:
-    """Stills of the host and the guest from this clip, once per clip, for whoever doesn't have enough photos of their own.
+    """Stills of the host and the guest from this clip, once per clip, also when the team gave photos (Shashank, 2026-12-29).
     Sets the clip's guest when it can tell. Returns a sentence for the editor when something is missing."""
     c = cc.get(cid)
     if c.get("stills") or not works():
@@ -389,7 +384,7 @@ def take(cid: str, work: Path) -> str:
     st, height, took = cc.load(), _height(video), {}
     for name, faces in ((cc.host(), mine), (guest, theirs)):
         talk = _in_the_talk(faces, theirs if name == cc.host() else [])
-        picks = _best(talk, height) if talk and _photo_count(st, name) < ENOUGH else []
+        picks = _best(talk, height) if talk else []
         if faces and len(picks) < 3 and not any(v["person"] == name and cc.fits_clip(v, {**c, "guest": guest}) for v in st["photos"].values()):
             picks = _best(faces, height)            # a promo still is better than no photo of them at all
         took[name] = _save(video, c, name, guest, picks)
@@ -421,12 +416,12 @@ def _between(video: Path, d: Path, a: float, b: float, eyes: _Eyes) -> list[dict
 
 
 def at_moments(cid: str, work: Path, moments: list) -> int:
-    """More stills of the host and the guest, from the very moments the covers are about, for whoever has no photos of their own: the
+    """More stills of the host and the guest, from the very moments the covers are about: the
     face that goes with a story is the one they had while telling it. Only faces it is sure about, turned to the other person.
     moments: {"start", "end"} in seconds, or None. Returns how many were taken."""
     c, st = cc.get(cid), cc.load()
     known = _memory() if works() else {}
-    people = [n for n in (cc.host(), c.get("guest")) if n and n in known and _photo_count(st, n) < ENOUGH]
+    people = [n for n in (cc.host(), c.get("guest")) if n and n in known]
     spans: list[list[float]] = []
     for a, b in sorted((max(0.0, m["start"] - 1), min(m["end"], m["start"] + LONGEST) + 3) for m in moments if m):
         if spans and a <= spans[-1][1]:

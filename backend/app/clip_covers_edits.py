@@ -32,7 +32,7 @@ is: don't improve, tidy or restyle anything else.
 What can change ("n" is the cover's number):
 - {{"n": 1, "what": "words", "hook": "...", "accent": "..."}}: the headline. When the editor gives the words, copy them
   letter for letter. When they only say what kind of words they want, write them from what is said in the clip: at most
-  {max_words} words, better 3 to 5, in simple English; they name what the clip is about, and the name of a song, film, book or show goes in quote marks (“3 Peg”),
+  {max_words} words, in simple English; they name what the clip is about, and the name of a song, film, book or show goes in quote marks (“3 Peg”),
   keeps its own language and counts as one word. accent is the payoff word, drawn huge, copied from the hook.
   On a cover in the "quote" template they stand beside the guest alone, in quote marks: unless the editor gives them, pick a line the
   guest really says and add "from": that line as it stands in transcript.txt, copied letter for letter, without the times. hook is

@@ -86,7 +86,7 @@ def test_a_text_that_breaks_a_rule_or_was_never_said_is_left_out(cc, menu, monke
     new, out = texts.checked(bad, cc.get(cid))
     assert [x["hook"] for d in new["directions"] for x in d["texts"]] == ["THE LAST QUIET NIGHT"]
     assert new["directions"][0]["texts"][0]["accent"] == "NIGHT" and new["directions"][0]["texts"][0]["best"] == 1
-    assert len(out) == 4 and "given before" in out[0] and "transcript" in out[1] and "at most 7" in out[2] and "Hinglish" in out[3]
+    assert len(out) == 4 and "given before" in out[0] and "transcript" in out[1] and "at most 6" in out[2] and "Hinglish" in out[3]
 
 
 def test_a_text_only_about_the_guest_is_left_out(cc, menu):  # noqa: F811
@@ -119,7 +119,7 @@ def test_your_own_text_goes_on_the_menu_as_typed(cc, menu):  # noqa: F811
     c = texts.add(cid, 'Why "3 Peg" hurts', hope)
     x = c["texts"]["directions"][1]["texts"][0]
     assert x["hook"] == "Why “3 Peg” hurts" and x["accent"] == "“3 Peg”" and x["typed"]
-    with pytest.raises(cc.CoverProblem, match="at most 7"):
+    with pytest.raises(cc.CoverProblem, match="at most 6"):
         texts.add(cid, "one two three four five six seven ten")
 
 

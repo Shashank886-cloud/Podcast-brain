@@ -154,15 +154,15 @@ def prepared(cc, tmp_path, tmp_path_factory, kind: str, make) -> str:
 
 # ------------------------------------------------------------------ the words
 
-def test_seven_words_at_most_in_simple_english(cc):
-    """Shashank's text master prompt, 2026-12-28: 3 to 5 words, up to 7 when it is clearer, and Hindi only where it is felt more."""
+def test_six_words_at_most_in_simple_english(cc):
+    """Shashank's text master prompt, 2026-12-28: and on 2026-12-29 "raise it to 6"; and Hindi only where it is felt more."""
     assert cc.hook_problem("World War 3?") is None
     assert cc.hook_problem("Where did it go?") is None
     assert cc.hook_problem("The main log lies") is None      # English words that look like Hindi ones are fine
     assert "Hinglish" in cc.hook_problem("Paisa kahan gaya?")
     assert cc.hook_problem("PAISA IS NOT FREEDOM") is None
     assert "Hinglish" in cc.hook_problem("Ek hi life hai")
-    assert "at most 7" in cc.hook_problem("This is far too many words for it")
+    assert "at most 6" in cc.hook_problem("This is far too many words for it")
     assert "English" in cc.hook_problem("पैसा कहाँ गया")
     assert cc.hook_problem("  ") == "The words are empty."
     # punctuation alone isn't a word
@@ -238,7 +238,7 @@ def test_a_plan_that_breaks_the_word_rule_goes_back_then_the_hook_alone_then_fai
     cc.make(cid, background=False)
     c = cc.get(cid)
     assert c["status"] == "failed" and "cover rules" in c["message"]
-    assert any("Fix them" in t and "at most 7" in t for t in fake.asked) and not fake.plans
+    assert any("Fix them" in t and "at most 6" in t for t in fake.asked) and not fake.plans
 
     fixed = _plan(cc)
     fake.plans = [bad, fixed]
@@ -314,7 +314,7 @@ def test_swaps_words_and_layout(cc, ready):
     c = cc.swap_photo(ready, 1, "guest")
     assert c["options"][0]["guest_photo"] != o["guest_photo"]
     assert cc.swap_photo(ready, 1, "guest")["options"][0]["guest_photo"] == o["guest_photo"]   # two photos: back round
-    with pytest.raises(cc.CoverProblem, match="at most 7"):
+    with pytest.raises(cc.CoverProblem, match="at most 6"):
         cc.set_words(ready, 1, "one two three four five six seven ten")
     with pytest.raises(cc.CoverProblem, match="Hinglish"):
         cc.set_words(ready, 1, "Kya hoga ab?", "ab?")
@@ -516,7 +516,7 @@ def test_routes(cc, monkeypatch, tmp_path):
     _clip(cc)
     assert api.post("/api/clip-covers/check").json()["added"] == 1
     d = api.get("/api/clip-covers").json()
-    assert d["max_words"] == 7 and set(d["styles"]) == {"Blueprint"}
+    assert d["max_words"] == 6 and set(d["styles"]) == {"Blueprint"}
     assert set(d["pillars"]) == {"relationships", "money", "mindset", "other"}
     cid = d["clips"][0]["id"]
     r = api.post(f"/api/clip-covers/{cid}/1/words", json={"hook": "a b c d e"})

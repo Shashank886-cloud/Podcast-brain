@@ -28,6 +28,7 @@ import Todo from './pages/Todo'
 import Review from './pages/Review'
 import Compilations from './pages/Compilations'
 import ClipCovers from './pages/ClipCovers'
+import ClipCoversLearned from './pages/ClipCoversLearned'
 import { episodeName } from './pages/Home'
 import { ModeSwitch, useExpert } from './mode'
 
@@ -183,6 +184,7 @@ export default function App() {
         <Route path="settings" element={<SettingsPage />} />
         <Route path="compilations" element={<Compilations />} />
         <Route path="clip-covers" element={<ClipCovers />} />
+        <Route path="clip-covers/learned" element={<ClipCoversLearned />} />
         <Route path="ep/:ep" element={<Shell2 />}>
           <Route index element={<EpisodeStart />} />
           <Route path="pipeline" element={<Overview />} />

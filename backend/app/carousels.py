@@ -590,13 +590,28 @@ def _mockups(sid: str) -> None:
                 pass
 
 
-def find_explainers(sid: str, *, background: bool = True) -> dict:
-    """For topics found before the console knew explainers."""
+def find_explainers(sid: str, *, afresh: bool = False, background: bool = True) -> dict:
+    """For topics found before the console knew explainers. afresh: look at every topic again."""
     if not get(sid)["topics"]:
         raise CarouselProblem("There are no topics yet.")
 
     def job(x):
-        _explainers(x)
+        if afresh:
+            with _lock:
+                st = load()
+                for t in _find(st, x)["topics"]:
+                    t["explain_was"] = t.pop("explain", None)
+                save(st)
+        try:
+            _explainers(x)
+        finally:                                         # stopped or failed: what was known before stays known
+            with _lock:
+                st = load()
+                for t in _find(st, x)["topics"]:
+                    was = t.pop("explain_was", None)
+                    if was and "explain" not in t:
+                        t["explain"] = was
+                save(st)
         _mockups(x)
         n = sum(bool((t.get("explain") or {}).get("fits")) and not t.get("dropped") for t in get(x)["topics"])
         _update(x, status="ready", trouble=False, message=f"{n} topic{'' if n == 1 else 's'} would work well as an explainer." if n else "None of these topics is explained step by step, so none is recommended as an explainer.")

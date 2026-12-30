@@ -14,7 +14,7 @@ From the study of @figuringout.co, @thediaryofaceopodcast and our own page (30 D
 10. **After the slides comes one with only our logo and our Instagram and YouTube usernames.** It is added by itself. **The last slide before it says why to save it,** tied to a moment: "Save this post. Read it before you spend."
 11. **Look at the broader thing as well.** Besides single points, package the episode: 5 secrets, 4 mistakes, 3 questions, 5 rules. Who the guest is can be the hook, always in a positive light: "5 money secrets a businessman's family won't tell you".
     Frame it like a lawyer who wants to win the case, with only true evidence: every item is something the guest really said.
-12. **We are value givers, not storytellers.** A story earns its place by what it teaches: find the lesson behind it, moral, spiritual or practical, and let the viewer take that away. The lesson comes from the story. It is never put into the guest's mouth.
+12. **We are value givers, not storytellers.** A story earns its place by what it teaches: find the lesson behind it, moral, spiritual or practical, and let the viewer take that away. We stand on human values, so lessons come before facts, and facts before stories. The lesson comes from the story. It is never put into the guest's mouth.
 13. **Pictures are clear.** Never a head or a hand smeared by movement, never closed eyes, never a soft face.
 
 ## Language
@@ -25,3 +25,9 @@ From the study of @figuringout.co, @thediaryofaceopodcast and our own page (30 D
 - A quote is what was really said. It may be made shorter by leaving words out, and … then stands where they were. It is never made better, never joined from two different places, and never given to the other person.
 - A quote is a whole thought that somebody can read alone. It never stops halfway through a sentence ("If you believe that..."): take the part that says something, or another line.
 - The main text may go further than the quote in how it says it, never in what it claims.
+14. **Say it so nobody has heard it before.** "Stealing is bad" is known to everybody, so nobody likes, comments or shares it. The same truth in a new way makes people stop: "A thief is the first person he can't trust." How to get there, for slide 1 and for the lesson:
+    - Write the plain truth down. Then ask what people don't see in it: what it secretly costs, who really pays, what the opposite says that is also true, the exact feeling nobody has put a name to. Look for the one real detail in the video that no other page has: 10 minutes away, a whole year, one night.
+    - Write about 10 versions, each with another tool: a simile, an oxymoron, a flip ("you think it is this, it is really that"), a number against a number ("10 minutes away. One year late."), one small picture from daily life. The first one is never the one: anybody would have written it.
+    - Throw out what one could finish after hearing half of it, what is a known saying, and what only sounds clever. What stays is understood at once by a class 8 student, true to what was said, and makes one say "oh, I never saw it like that". Last test: is there one person you would send it to?
+    - One picture per carousel. When a comparison carries it (a garden, a debt, a door), stay with that one from slide to slide. Never mix two. The surprise stands on slide 1 and at the turn; the other slides stay plain, or it gets tiring.
+    - A comparison is ours. It never becomes something the guest said, and never adds a fact.

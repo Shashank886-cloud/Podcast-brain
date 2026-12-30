@@ -535,21 +535,18 @@ def _topics(sid: str, direction: str) -> None:
 
 # ------------------------------------------------------------------ which topics would work as an explainer
 
-A_LIST = "It is a list, and a list reads better as one."
-
 
 def _explainers(sid: str) -> None:
     """Looks at every topic it hasn't looked at yet. Kept on the topic: {"fits", "why"}, and for one that fits its steps and the words for the mockup."""
     s, said, d = get(sid), _transcript(sid), _work(f"{sid}/explainers")
     new = [t for t in s["topics"] if "explain" not in t]
-    got = {t["id"]: {"fits": False, "why": A_LIST} for t in new if t["kind"] == "list"}
-    ask = [t for t in new if t["kind"] != "list"]
-    if ask:
+    got: dict[str, dict] = {}
+    if new:
         (d / "transcript.txt").write_text(_text(said), encoding="utf-8")
-        (d / "topics.json").write_text(json.dumps([{**{k: t[k] for k in ("id", "name", "point")}, "from": cc._clock(t["start"]), "to": cc._clock(t["end"])} for t in ask], ensure_ascii=False, indent=1), encoding="utf-8")
+        (d / "topics.json").write_text(json.dumps([{**{k: t[k] for k in ("id", "name", "point")}, "from": cc._clock(t["start"]), "to": cc._clock(t["end"]), **({"items": [{"text": x["text"], "at": cc._clock(x["at"])} for x in t["items"]]} if t.get("items") else {})} for t in new], ensure_ascii=False, indent=1), encoding="utf-8")
         raw = cc._json(cc._ask(d, explainer.FIT.format(host=cc.host())))
         by = {x.get("id"): x for x in (raw.get("topics") if isinstance(raw, dict) else None) or [] if isinstance(x, dict)}
-        got.update({t["id"]: check_explainable(by[t["id"]], said) for t in ask if t["id"] in by})
+        got.update({t["id"]: check_explainable(by[t["id"]], said) for t in new if t["id"] in by})
     with _lock:
         st = load()
         for t in _find(st, sid)["topics"]:
@@ -570,14 +567,20 @@ def check_explainable(x: dict, said: list[dict]) -> dict:
     steps = [p for p in map(real, x.get("steps") if isinstance(x.get("steps"), list) else []) if p]
     if len({p["from"] for p in steps}) < 3 or not real(x.get("do")):
         return {"fits": False, "why": "Too little of the explanation is really said in the video."}
+    kind, lesson = x["kind"] if x.get("kind") in ("lesson", "lessons") else "how", _line(x.get("lesson"), 240)
+    if kind != "how" and not lesson:
+        return {"fits": False, "why": "It is a story, but no lesson for the viewer was found in it."}
     inside = x.get("inside") if isinstance(x.get("inside"), dict) else {}
     cover, head, body = _clean_lines(x.get("cover")), _clean_lines(inside.get("lines"), False), _body(inside.get("body"))
+    if kind == "lessons":                                # the number on slide 1 is the number of lessons that are really there
+        steps = steps[:7]
+        for v in cover:
+            v["text"] = re.sub(r"\b\d+\b", str(len(steps)), v["text"], count=1)
+        if str(len(steps)) not in " ".join(v["text"] for v in cover):
+            cover = []
     if text_problem(cover) or text_problem(head) or not body or _body_problem(body):
         cover, head, body = [], [], []                   # recommended all the same, only without a mockup
-    kind, lesson = "lesson" if x.get("kind") == "lesson" else "how", _line(x.get("lesson"), 240)
-    if kind == "lesson" and not lesson:
-        return {"fits": False, "why": "It is a story, but no lesson for the viewer was found in it."}
-    return {"fits": True, "kind": kind, "lesson": lesson if kind == "lesson" else "", "why": why, "steps": steps[:6], "do": real(x["do"]), "cover": cover, "inside": {"lines": head, "body": body}}
+    return {"fits": True, "kind": kind, "who": "host" if x.get("who") == "host" else "guest", "lesson": lesson if kind != "how" else "", "why": why, "steps": steps if kind == "lessons" else steps[:6], "do": real(x["do"]), "cover": cover, "inside": {"lines": head, "body": body}}
 
 
 def _mock(sid: str, tid: str) -> Path:
@@ -906,16 +909,18 @@ def _slides_rules(s: dict) -> str:
 
 
 def _check(c: dict, raw, s: dict, said: list[dict], items: list | None) -> tuple[list[dict], list[str]]:
-    return check_explainer(raw, s, said) if c.get("explainer") else check_slides(raw, s, said, items)
+    return check_explainer(raw, s, said, c.get("lessons") or 0) if c.get("explainer") else check_slides(raw, s, said, items)
 
 
 def _explainer_text(s: dict, t: dict, direction: str, angle: dict | None) -> str:
     fit = t.get("explain") or {}
-    chain = ("The story in the video, moment by moment, and what to do with it:\n" if fit.get("lesson") else "The explanation in the video, step by step:\n") + "\n".join(f"{k}. {p['text']} (said: {p['from']})" for k, p in enumerate([*fit["steps"], fit["do"]], 1)) + "\n" if fit.get("fits") else ""
-    if t.get("items"):
+    many = len(fit["steps"]) if fit.get("kind") == "lessons" else 0
+    chain = ("The lessons in the video, and what to do with them:\n" if many else "The story in the video, moment by moment, and what to do with it:\n" if fit.get("lesson") else "The explanation in the video, step by step:\n") + "\n".join(f"{k}. {p['text']} (said: {p['from']})" for k, p in enumerate([*fit["steps"], fit["do"]], 1)) + "\n" if fit.get("fits") else ""
+    if t.get("items") and not many:
         chain += "It was found as a list. Don't write a list: find what connects these and explain that.\n" + "\n".join(f"- {x['text']}" for x in t["items"]) + "\n"
     text = explainer.WRITE.format(
-        host=cc.host(), guest=s.get("guest") or "their name isn't known, so never write one", guest_says=s.get("guest") or "The guest", start=cc._clock(t["start"]), end=cc._clock(t["end"]), topic=t["name"], point=t["point"], chain=chain, lesson=explainer.LESSON.format(lesson=fit["lesson"], guest=s.get("guest") or "the guest") if fit.get("lesson") else "",
+        host=cc.host(), guest=s.get("guest") or "their name isn't known, so never write one", guest_says=s.get("guest") or "The guest", start=cc._clock(t["start"]), end=cc._clock(t["end"]), topic=t["name"], point=t["point"], chain=chain, lesson=explainer.LESSONS.format(n=many, total=many + 2, lesson=fit["lesson"]) if many
+        else explainer.LESSON.format(lesson=fit["lesson"], who=cc.host() if fit.get("who") == "host" else s.get("guest") or "the guest") if fit.get("lesson") else "",
         angle=f"\"{' / '.join(angle['hook'])}\"" if angle else "what the editor's direction asks for", direction=prompts.DIRECTION.format(asked=direction) if direction else "",
         things="\n".join(f"    {k}: {v}" for k, v in drawing.THINGS.items()), learned=learning.for_prompt("texts", "pictures", "design", b=book()))
     missing = [w for w in ("host", "guest") if not s["stills"].get(w)]
@@ -992,7 +997,7 @@ def check_slides(raw, s: dict, said: list[dict], items: list | None = None) -> t
     return out, bad
 
 
-def check_explainer(raw, s: dict, said: list[dict]) -> tuple[list[dict], list[str]]:
+def check_explainer(raw, s: dict, said: list[dict], lessons: int = 0) -> tuple[list[dict], list[str]]:
     """As check_slides, for an explainer. No quote stands on it, so what each slide says has to come with the real words behind it."""
     raw, out, bad = raw if isinstance(raw, dict) else {}, [], []
     there = {w for w in ("host", "guest") if s["stills"].get(w)}
@@ -1024,7 +1029,12 @@ def check_explainer(raw, s: dict, said: list[dict]) -> tuple[list[dict], list[st
         others = [{"name": _line(o.get("name"), 40), "lines": _clean_lines(o.get("lines"), n == 1)} for o in x.get("others") or [] if isinstance(o, dict)]
         out.append({"lead": "", "lines": lines, "key": False, "quote": None, "body": body, "block": block, "proof": proof, "show": show, "stills": x.get("stills") if isinstance(x.get("stills"), dict) else {},
                     "pieces": pieces, "others": [o for o in others if o["name"] and not text_problem(o["lines"])][:4]})
-    if not 6 <= len(out) <= 10:
+    if lessons:
+        if len(out) != lessons + 2 or [re.match(r"\d*", _words(x))[0] for x in out[1:-1]] != [str(k) for k in range(1, lessons + 1)]:
+            bad.append(f"These are {lessons} lessons: {lessons + 2} slides, and the headings between the first and the last start with their numbers, 1 to {lessons}.")
+        elif str(lessons) not in re.findall(r"\d+", _words(out[0])):
+            bad.append(f"The heading of slide 1 has to say the number {lessons}.")
+    elif not 6 <= len(out) <= 10:
         bad.append(f"Give 7 to 9 slides, not {len(out)}.")
     if out:
         if len(there) == 2:
@@ -1057,7 +1067,7 @@ def _make(cid: str) -> None:
             if t.get("explain", {}).get("cover") and not c.get("direction"):
                 c["angle"] = {"name": "Explainer", "hook": [x["text"] for x in t["explain"]["cover"]], "why": t["explain"]["why"]}
         fit = t.get("explain") or {}
-        c = _update(cid, angle=c.get("angle"), weak="" if fit.get("fits") else fit.get("why") or "It wasn't recommended as an explainer.")
+        c = _update(cid, angle=c.get("angle"), lessons=len(fit["steps"]) if fit.get("kind") == "lessons" else 0, weak="" if fit.get("fits") else fit.get("why") or "It wasn't recommended as an explainer.")
         _say(cid, "Claude is writing the explainer…")
     got = _ask_slides(c, s, t, d, "", c.get("direction") or "", c.get("angle"))
     _say(cid, "Drawing the slides…")
@@ -1411,6 +1421,12 @@ def _for_page(c: dict, s: dict) -> dict:
     return out
 
 
+def _first(t: dict) -> int:
+    """Lessons are the priority: a recommended lesson stands first, then the other recommended ones, then the rest as they were."""
+    e = t.get("explain") or {}
+    return 0 if e.get("fits") and e.get("lesson") else 1 if e.get("fits") else 2
+
+
 def _topic_for_page(sid: str, t: dict) -> dict:
     m = _mock(sid, t["id"])
     return {**t, "mockup": f"work/{sid}/mockups/{m.name}", "mocked": m.stat().st_mtime_ns // 10**6} if (t.get("explain") or {}).get("fits") and m.exists() else t
@@ -1423,7 +1439,7 @@ def status() -> dict:
     for c in st["carousels"]:
         s = by.get(c["source"]) or {}
         made.setdefault(s.get("guest") or UNNAMED, []).append(_for_page(c, s))
-    sources = [{**{k: v for k, v in s.items() if k not in ("stills", "was", "todo")}, "topics": [_topic_for_page(s["id"], t) for t in s.get("topics") or []], "carousels": sum(c["source"] == s["id"] and bool(c.get("versions")) for c in st["carousels"]),
+    sources = [{**{k: v for k, v in s.items() if k not in ("stills", "was", "todo")}, "topics": [_topic_for_page(s["id"], t) for t in sorted(s.get("topics") or [], key=_first)], "carousels": sum(c["source"] == s["id"] and bool(c.get("versions")) for c in st["carousels"]),
                 "stills": {who: [{"id": x["id"], "file": f"work/{s['id']}/{x['cut']}", "turn": x["turn"]} for x in v] for who, v in (s.get("stills") or {}).items()}} for s in st["sources"]]
     now = busy()
     return {"sources": sources, "guests": [{"name": g, "carousels": v} for g, v in made.items()], "busy": bool(now), "stopping": bool(_worker["at"]) and stopping.asked(KIND), "host": cc.host(),

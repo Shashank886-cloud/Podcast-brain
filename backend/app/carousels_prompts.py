@@ -15,7 +15,7 @@ tells you about ...". It puts together 3 to 7 separate things that are really sa
 
 TOPIC_SHAPE = """{{"topics": [{{"kind": "point or list", "care": "", "items": [{{"text": "only for a list: the item in 3 to 8 English words", "at": "m:ss", "from": "copied letter for letter from the transcript"}}], "name": "3 to 6 plain words", "point": "what is said, in one plain sentence", "start": "m:ss", "end": "m:ss", "score": 8,
   "why": "why people would stop, save or send it, in one short sentence",
-  "quote": {{"who": "guest", "words": "in Roman letters", "english": "what it means, or empty when it is English already", "from": "copied letter for letter from the transcript, without the times"}},
+  "quote": {{"who": "guest", "words": "in Roman letters: Hindi or English as said, any other language translated to Hindi", "english": "what it means, or empty when it is English already", "from": "copied letter for letter from the transcript, without the times"}},
   "angles": [{{"name": "Mindset", "hook": ["You work hard.", "So why aren't you rich?"], "why": "a few words"}}]}}]}}"""
 
 TOPICS = """You find the topics for Instagram carousels in {what} of {host}'s podcast. The editor reads your list, picks the ones they like, and each becomes a carousel of about 7 slides.
@@ -76,7 +76,7 @@ Answer with one JSON block and nothing after it, in the same shape:
 
 SLIDE_SHAPE = """{{"visual": "what the drawing is and how it changes from the first slide to the last, in one sentence",
  "slides": [{{"lead": "", "lines": [{{"text": "You work hard.", "yellow": false}}, {{"text": "So why aren't you rich?", "yellow": true}}], "key": false,
-   "quote": {{"who": "guest", "words": "in Roman letters", "english": "its meaning, or empty when it is English", "from": "copied letter for letter from transcript.txt"}},
+   "quote": {{"who": "guest", "words": "in Roman letters: Hindi or English as said, any other language translated to Hindi", "english": "its meaning, or empty when it is English", "from": "copied letter for letter from transcript.txt"}},
    "show": "both", "stills": {{"host": "h1a2b3c", "guest": "g1a2b3c"}},
    "pieces": [{{"thing": "head", "amount": 0.6, "change": "out", "label": "Day 1"}}],
    "others": [{{"name": "Fear", "lines": [{{"text": "...", "yellow": true}}]}}]}}],
@@ -141,7 +141,7 @@ LOOK = """Look at overview.jpg in this folder: the carousel you wrote, as it was
 1. Does the drawing on each slide say at a glance what the words say? Does it change in the right direction?
 2. Does the expression fit the words? Closed eyes, a hand over the mouth, somebody cut in half, or a head or hand smeared by movement: take another still (host.jpg, guest.jpg).
 3. On slide 1, do the two look at each other?
-4. Compare every quote with its "from": the same words in Roman letters, nothing added, the right person. Is the English what it means? Does it end as a whole thought? If it breaks off halfway, take the words that finish it, or another real line.
+4. Compare every quote with its "from": the same words in Roman letters, nothing added, the right person. Punjabi or any other regional language has to stand there in simple Hindi, or in English, with the same meaning. Is the English what it means? Does it end as a whole thought? If it breaks off halfway, take the words that finish it, or another real line.
 5. Is any main text weak, unclear, or one that promises what the slides don't give?
 
 Change only what fails. Answer with one JSON block: {{"good": true}} when nothing does, else {{"good": false, "slides": {{"3": <the whole slide again, in the shape of slides.json, with your change>}}}} with only the slides you change."""

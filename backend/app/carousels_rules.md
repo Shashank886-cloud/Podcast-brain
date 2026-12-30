@@ -20,7 +20,8 @@ From the study of @figuringout.co, @thediaryofaceopodcast and our own page (30 D
 ## Language
 
 - The main text is always in simple English.
-- What somebody said is quoted in the language they said it in, Hindi or English, always in Roman letters, never in Devanagari.
+- What somebody said in Hindi or English is quoted in that language, always in Roman letters, never in Devanagari.
+- Any other regional language (Punjabi, Marathi, Gujarati, Tamil ...) is translated: into simple spoken Hindi in Roman letters, with its English meaning under it. "Mainu lagda nahi si itthe tak assi pahunchange" becomes "Mujhe nahi lagta tha ki hum yahan tak pahunchenge". When Hindi would lose the meaning, the quote is given in English. The translation says what was said, nothing more.
 - Every quote that isn't in English has its English meaning under it: what a friend would say it means, not word for word.
 - A quote is what was really said. It may be made shorter by leaving words out, and … then stands where they were. It is never made better, never joined from two different places, and never given to the other person.
 - A quote is a whole thought that somebody can read alone. It never stops halfway through a sentence ("If you believe that..."): take the part that says something, or another line.

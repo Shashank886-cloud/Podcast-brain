@@ -438,6 +438,8 @@ class _Strip:
         x, y = round(cx - (fx + fw / 2) * im.width), round(cy - (fy + fh / 2) * im.height)
         a = np.asarray(im.getchannel("A")).astype(float)
         h, w = a.shape
+        if y > 0 and a[: max(1, h // 200), round(fx * w): round((fx + fw) * w)].max() > 128:      # the camera cut the hair off: faded, not a straight edge
+            a *= np.clip(np.arange(h) / 60, 0, 1)[:, None]
         cut = min(cut, y + h)
         a *= np.clip((cut - (np.arange(h) + y)) / 130, 0, 1)[:, None] ** 1.2
         if x + w < W:

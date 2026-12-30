@@ -593,3 +593,31 @@ def test_an_explainer_slide_is_crisp(ce):
     bare = story()
     bare["slides"][1]["body"] = []
     assert not ce.check_explainer(bare, s, ce.said)[1]             # a heading that says it all may stand alone
+
+
+@pytest.mark.parametrize("tall", [0.2, 0.36, 0.6, 0.8])
+def test_the_hair_of_a_head_that_stands_out_is_never_cut(ce, tmp_path, tall):
+    """"the hair ... is cut. That cut is looking very ugly." Hair is as tall as it is, not a fixed share of the face."""
+    from app import carousels_explainer as ex
+    fx, fy, fw, fh = 760, 420, 400, 380
+    man = Image.new("RGBA", (1920, 1080), (0, 0, 0, 0))
+    d = ImageDraw.Draw(man)
+    d.ellipse((fx - 60, round(fy - tall * fh), fx + fw + 60, fy + fh), fill=(255, 0, 255, 255))
+    d.rectangle((500, fy + fh - 40, 1420, 1080), fill=(0, 0, 255, 255))
+    Image.new("RGB", (1920, 1080), (0, 90, 0)).save(tmp_path / "a.jpg")
+    man.save(tmp_path / "a.png")
+    still = {"id": "g1", "file": tmp_path / "a.jpg", "cut": tmp_path / "a.png", "face": [fx / 1920, fy / 1080, fw / 1920, fh / 1080], "turn": 0}
+    page = ex._Page([{"lines": [{"text": "x"}]}], {"g1": still}, {"host": "A"})
+    page.photo(0, still, (72, 225, 1008, 690), 95)
+    top = page.im.crop((72, 100, 1008, 220))                  # what stands out above the frame
+    px = top.load()
+    rows = [sum(px[x, y][0] > 200 and px[x, y][2] > 200 and px[x, y][1] < 80 for x in range(top.width)) for y in range(top.height)]
+    first = next((n for n in rows if n), 0)
+    assert 0 < first < 0.6 * max(rows)                         # round on top, not a straight edge
+
+
+def test_a_punjabi_quote_is_translated(ce):
+    """Shashank: "Hindi is fine ... any other regional language, it should be either translated to Hindi in Roman script or in English"."""
+    q = {"who": "guest", "from": SAID[0], "english": "The salary comes and we spend it."}
+    assert "Punjabi" in ce._quote({**q, "words": "Mainu lagda nahi si"}, ce.said, None)[1]
+    assert ce._quote({**q, "words": "Mujhe nahi lagta tha"}, ce.said, None)[0]

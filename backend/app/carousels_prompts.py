@@ -79,10 +79,10 @@ SLIDE_SHAPE = """{{"visual": "what the drawing is and how it changes from the fi
    "others": [{{"name": "Fear", "lines": [{{"text": "...", "yellow": true}}]}}]}}],
  "directions": [{{"name": "Self-worth", "hook": "You pay everyone. Except yourself.", "why": "a few words"}}]}}"""
 
-SLIDES = """- 6 to 8 slides, usually 7. Slide 1 stops people. The last one says why to save it, tied to a moment, and has no quote. In between: the problem, why it happens, the turn, what to do, how to start.
+SLIDES = """- 6 to 8 slides, usually 7. Slide 1 stops people. The last one says why to save it, tied to a moment, and has no quote. (A closing slide with the logo and the usernames is added after it by itself: never write one.) In between: the problem, why it happens, the turn, what to do, how to start.
 - lines: the main text, 1 to 3 lines, each at most 24 letters with its spaces, together at most 10 words. Simple English. yellow: the part that carries it, true for at least one line and never for all when there are two or more.
 - key: true for exactly one slide, near the middle: the line to remember. It is all yellow, nobody is on it, and its text can be the biggest. lead: a few small words before the main text ("A builder thinks:"), nearly always "".
-- quote: on most of the slides between the first and the last, the real words behind that slide: at most 16 words, and a whole thought on its own, never half a sentence. null when there is none that truly fits. who is "host" or "guest": check it in the transcript.
+- quote: on most of the slides between the first and the last, the real words behind that slide: at most 16 words, and a whole thought on its own, never half a sentence. Where you leave words out of the middle, write … null when there is none that truly fits. who is "host" or "guest": check it in the transcript.
 - show: who is on the slide: "both", "host", "guest" or "none". Slide 1 shows both. {host} is on at least one more slide. Show the one whose quote it is.
 - stills: which picture of each person shown. Look at host.jpg and guest.jpg in this folder (each picture has its id above it) and take the expression that fits the words. Never one with closed eyes or a hand over the
   mouth, and a different one on every slide when there are enough. On a slide with both, one looks right and the other looks left, so they face each other.
@@ -134,7 +134,7 @@ Answer with one JSON block and nothing after it:
 {{"texts": [{{"name": "2 or 3 words: what this one does", "lines": [{{"text": "...", "yellow": true}}]}}], "note": "empty, or one short sentence when the direction can't be followed truthfully"}}
 ```"""
 
-LOOK = """Look at overview.jpg in this folder: the carousel you wrote, as it was drawn. slides.json is what it was drawn from, and transcript.txt what is said. Look at it as a stranger on a phone would, then check:
+LOOK = """Look at overview.jpg in this folder: the carousel you wrote, as it was drawn. slides.json is what it was drawn from, and transcript.txt what is said. The picture after your last slide, with only the logo and the usernames, is always the same: leave it out of this. Look at it as a stranger on a phone would, then check:
 1. Does the drawing on each slide say at a glance what the words say? Does it change in the right direction?
 2. Does the expression fit the words? Closed eyes, a hand over the mouth, somebody cut in half, or a head or hand smeared by movement: take another still (host.jpg, guest.jpg).
 3. On slide 1, do the two look at each other?

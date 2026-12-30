@@ -377,7 +377,7 @@ function Carousel({ c, s, d, open, onOpen }: { c: R; s: R; d: R; open: boolean; 
         <div className="mt-3 grid gap-5 lg:grid-cols-[minmax(0,460px)_minmax(0,1fr)]">
           <div>
             <div className="relative overflow-hidden rounded-2xl bg-black" onKeyDown={(e) => { if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1) }}>
-              <img src={fileUrl(x.file, false, v)} alt={`Slide ${at}: ${(x.lines as R[]).map((l) => l.text).join(' ')}`} className="w-full" />
+              <img src={fileUrl(x.file, false, v)} alt={x.end ? 'The last slide: our logo and usernames' : `Slide ${at}: ${(x.lines as R[]).map((l) => l.text).join(' ')}`} className="w-full" />
               <button type="button" aria-label="Previous slide" disabled={at === 1} onClick={() => step(-1)} className="absolute left-2 top-1/2 grid h-9 w-9 place-items-center rounded-full bg-white/90 text-black disabled:opacity-0"><ChevronLeft size={20} /></button>
               <button type="button" aria-label="Next slide" disabled={at === slides.length} onClick={() => step(1)} className="absolute right-2 top-1/2 grid h-9 w-9 place-items-center rounded-full bg-white/90 text-black disabled:opacity-0"><ChevronRight size={20} /></button>
             </div>
@@ -385,9 +385,9 @@ function Carousel({ c, s, d, open, onOpen }: { c: R; s: R; d: R; open: boolean; 
           </div>
           <div className="grid content-start gap-3">
             {c.care && <p className="rounded-xl bg-warn-bg px-3 py-2 text-[13px] text-warn-fg">Before you post it: {c.care}</p>}
-            {c.draft?.slides ? <Draft c={c} act={act} /> : atWork(c) ? null : edit ? <EditText c={c} n={at} act={act} onClose={() => setEdit(false)} />
+            {c.draft?.slides ? <Draft c={c} act={act} /> : atWork(c) ? null : x.end ? <p className="text-[13.5px] text-muted">Our logo and usernames. Every carousel ends with this slide.</p> : edit ? <EditText c={c} n={at} act={act} onClose={() => setEdit(false)} />
               : <button type="button" onClick={() => setEdit(true)} className={`${primary} justify-self-start`}><Pencil size={15} aria-hidden />Edit text</button>}
-            {!atWork(c) && <Pictures c={c} s={s} n={at} act={act} />}
+            {!atWork(c) && !x.end && <Pictures c={c} s={s} n={at} act={act} />}
             {c.versions.length > 1 && !atWork(c) && <Collapse summary={`Earlier versions (${c.versions.length})`}><ul className="space-y-1.5 text-[13.5px]">{[...(c.versions as R[])].reverse().map((w) => (
               <li key={w.n} className="flex items-center gap-2"><span className="min-w-0 flex-1">{w.why}</span>{w.n === c.shown ? <span className="text-muted">Shown now</span> : <button type="button" disabled={act.busy} onClick={() => act.run(`${url}/version`, { n: w.n })} className={btn}><RotateCcw size={13} aria-hidden />Go back to this</button>}</li>
             ))}</ul></Collapse>}

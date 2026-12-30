@@ -11,7 +11,7 @@ From the study of @figuringout.co, @thediaryofaceopodcast and our own page (30 D
 7. **One slide is the line to remember.** It is short enough to screenshot and makes sense alone.
 8. **Something to do.** The viewer can do it today, with a number, a time or a sentence to say.
 9. **What does well:** lists worth saving, questions to ask yourself, beliefs turned around, a mistake everybody makes. **What does badly:** the guest's life story, achievements, news about an industry.
-10. **The last slide says why to save it,** tied to a moment: "Save this post. Read it before you spend."
+10. **After the slides comes one with only our logo and our Instagram and YouTube usernames.** It is added by itself. **The last slide before it says why to save it,** tied to a moment: "Save this post. Read it before you spend."
 11. **Look at the broader thing as well.** Besides single points, package the episode: 5 secrets, 4 mistakes, 3 questions, 5 rules. Who the guest is can be the hook, always in a positive light: "5 money secrets a businessman's family won't tell you".
     Frame it like a lawyer who wants to win the case, with only true evidence: every item is something the guest really said.
 12. **Pictures are clear.** Never a head or a hand smeared by movement, never closed eyes, never a soft face.
@@ -21,6 +21,6 @@ From the study of @figuringout.co, @thediaryofaceopodcast and our own page (30 D
 - The main text is always in simple English.
 - What somebody said is quoted in the language they said it in, Hindi or English, always in Roman letters, never in Devanagari.
 - Every quote that isn't in English has its English meaning under it: what a friend would say it means, not word for word.
-- A quote is what was really said. It may be made shorter by leaving words out. It is never made better, never joined from two different places, and never given to the other person.
+- A quote is what was really said. It may be made shorter by leaving words out, and … then stands where they were. It is never made better, never joined from two different places, and never given to the other person.
 - A quote is a whole thought that somebody can read alone. It never stops halfway through a sentence ("If you believe that..."): take the part that says something, or another line.
 - The main text may go further than the quote in how it says it, never in what it claims.

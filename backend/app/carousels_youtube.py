@@ -302,6 +302,7 @@ class Window:
                 stopping.sleep(4)
         if self.info.get("live"):
             raise YouTubeProblem("This is a live video. Wait until it has ended.")
+        self.say("Starting the video. If YouTube shows an ad first, the work goes on by itself when the ad ends.")
         self._js("__pb.start()", 180)                    # before any jump; if it doesn't start, the first picture tries it again
 
     def transcript(self) -> list[dict]:

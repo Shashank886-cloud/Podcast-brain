@@ -114,8 +114,9 @@ def _face(im: Image.Image, box) -> float | None:
     a = np.asarray(im.convert("RGB"))[:, :, ::-1].copy()
     tall, wide = a.shape[:2]
     rows = cv2.FaceDetectorYN.create(str(cc.FACE_MODEL), "", (wide, tall), 0.75, 0.3, 50).detect(a)[1]
+    rows = [] if rows is None else list(rows)            # a list: each row stays the same object, so it can be told from the others
     x, y, w, h = box
-    mine = min(rows if rows is not None else [], key=lambda r: abs((r[0] + r[2] / 2) / wide - x - w / 2), default=None)
+    mine = min(rows, key=lambda r: abs((r[0] + r[2] / 2) / wide - x - w / 2), default=None)
     if mine is None or abs((mine[0] + mine[2] / 2) / wide - x - w / 2) > 0.7 * w or not 0.6 < mine[3] / tall / max(h, 1e-6) < 1.7:
         return None
     if any(r is not mine and r[3] >= 0.45 * mine[3] for r in rows):

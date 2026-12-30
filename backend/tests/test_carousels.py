@@ -364,3 +364,20 @@ def test_a_new_try_goes_on_with_the_pictures_it_has(tmp_path):
     assert len(cp.from_window(w, tmp_path, "clip", lambda k, n: None)) == 5
     w.lost, w.asked = False, -1000
     assert len(cp.from_window(w, tmp_path, "clip", lambda k, n: None)) == 44 and w.asked == -1000 + 39
+
+
+def test_the_same_face_alone_and_not_in_a_split_screen(monkeypatch):
+    import cv2
+    import numpy as np
+    from app import carousels_pictures as cp
+    im = Image.new("RGB", (960, 540), (120, 120, 120))
+    ImageDraw.Draw(im).ellipse((420, 180, 432, 192), fill=(0, 0, 0))
+
+    def row(x, h=200.0):
+        return [x, 100, 150, h, x + 45, 186, x + 105, 186, x + 75, 220, x + 50, 250, x + 100, 250, 0.9]
+    for rows, there in (([row(380)], True), ([row(380), row(30, 50.0)], True), ([row(380), row(700)], False), ([row(700)], False), (None, False)):
+        class Finder:
+            def detect(self, a, rows=rows):
+                return 1, None if rows is None else np.array(rows, np.float32)
+        monkeypatch.setattr(cv2.FaceDetectorYN, "create", lambda *a: Finder())
+        assert (cp._face(im, (380 / 960, 100 / 540, 150 / 960, 200 / 540)) is not None) == there

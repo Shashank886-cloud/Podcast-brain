@@ -1,0 +1,24 @@
+# How our carousels are written
+
+From the study of @figuringout.co, @thediaryofaceopodcast and our own page (30 December 2026), and what Shashank asked for after it.
+
+1. **The viewer's own problem comes first. The guest is the proof.** Somebody who has never heard of the guest must see their own life on slide 1. "You work hard. So why aren't you rich?" works. "Dr. X on wealth" doesn't.
+2. **One idea in one carousel.** If a slide would also fit in another carousel, take it out.
+3. **Think creatively about the way in.** Take what was said and ask: can this be steered towards mindset? towards self-worth? fear? habit? family? a belief turned around? What was said stays the same. Only the framing changes, and the framing has to make people curious.
+4. **Curiosity is a gap, not a riddle.** Slide 1 opens a question the viewer now wants answered. It never hides what the carousel is about, and never promises what the slides don't give.
+5. **Very few words.** One thought on a slide, in 3 to 9 words. Everyday words a class 8 student knows. No jargon, no slogans, no "unlock", "journey", "game-changer".
+6. **Every slide makes the next one needed.** Problem, why it happens, the turn, what to do, how to start.
+7. **One slide is the line to remember.** It is short enough to screenshot and makes sense alone.
+8. **Something to do.** The viewer can do it today, with a number, a time or a sentence to say.
+9. **What does well:** lists worth saving, questions to ask yourself, beliefs turned around, a mistake everybody makes. **What does badly:** the guest's life story, achievements, news about an industry.
+10. **The last slide says why to save it,** tied to a moment: "Save this post. Read it before you spend."
+11. **Look at the broader thing as well.** Besides single points, package the episode: 5 secrets, 4 mistakes, 3 questions, 5 rules. Who the guest is can be the hook, always in a positive light: "5 money secrets a businessman's family won't tell you".
+    Frame it like a lawyer who wants to win the case, with only true evidence: every item is something the guest really said.
+
+## Language
+
+- The main text is always in simple English.
+- What somebody said is quoted in the language they said it in, Hindi or English, always in Roman letters, never in Devanagari.
+- Every quote that isn't in English has its English meaning under it: what a friend would say it means, not word for word.
+- A quote is what was really said. It may be made shorter by leaving words out. It is never made better, never joined from two different places, and never given to the other person.
+- The main text may go further than the quote in how it says it, never in what it claims.

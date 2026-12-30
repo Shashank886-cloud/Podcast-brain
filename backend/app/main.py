@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from . import actions, change_request, derive, drive, search, store
 from . import episodes as new_episode
 from . import updates
-from . import activity, carousel_images, clip_covers, clip_covers_earlier, clip_covers_texts, crossep, episode_delete, guest_words, media, production_replace, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
+from . import activity, carousel_images, carousels, clip_covers, clip_covers_earlier, clip_covers_texts, crossep, episode_delete, guest_words, media, production_replace, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
 from .engine import auto as engine_auto, orchestration as engine_orch, production as engine_prod, settings as engine_settings
 from .engine import dryrun as engine_dryrun, merge as engine_merge, plan as engine_plan, runner as engine_runner
 
@@ -23,6 +23,7 @@ actions.register("merge_task", engine_merge.build_merge, engine_merge.after_conf
 engine_auto.resume_after_restart()
 crossep.recover()
 clip_covers.recover()
+carousels.recover()
 updates.start()
 from .config import ROOT, workspace_root
 
@@ -786,6 +787,145 @@ def _covers(fn, *a, **kw):
         return fn(*a, **kw)
     except clip_covers.CoverProblem as e:
         raise HTTPException(400, str(e))
+
+
+# ---- The Carousel Engine (app/carousels.py). Its problems are clip_covers.CoverProblem too, so _covers says them on the page.
+@app.get("/api/carousels")
+def carousels_status():
+    return carousels.status()
+
+
+@app.get("/api/carousels/setup")
+def carousels_setup_status(fresh: bool = False):
+    from . import carousels_setup
+    return carousels_setup.status(fresh)
+
+
+@app.post("/api/carousels/setup")
+def carousels_setup_allow(body: dict = Body(...)):
+    from . import carousels_setup
+    return _covers(carousels_setup.allow, body.get("allow") is True)
+
+
+@app.post("/api/carousels/videos")
+def carousels_add(body: dict = Body(...)):
+    return _covers(carousels.add, str(body.get("link") or ""), kind=str(body.get("kind") or "youtube"), size=str(body.get("size") or "clip"), guest=str(body.get("guest") or ""),
+                   direction=str(body.get("direction") or ""))
+
+
+@app.post("/api/carousels/stop")
+def carousels_stop():
+    return _covers(carousels.stop)
+
+
+@app.post("/api/carousels/videos/{sid}/again")
+def carousels_again(sid: str):
+    return _covers(carousels.again, sid)
+
+
+@app.post("/api/carousels/videos/{sid}/host")
+def carousels_host(sid: str, body: dict = Body(...)):
+    face = body.get("face")
+    return _covers(carousels.this_is_host, sid, face if isinstance(face, int) else None)
+
+
+@app.post("/api/carousels/videos/{sid}/guest")
+def carousels_guest(sid: str, body: dict = Body(...)):
+    return _covers(carousels.set_guest, sid, str(body.get("name") or ""))
+
+
+@app.post("/api/carousels/videos/{sid}/topics")
+def carousels_topics(sid: str, body: dict = Body(...)):
+    return _covers(carousels.more_topics, sid, str(body.get("direction") or ""))
+
+
+@app.post("/api/carousels/videos/{sid}/topics/{tid}/drop")
+def carousels_drop(sid: str, tid: str, body: dict = Body(...)):
+    return _covers(carousels.drop_topic, sid, tid, body.get("back") is True)
+
+
+@app.post("/api/carousels/videos/{sid}/topics/{tid}/make")
+def carousels_make(sid: str, tid: str, body: dict = Body(...)):
+    angle = body.get("angle")
+    return _covers(carousels.make, sid, tid, angle=angle if isinstance(angle, int) else None, direction=str(body.get("direction") or ""))
+
+
+@app.post("/api/carousels/remove/{xid}")
+def carousels_remove(xid: str):
+    return _covers(carousels.remove, xid)
+
+
+@app.get("/api/carousels/file")
+def carousels_file(path: str, small: bool = False):
+    try:
+        return FileResponse(carousels.small_copy(path) if small else carousels.file_path(path))
+    except clip_covers.CoverProblem as e:
+        raise HTTPException(404, str(e))
+
+
+@app.get("/api/carousels/learned")
+def carousels_learned():
+    from . import clip_covers_learning
+    return clip_covers_learning.page(carousels.book())
+
+
+@app.post("/api/carousels/learned")
+def carousels_learned_add(body: dict = Body(...)):
+    from . import clip_covers_learning
+    return _covers(clip_covers_learning.add, str(body.get("text") or ""), str(body.get("about") or "texts"), carousels.book())
+
+
+@app.post("/api/carousels/learned/now")
+def carousels_learned_now():
+    from . import clip_covers_learning
+    return _covers(clip_covers_learning.learn_now, carousels.book())
+
+
+@app.post("/api/carousels/learned/{pid}")
+def carousels_learned_edit(pid: str, body: dict = Body(...)):
+    from . import clip_covers_learning
+    return _covers(clip_covers_learning.edit, pid, text=None if body.get("text") is None else str(body["text"]), on=body.get("on") if isinstance(body.get("on"), bool) else None,
+                   remove=body.get("remove") is True, b=carousels.book())
+
+
+@app.post("/api/carousels/{cid}/again")
+def carousels_make_again(cid: str):
+    return _covers(carousels.make_again, cid)
+
+
+@app.post("/api/carousels/{cid}/slides/{n}/text")
+def carousels_text(cid: str, n: int, body: dict = Body(...)):
+    lines = body.get("lines") if isinstance(body.get("lines"), list) else []
+    return _covers(carousels.type_words, cid, n, lines=lines, quote=None if body.get("quote") is None else str(body["quote"]), english=str(body.get("english") or ""), name=str(body.get("name") or ""))
+
+
+@app.post("/api/carousels/{cid}/slides/{n}/picture")
+def carousels_picture(cid: str, n: int, body: dict = Body(...)):
+    return _covers(carousels.use_still, cid, n, str(body.get("who") or ""), str(body.get("still") or ""))
+
+
+@app.post("/api/carousels/{cid}/steer")
+def carousels_steer(cid: str, body: dict = Body(...)):
+    n = body.get("slide")
+    return _covers(carousels.steer, cid, str(body.get("direction") or ""), n=n if isinstance(n, int) else 0)
+
+
+@app.post("/api/carousels/{cid}/draft")
+def carousels_draft(cid: str, body: dict = Body(...)):
+    return _covers(carousels.use_draft, cid, body.get("use") is True)
+
+
+@app.post("/api/carousels/{cid}/version")
+def carousels_version(cid: str, body: dict = Body(...)):
+    n = body.get("n")
+    return _covers(carousels.go_to, cid, n if isinstance(n, int) else 0)
+
+
+@app.get("/api/carousels/{cid}/zip")
+def carousels_zip(cid: str):
+    data, name = _covers(carousels.as_zip, cid)
+    from urllib.parse import quote
+    return Response(data, media_type="application/zip", headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
 
 
 @app.get("/api/clip-covers")

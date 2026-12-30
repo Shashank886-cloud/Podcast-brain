@@ -29,6 +29,19 @@ ABOUT = {"texts": "Texts", "pictures": "Pictures", "faces": "Faces", "design": "
 _lock = threading.RLock()
 _now: dict = {"working": False, "failed_at": 0.0, "error": ""}
 
+
+class Book:
+    """One page of what was learned. Clip covers has this one; the Carousel Engine keeps its own (carousels.py), so what is liked on a thumbnail
+    is never taken for a rule about carousels."""
+
+    def __init__(self, folder, busy, prompt, about: dict, now: dict | None = None):
+        self.folder, self.busy, self.prompt, self.about = folder, busy, prompt, about
+        self.now = now if now is not None else {"working": False, "failed_at": 0.0, "error": ""}
+
+
+def _covers() -> Book:
+    return Book(cc.root, cc.busy, PROMPT, ABOUT, _now)
+
 PROMPT = """You keep the short list of what a podcast team likes on its thumbnails, so that the next ones need fewer changes.
 
 Read choices.json in this folder. "new" are the choices the team made since you last looked, oldest first, each with an id. "list" are the
@@ -54,89 +67,90 @@ Answer with one JSON block and nothing after it:
 ```"""
 
 
-def _path():
-    return cc.root() / "learned.json"
+def _path(b: Book | None = None):
+    return (b or _covers()).folder() / "learned.json"
 
 
-def load() -> dict:
-    d = {}
-    if _path().exists():
+def load(b: Book | None = None) -> dict:
+    d, path = {}, _path(b)
+    if path.exists():
         try:
-            d = json.loads(_path().read_text(encoding="utf-8"))
+            d = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):                   # unreadable: put aside, never written over
             try:
-                _path().replace(_path().with_name(f"learned-unreadable-{int(time.time())}.json"))
+                path.replace(path.with_name(f"learned-unreadable-{int(time.time())}.json"))
             except OSError:
                 pass
     d = d if isinstance(d, dict) else {}
     return {"choices": [], "preferences": [], "deleted": [], "learned_at": "", **d}
 
 
-def _save(d: dict) -> None:
+def _save(d: dict, b: Book | None = None) -> None:
     d["choices"] = d["choices"][-KEEP:]
     d["deleted"] = d["deleted"][-100:]
-    tmp = _path().with_suffix(".tmp")
+    tmp = _path(b).with_suffix(".tmp")
     tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(_path())
+    tmp.replace(_path(b))
 
 
 # ------------------------------------------------------------------ 1. what the team does
 
-def note(what: str, clip: str = "") -> None:
+def note(what: str, clip: str = "", b: Book | None = None) -> None:
     """One choice of the team's, in a plain sentence. It never gets in the way of what they were doing."""
     try:
         what = " ".join(str(what).split())[:700]
         with _lock:
-            d = load()
+            d = load(b)
             last = d["choices"][-1] if d["choices"] else {}
             if not what or (last.get("what"), last.get("clip")) == (what, clip):
                 return
             d["choices"].append({"id": "c" + uuid.uuid4().hex[:8], "at": cc.now(), "clip": clip, "what": what, "new": True})
-            _save(d)
-        maybe()
+            _save(d, b)
+        maybe(b)
     except Exception as e:  # noqa: BLE001
         cc._plain_error(e)
 
 
 # ------------------------------------------------------------------ 2. what it makes of that
 
-def maybe() -> None:
+def maybe(b: Book | None = None) -> None:
     """Learn from the latest choices, in the background, once there are enough and Claude has nothing else to do."""
-    if os.environ.get("PB_LEARN") == "off" or _now["working"] or time.time() - _now["failed_at"] < 600:
+    if os.environ.get("PB_LEARN") == "off" or (b := b or _covers()).now["working"] or time.time() - b.now["failed_at"] < 600:
         return
-    if sum(bool(x.get("new")) for x in load()["choices"]) >= ENOUGH and not cc.busy():
-        threading.Thread(target=learn, daemon=True).start()
+    if sum(bool(x.get("new")) for x in load(b)["choices"]) >= ENOUGH and not b.busy():
+        threading.Thread(target=learn, args=(b,), daemon=True).start()
 
 
-def learn() -> None:
+def learn(b: Book | None = None) -> None:
+    b = b or _covers()
     with _lock:
-        if _now["working"]:
+        if b.now["working"]:
             return
-        d = load()
+        d = load(b)
         new = [x for x in d["choices"] if x.get("new")][:80]
         if not new:
             return
-        _now.update(working=True, error="")
+        b.now.update(working=True, error="")
     try:
-        folder = cc.root() / "work" / "learning"
+        folder = b.folder() / "work" / "learning"
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "choices.json").write_text(json.dumps({
             "new": [{k: x[k] for k in ("id", "clip", "what")} for x in new],
             "list": [{k: p[k] for k in ("id", "text", "about")} for p in d["preferences"] if p["by"] == "bot"],
             "team": [p["text"] for p in d["preferences"] if p["by"] == "team"], "deleted": d["deleted"]}, ensure_ascii=False, indent=1), encoding="utf-8")
-        _put_in(cc._json(cc._ask(folder, PROMPT)), [x["id"] for x in new])
-        _now.update(failed_at=0.0)
+        _put_in(cc._json(cc._ask(folder, b.prompt)), [x["id"] for x in new], b)
+        b.now.update(failed_at=0.0)
     except Exception as e:  # noqa: BLE001 - the choices stay, and are read the next time
-        _now.update(failed_at=time.time(), error=cc._plain_error(e))
+        b.now.update(failed_at=time.time(), error=cc._plain_error(e))
     finally:
-        _now["working"] = False
+        b.now["working"] = False
 
 
-def _put_in(got, read: list[str]) -> None:
+def _put_in(got, read: list[str], b: Book | None = None) -> None:
     """Claude's answer into the list as it is now: the team may have changed it meanwhile."""
     got = got if isinstance(got, dict) else {}
     with _lock:
-        d = load()
+        d = load(b)
         gone = {cc.plain(x) for x in d["deleted"]}
         mine = {p["id"]: p for p in d["preferences"] if p["by"] == "bot"}
         for x in got.get("preferences") or []:
@@ -152,7 +166,7 @@ def _put_in(got, read: list[str]) -> None:
                 if p["by"] == "bot":
                     p.update(text=text, at=cc.now())
             elif shown and not x.get("id"):              # an id that isn't on the list any more: the team deleted or took it over
-                d["preferences"].append({"id": "p" + uuid.uuid4().hex[:8], "text": text, "about": x.get("about") if x.get("about") in ABOUT else "texts",
+                d["preferences"].append({"id": "p" + uuid.uuid4().hex[:8], "text": text, "about": x.get("about") if x.get("about") in (b or _covers()).about else "texts",
                                          "by": "bot", "on": None, "evidence": shown, "at": cc.now()})
         drop = {str(x) for x in got.get("drop") or []}
         d["preferences"] = [p for p in d["preferences"] if p["by"] == "team" or p["on"] is not None or p["id"] not in drop]
@@ -165,7 +179,7 @@ def _put_in(got, read: list[str]) -> None:
             if c["id"] in read:
                 c["new"] = False
         d["learned_at"] = cc.now()
-        _save(d)
+        _save(d, b)
 
 
 # ------------------------------------------------------------------ 3. using it
@@ -174,9 +188,9 @@ def used(p: dict) -> bool:
     return p["on"] if p.get("on") is not None else p["by"] == "team" or len(p["evidence"]) >= SURE
 
 
-def for_prompt(*about: str) -> str:
+def for_prompt(*about: str, b: Book | None = None) -> str:
     """The preferences in use, for a prompt; "" when there are none."""
-    mine = [p["text"] for p in load()["preferences"] if used(p) and (not about or p["about"] in about)]
+    mine = [p["text"] for p in load(b)["preferences"] if used(p) and (not about or p["about"] in about)]
     if not mine:
         return ""
     return ("\nWhat this team likes, learned from its earlier choices. Follow it wherever it fits this clip. What the editor asks for now comes first, and "
@@ -185,25 +199,27 @@ def for_prompt(*about: str) -> str:
 
 # ------------------------------------------------------------------ the page
 
-def page() -> dict:
-    d = load()
+def page(b: Book | None = None) -> dict:
+    b = b or _covers()
+    d = load(b)
     what = {x["id"]: x for x in d["choices"]}
     return {"preferences": [{**p, "used": used(p), "seen": len(p["evidence"]),
                              "because": [what[e]["what"] for e in p["evidence"] if e in what][-4:]} for p in reversed(d["preferences"])],
             "choices": [{k: x[k] for k in ("id", "at", "clip", "what")} for x in reversed(d["choices"][-60:])],
-            "waiting": sum(bool(x.get("new")) for x in d["choices"]), "about": ABOUT, "sure": SURE,
-            "learned_at": d["learned_at"], "working": _now["working"], "error": _now["error"]}
+            "waiting": sum(bool(x.get("new")) for x in d["choices"]), "about": b.about, "sure": SURE,
+            "learned_at": d["learned_at"], "working": b.now["working"], "error": b.now["error"]}
 
 
-def learn_now() -> dict:
-    if cc.busy():
+def learn_now(b: Book | None = None) -> dict:
+    b = b or _covers()
+    if b.busy():
         raise cc.CoverProblem("Claude is working on a clip. Try again when it has finished.")
-    if not any(x.get("new") for x in load()["choices"]):
+    if not any(x.get("new") for x in load(b)["choices"]):
         raise cc.CoverProblem("There is nothing new to learn from yet.")
-    if not _now["working"]:
-        threading.Thread(target=learn, daemon=True).start()
+    if not b.now["working"]:
+        threading.Thread(target=learn, args=(b,), daemon=True).start()
         time.sleep(0.2)
-    return page()
+    return page(b)
 
 
 def _text(text: str) -> str:
@@ -215,24 +231,24 @@ def _text(text: str) -> str:
     return text
 
 
-def add(text: str, about: str = "texts") -> dict:
+def add(text: str, about: str = "texts", b: Book | None = None) -> dict:
     text = _text(text)
     with _lock:
-        d = load()
+        d = load(b)
         if any(cc.plain(p["text"]) == cc.plain(text) for p in d["preferences"]):
             raise cc.CoverProblem("That is on the list already.")
         d["deleted"] = [x for x in d["deleted"] if cc.plain(x) != cc.plain(text)]
-        d["preferences"].append({"id": "p" + uuid.uuid4().hex[:8], "text": text, "about": about if about in ABOUT else "texts", "by": "team", "on": True,
+        d["preferences"].append({"id": "p" + uuid.uuid4().hex[:8], "text": text, "about": about if about in (b or _covers()).about else "texts", "by": "team", "on": True,
                                  "evidence": [], "at": cc.now()})
-        _save(d)
-    return page()
+        _save(d, b)
+    return page(b)
 
 
-def edit(pid: str, *, text: str | None = None, on: bool | None = None, remove: bool = False) -> dict:
+def edit(pid: str, *, text: str | None = None, on: bool | None = None, remove: bool = False, b: Book | None = None) -> dict:
     """The team puts one right, switches it on or off, or deletes it for good."""
     text = _text(text) if text is not None else None
     with _lock:
-        d = load()
+        d = load(b)
         p = next((p for p in d["preferences"] if p["id"] == pid), None)
         if not p:
             raise cc.CoverProblem("That one isn't on the list any more.")
@@ -244,5 +260,5 @@ def edit(pid: str, *, text: str | None = None, on: bool | None = None, remove: b
             p.update(text=text, by="team", on=True, at=cc.now())
         if on is not None and not remove:
             p["on"] = on
-        _save(d)
-    return page()
+        _save(d, b)
+    return page(b)

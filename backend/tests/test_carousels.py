@@ -1,0 +1,246 @@
+"""The Carousel Engine (app/carousels.py): a link in, every topic with its directions, carousels by guest. Shashank, 2026-12-30.
+
+Claude, the pictures and the transcript are canned here; the YouTube window has its own test with a stand-in page (test_carousels_youtube.py)."""
+import json
+import re
+import zipfile
+import io
+
+import pytest
+from PIL import Image, ImageDraw
+
+SAID = ["Salary aati hai aur hum kharch kar dete hain", "bach gaye toh invest karenge", "lekin bachte hain hi nahi", "uska ek hissa pehle din nikaal do", "pehle hi din uska das percent",
+        "kharche ki aadatein nahi paalni", "ye humein bachpan se sikhaya jaata hai", "main business family se hoon", "hisaab roz likhna hai", "udhaar lekar kuch mat kharido"]
+
+
+def topic(name="Invest first", **kw):
+    return {"kind": "point", "name": name, "point": "Take the money out first.", "start": "0:10", "end": "0:40", "score": 9, "why": "Everybody runs out.",
+            "quote": {"who": "guest", "words": "Uska ek hissa pehle din nikaal do.", "english": "Take out one part on day one.", "from": SAID[3]},
+            "angles": [{"name": "Mindset", "hook": ["You work hard.", "So why aren't you rich?"], "why": "x"}, {"name": "Fear", "hook": ["Where did it all go?"], "why": "x"}], **kw}
+
+
+def listed(items=(8, 9, 3), n=3):
+    return topic("Family money rules", kind="list", care="Ask the guest whether the word is fine.", items=[{"text": f"Rule {i}", "at": "0:20", "from": SAID[i] if i < len(SAID) else "never said by anyone at all"} for i in items],
+                 angles=[{"name": "Who they are", "hook": [f"{n} family money secrets"], "why": "x"}])
+
+
+def slide(text="Your money leaves first.", **kw):
+    return {"lead": "", "lines": [{"text": text, "yellow": True}], "key": False, "quote": None, "show": "none", "stills": {}, "pieces": [{"thing": "head", "amount": 0.5, "label": "Day 1", "change": "out"}],
+            "others": [{"name": "Fear", "lines": [{"text": "Where did it go?", "yellow": True}]}], **kw}
+
+
+def deck(first="You work hard.", **kw):
+    q = topic()["quote"]
+    return {"visual": "a head", "slides": [slide(first, show="both"), slide("It is gone by day 30.", show="guest"), slide("Pay yourself first.", key=True, quote=q), slide("Start with 10%.", show="host"),
+                                           slide("Save this post.")], "directions": [{"name": "Self-worth", "hook": "You pay everyone. Except you.", "why": "x"}], **kw}
+
+
+@pytest.fixture()
+def ce(tmp_path, monkeypatch):
+    ws = tmp_path / "ws"
+    (ws / "Podcast Brain").mkdir(parents=True)
+    for k, v in {"PB_WORKSPACE": ws, "PB_SETTINGS": tmp_path / "s.json", "PB_TOOLS": tmp_path / "t.json"}.items():
+        monkeypatch.setenv(k, str(v))
+    from app import carousels, carousels_pictures, carousels_youtube, clip_covers, clip_covers_learning
+    answers, asked = [], []
+
+    def ask(folder, text):
+        asked.append(text)
+        if text.startswith("Look at overview.jpg"):
+            return '{"good": true}'
+        assert answers, "No answer ready for: " + text[:200]
+        return "```json\n" + json.dumps(answers.pop(0)) + "\n```"
+    monkeypatch.setattr(clip_covers, "_ask", ask)
+    monkeypatch.setattr(clip_covers_learning, "maybe", lambda *a, **k: None)
+    said = [{"start": 4.0 * i, "end": 4.0 * i + 4, "text": t} for i, t in enumerate(SAID)]
+
+    class Window:
+        def __init__(self, vid, profile, say=None):
+            self.info = {"title": "Money talk", "channel": "The show", "seconds": 40}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            pass
+
+        def transcript(self):
+            return said
+
+        def still(self, *a):
+            return True
+
+    def find(frames, grab, d, **kw):
+        out = {"known": ""}
+        for who, turns in (("host", (-0.4, 0.4)), ("guest", (-0.4, 0.4))):
+            out[who] = []
+            for k, turn in enumerate(turns):
+                im = Image.new("RGBA", (900, 700), (0, 0, 0, 0))
+                ImageDraw.Draw(im).ellipse((350, 80, 550, 330), fill=(180, 140, 120, 255))
+                ImageDraw.Draw(im).rectangle((250, 330, 650, 700), fill=(40, 60, 90, 255))
+                im.save(d / f"{who[0]}{k}.png")
+                im.convert("RGB").save(d / f"{who[0]}{k}.jpg")
+                out[who].append({"id": f"{who[0]}{k}", "t": k, "file": f"{who[0]}{k}.jpg", "cut": f"{who[0]}{k}.png", "face": [0.39, 0.12, 0.22, 0.35], "turn": turn})
+        return out
+    monkeypatch.setattr(carousels_youtube, "Window", Window)
+    monkeypatch.setattr(carousels_youtube, "try_out", lambda profile: None)
+    monkeypatch.setattr(carousels_pictures, "from_window", lambda *a: [])
+    monkeypatch.setattr(carousels_pictures, "find", find)
+    carousels._queue.clear()
+    carousels._worker.update(thread=None, at=None)
+    carousels.answers, carousels.asked, carousels.said = answers, asked, said
+    from app import carousels_setup
+    carousels_setup.allow()
+    return carousels
+
+
+LINK = "https://www.youtube.com/watch?v=abcdefghijk"
+
+
+def read(ce, *topics, **kw):
+    ce.answers.append({"topics": list(topics) or [topic()]})
+    return ce.add(LINK, guest=kw.pop("guest", "Dr. X"), background=False, **kw)["sources"][0]
+
+
+def made(ce, first="You work hard.", **kw):
+    s = read(ce)
+    ce.answers.append(deck(first))
+    return ce.make(s["id"], s["topics"][0]["id"], background=False, **kw)["guests"][0]["carousels"][0]
+
+
+def test_nothing_opens_youtube_before_somebody_allowed_it(ce):
+    from app import carousels_setup
+    carousels_setup.allow(False)
+    with pytest.raises(ce.CarouselProblem, match="allowed"):
+        ce.add(LINK, background=False)
+    assert not next(s for s in carousels_setup.status()["steps"] if s["id"] == "youtube")["ok"]
+
+
+def test_topics_come_with_directions_and_nothing_is_made_yet(ce):
+    s = read(ce)
+    assert [a["name"] for a in s["topics"][0]["angles"]] == ["Mindset", "Fear"] and s["topics"][0]["quote"]["words"]
+    assert ce.status()["guests"] == [] and s["status"] == "ready"
+
+
+def test_a_quote_nobody_said_never_gets_through(ce):
+    bad = topic("Made up")
+    bad["quote"] = {**bad["quote"], "from": "crypto will make you a billionaire tomorrow morning"}
+    s = read(ce, topic(), topic("Also real"), bad)
+    assert [t["name"] for t in s["topics"]] == ["Invest first", "Also real"]
+
+
+def test_a_list_counts_only_what_was_really_said(ce):
+    """"5 money secrets": an item that isn't in the video goes, and the number on slide 1 goes down with it."""
+    t = next(t for t in read(ce, topic(), listed((8, 9, 3, 99), 4))["topics"] if t["kind"] == "list")
+    assert len(t["items"]) == 3 and t["angles"][0]["hook"] == ["3 family money secrets"] and t["care"]
+
+
+def test_a_list_gets_one_numbered_slide_for_each_item(ce):
+    s = read(ce, listed())
+    d = deck("3 money secrets")
+    d["slides"] = [d["slides"][0]] + [slide(f"Rule number {k}.", lead=str(k), key=k == 2, show="host" if k == 1 else "none") for k in (1, 2, 3)] + [slide("Save this post.")]
+    wrong = {**d, "slides": d["slides"][:3] + d["slides"][4:]}
+    ce.answers += [wrong, d]
+    c = ce.make(s["id"], s["topics"][0]["id"], background=False)["guests"][0]["carousels"][0]
+    assert [x["lead"] for x in c["slides"]] == ["", "1", "2", "3", ""] and "leads 1 to 3" in " ".join(ce.asked)
+
+
+def test_a_whole_podcast_is_read_in_parts_and_then_compared(ce, monkeypatch):
+    monkeypatch.setattr(ce, "PART_S", 10)
+    monkeypatch.setattr(ce, "OVERLAP_S", 2)
+    def ask(folder, text):
+        ce.asked.append(text)
+        got = [listed()] if text.startswith("You find LIST") else [topic("Invest first", score=6)] if text.startswith("Several readers") else None
+        if got is None:                                       # a reader quotes from its own part
+            t, line = topic(f"T{len(ce.asked)}"), (folder / re.search(r"part_\d+\.txt", text)[0]).read_text("utf-8").splitlines()[1].split("] ")[1]
+            got = [{**t, "quote": {**t["quote"], "from": line}}]
+        return "```json\n" + json.dumps({"topics": got}) + "\n```"
+    monkeypatch.setattr(ce.cc, "_ask", ask)
+    s = ce.add(LINK, size="whole", background=False)["sources"][0]
+    assert {t["name"] for t in s["topics"]} == {"Invest first", "Family money rules"}
+    assert sum(a.startswith("You find the topics") for a in ce.asked) >= 3
+
+
+def test_a_carousel_is_kept_by_guest_in_a_folder_of_its_own(ce):
+    c = made(ce)
+    d = ce.saved_dir() / "Dr. X" / "Invest first"
+    assert c["status"] == "ready", c["message"]
+    assert sorted(p.name for p in d.iterdir()) == [f"Slide {k}.png" for k in range(1, 6)]
+    assert Image.open(d / "Slide 1.png").size == (1080, 1350)
+    s = ce.load()["sources"][0]
+    ce.set_guest(s["id"], "Dr. Y")
+    assert (ce.saved_dir() / "Dr. Y" / "Invest first" / "Slide 5.png").exists() and not (ce.saved_dir() / "Dr. X").exists()
+
+
+def test_two_on_a_slide_look_at_each_other_and_the_host_is_on_slide_1(ce):
+    st = made(ce)["slides"][0]
+    assert st["show"] == "both"
+    turn = {x["id"]: x["turn"] for v in ce.load()["sources"][0]["stills"].values() for x in v}
+    assert turn[st["stills"]["guest"]] * turn[st["stills"]["host"]] < 0
+
+
+def test_ones_own_direction_reaches_claude(ce):
+    made(ce, direction="include mindset")
+    assert any("include mindset" in a and a.startswith("You write one") for a in ce.asked)
+
+
+def test_edit_text_types_words_and_goes_back(ce):
+    c = made(ce)
+    ce.type_words(c["id"], 2, lines=[{"text": "Gone by day 20.", "yellow": True}])
+    now = ce.status()["guests"][0]["carousels"][0]
+    assert now["slides"][1]["lines"][0]["text"] == "Gone by day 20." and len(now["versions"]) == 2
+    back = ce.go_to(c["id"], 1)["guests"][0]["carousels"][0]
+    assert back["slides"][1]["lines"][0]["text"] == "It is gone by day 30."
+    with pytest.raises(ce.CarouselProblem, match="English"):
+        ce.type_words(c["id"], 2, lines=[{"text": "पैसा"}])
+
+
+def test_steering_the_whole_carousel_is_read_first_and_drawn_only_after_a_yes(ce):
+    c = made(ce)
+    ce.answers.append(deck("Your mind spends first.", note="All of it follows mindset now."))
+    now = ce.steer(c["id"], "include mindset", background=False)["guests"][0]["carousels"][0]
+    assert now["draft"]["slides"] and now["slides"][0]["lines"][0]["text"] == "You work hard." and len(now["versions"]) == 1
+    now = ce.use_draft(c["id"])["guests"][0]["carousels"][0]
+    assert now["slides"][0]["lines"][0]["text"] == "Your mind spends first." and not now["draft"]
+
+
+def test_steering_one_slide_gives_texts_to_pick_from(ce):
+    c = made(ce)
+    ce.answers.append({"texts": [{"name": "Mindset", "lines": [{"text": "Your mind spent it.", "yellow": True}]}, {"name": "Too long", "lines": [{"text": "x" * 50}]}], "note": ""})
+    now = ce.steer(c["id"], "mindset", n=2, background=False)["guests"][0]["carousels"][0]
+    assert [t["name"] for t in now["draft"]["texts"]] == ["Mindset"]
+
+
+def test_it_learns_from_the_choices(ce):
+    c = made(ce)
+    s = ce.load()["sources"][0]
+    ce.drop_topic(s["id"], s["topics"][0]["id"])
+    ce.as_zip(c["id"])
+    from app import clip_covers_learning as learning
+    said = " ".join(x["what"] for x in learning.load(ce.book())["choices"])
+    assert "Picked the topic" in said and "Said no to the topic" in said and "Downloaded" in said
+    assert not learning.load()["choices"]                         # and Clip covers keeps its own list
+
+
+def test_download_and_delete(ce):
+    c = made(ce)
+    data, name = ce.as_zip(c["id"])
+    assert name == "Invest first.zip" and len(zipfile.ZipFile(io.BytesIO(data)).namelist()) == 5
+    with pytest.raises(ce.CarouselProblem, match="Delete those first"):
+        ce.remove(c["source"])
+    ce.remove(c["id"])
+    assert not (ce.saved_dir() / "Dr. X").exists()
+
+
+def test_a_failed_video_says_why_and_can_be_tried_again(ce):
+    s = ce.add(LINK, background=False)["sources"][0] if ce.answers.append({"topics": []}) is None else None
+    assert s["status"] == "failed" and "no topic" in s["message"]
+    ce.answers.append({"topics": [topic()]})
+    assert ce.again(s["id"], background=False)["sources"][0]["status"] == "ready"
+
+
+def test_what_was_running_when_it_closed_can_be_started_again(ce):
+    s = read(ce)
+    ce._update(s["id"], status="working")
+    ce.recover()
+    assert ce.get(s["id"])["status"] == "ready" and "closed" in ce.get(s["id"])["message"]

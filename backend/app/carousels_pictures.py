@@ -3,7 +3,9 @@
 It knows people the way Clip covers does (clip_covers_stills.py: the faces are remembered on this computer only). What is its own:
 - a YouTube video isn't a file here, so small stills are taken all through it first and only the chosen ones full size;
 - slide 1 shows both, and Shashank, 2026-12-30: "they should at least look like they're facing each other". So besides the best stills there are always
-  some of each looking to either side, when the video has them."""
+  some of each looking to either side, when the video has them;
+- nobody is caught moving. Shashank, 2026-12-30: "make sure it's not hazy. Like the head is moving or the hand is moving." So around each chosen
+  moment it looks for the instant at which the person holds still (_still_moment), and a face that is soft all the same is left out (_clear)."""
 from __future__ import annotations
 
 import json
@@ -20,6 +22,8 @@ SMALL = 540          # px high: stills that are only looked at
 MANY = {"clip": 44, "whole": 84}
 WANT = 9             # stills of one person, and up to TURNS more looking to each side
 TURNS = 3
+NEAR = (0.0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6)     # s around a chosen moment
+CALM, MOVING = 0.005, 0.015                      # share of the person that changes within a tenth of a second: holds still; smeared
 FULL = 1900          # px on the long side: 1080p
 
 
@@ -44,9 +48,10 @@ def from_window(w, d: Path, size: str, told) -> list[tuple[float, Path]]:
     return out
 
 
-def find(frames: list, grab, d: Path, *, height: int, host_there: bool = True) -> dict:
+def find(frames: list, grab, d: Path, *, height: int, host_there: bool = True, small=None) -> dict:
     """{"host": [still...], "guest": [...], "known": the guest's name if this computer remembers the face}. grab(t, file) takes one full size.
-    Raises cs.AskWho the first time, when nobody has said yet who the host is."""
+    small(t, file) takes a small one, when
+    that is quicker. Raises cs.AskWho the first time, when nobody has said yet who the host is."""
     eyes = cs._Eyes()
     cs._learn_from_photos(eyes)
     faces = cs._seen(frames, eyes)
@@ -62,7 +67,7 @@ def find(frames: list, grab, d: Path, *, height: int, host_there: bool = True) -
     mine, theirs = (sorted(x, key=lambda f: f["t"]) for x in (mine, theirs))
     for who, some in (("host", mine), ("guest", theirs)):
         talk = cs._in_the_talk(some, theirs if who == "host" else [])
-        out[who] = _cut(_choose(talk, height), grab, d, who) if talk else []
+        out[who] = _cut(_choose(talk, height), grab, d, who, small) if talk else []
     return out
 
 
@@ -76,26 +81,91 @@ def _choose(faces: list[dict], height: int) -> list[dict]:
     return picks
 
 
-def _cut(picks: list[dict], grab, d: Path, who: str) -> list[dict]:
-    """Full-size stills with the person cut out, their face and which way it looks."""
+def _moved(a: Path, b: Path, box) -> float | None:
+    """How much of a person changes between two pictures taken a moment apart: head, hands and all. None: it isn't the same shot."""
+    import cv2  # noqa: PLC0415
+    import numpy as np  # noqa: PLC0415
+    with Image.open(a) as x, Image.open(b) as y:
+        w = 640
+        one, two = (np.asarray(im.convert("L").resize((w, round(w * x.height / x.width))), np.uint8) for im in (x, y))
+    h = one.shape[0]
+    fx, fy, fw, fh = box
+    x0, x1, y0 = int(max(0, (fx - 1.6 * fw) * w)), int(min(w, (fx + 2.6 * fw) * w)), int(max(0, (fy - 0.4 * fh) * h))
+    diff = cv2.absdiff(cv2.GaussianBlur(one, (3, 3), 0), cv2.GaussianBlur(two, (3, 3), 0))
+    if float((diff > 25).mean()) > 0.35:                 # the picture cut to another camera
+        return None
+    return float((diff[y0:, x0:x1] > 14).mean())
+
+
+def _still_moment(f: dict, grab, d: Path) -> float | None:
+    """The instant near f["t"] at which this person holds still, in the same shot. None when they are moving all the time."""
+    best, a, b = None, d / "near-a.jpg", d / "near-b.jpg"
+    x, y, w, h = f["box"]
+    try:
+        for by in NEAR:
+            stopping.check()
+            t = max(0.0, f["t"] + by)
+            if not (grab(t, a) and grab(t + 0.1, b)):
+                continue
+            with Image.open(a) as im:
+                now = cc.face_box(im)
+            if not now or abs(now[0] + now[2] / 2 - x - w / 2) > 0.7 * w or not 0.6 < now[3] / max(h, 1e-6) < 1.7:
+                continue                                 # somebody else, or another camera
+            m = _moved(a, b, now)
+            if m is not None and (best is None or m < best[0]):
+                best = (m, t)
+            if best and best[0] <= CALM:
+                break
+    finally:
+        a.unlink(missing_ok=True)
+        b.unlink(missing_ok=True)
+    return best[1] if best and best[0] <= MOVING else None
+
+
+def _crisp(im: Image.Image, face) -> float:
+    """How sharp the face is, whatever its size in the picture."""
+    import cv2  # noqa: PLC0415
+    import numpy as np  # noqa: PLC0415
+    x, y, w, h = face
+    part = im.convert("L").crop((int(x * im.width), int(y * im.height), int((x + w) * im.width), int((y + h) * im.height)))
+    return float(cv2.Laplacian(np.asarray(part.resize((200, max(20, round(200 * part.height / max(1, part.width)))), Image.Resampling.LANCZOS)), cv2.CV_64F).var())
+
+
+def _clear(stills: list[dict], d: Path) -> list[dict]:
+    """Without those whose face is much softer than this person's others."""
+    if len(stills) < 3:
+        return stills
+    mid = sorted(s["crisp"] for s in stills)[len(stills) // 2]
+    keep = [s for s in stills if s["crisp"] >= 0.55 * mid]
+    for s in stills:
+        if s not in keep:
+            (d / s["file"]).unlink(missing_ok=True)
+            (d / s["cut"]).unlink(missing_ok=True)
+    return keep
+
+
+def _cut(picks: list[dict], grab, d: Path, who: str, small=None) -> list[dict]:
+    """Full-size stills of moments at which the person holds still, with the person cut out, their face and which way it looks."""
     out = []
     for f in picks:
         stopping.check()
         sid = who[0] + uuid.uuid4().hex[:7]
         src = d / f"{sid}.jpg"
-        if not grab(f["t"], src):
+        at = _still_moment(f, small or grab, d)
+        if at is None or not grab(at, src):
             continue
         was = sharp(src)
         with Image.open(src) as im:
             face, seen, size = cc.face_box(im), cc._find_face(im), list(im.size)
+            whole = im.convert("RGB")
         man = cc.cutout_file(src) if face else None
         if man is None:
             src.unlink(missing_ok=True)
             continue
         man.save(d / f"{sid}.png")
-        out.append({"id": sid, "t": round(f["t"], 1), "file": src.name, "cut": f"{sid}.png", "size": size, "was": was, "face": [round(float(v), 4) for v in face],
+        out.append({"id": sid, "t": round(at, 1), "crisp": round(_crisp(whole, face), 1), "file": src.name, "cut": f"{sid}.png", "size": size, "was": was, "face": [round(float(v), 4) for v in face],
                     "turn": round(cc.head_turn(seen[0]), 2) if seen else 0.0})
-    return out
+    return _clear(out, d)
 
 
 def sharp(f: Path) -> int:

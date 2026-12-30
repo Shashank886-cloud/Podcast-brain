@@ -136,7 +136,7 @@ Answer with one JSON block and nothing after it:
 
 LOOK = """Look at overview.jpg in this folder: the carousel you wrote, as it was drawn. slides.json is what it was drawn from, and transcript.txt what is said. Look at it as a stranger on a phone would, then check:
 1. Does the drawing on each slide say at a glance what the words say? Does it change in the right direction?
-2. Does the expression fit the words? Closed eyes, a hand over the mouth or somebody cut in half: take another still (host.jpg, guest.jpg).
+2. Does the expression fit the words? Closed eyes, a hand over the mouth, somebody cut in half, or a head or hand smeared by movement: take another still (host.jpg, guest.jpg).
 3. On slide 1, do the two look at each other?
 4. Compare every quote with its "from": the same words in Roman letters, nothing added, the right person. Is the English what it means? Does it end as a whole thought? If it breaks off halfway, take the words that finish it, or another real line.
 5. Is any main text weak, unclear, or one that promises what the slides don't give?

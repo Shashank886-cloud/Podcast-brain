@@ -297,3 +297,28 @@ def test_a_soft_still_is_enlarged(tmp_path):
     f = tmp_path / "a.jpg"
     Image.new("RGB", (854, 480), (90, 60, 40)).save(f)
     assert cp.sharp(f) == 480 and max(Image.open(f).size) == 1920 and cp.sharp(f) == 0
+
+
+def test_a_moving_person_is_not_a_picture(tmp_path, monkeypatch):
+    """Head and hands: the instant at which they hold still is taken, and nobody who never does."""
+    from app import carousels_pictures as cp
+    monkeypatch.setattr(cp.cc, "face_box", lambda im: (0.4, 0.2, 0.15, 0.3))
+
+    def shot(moving):
+        def grab(t, f):
+            im = Image.new("RGB", (960, 540), (40, 40, 60))
+            x = 400 + (900 * t if moving(t) else 0) % 120
+            ImageDraw.Draw(im).rectangle((x, 330, x + 90, 430), fill=(210, 170, 140))
+            im.save(f)
+            return True
+        return grab
+    f = {"t": 10.0, "box": [0.4, 0.2, 0.15, 0.3]}
+    assert cp._still_moment(f, shot(lambda t: False), tmp_path) == 10.0
+    assert cp._still_moment(f, shot(lambda t: t < 10.4), tmp_path) == 10.5
+    assert cp._still_moment(f, shot(lambda t: True), tmp_path) is None and not list(tmp_path.glob("near-*"))
+
+
+def test_a_soft_face_among_sharp_ones_is_left_out(tmp_path):
+    from app import carousels_pictures as cp
+    some = [{"id": str(k), "crisp": c, "file": f"{k}.jpg", "cut": f"{k}.png"} for k, c in enumerate((300, 280, 90, 310))]
+    assert [x["id"] for x in cp._clear(some, tmp_path)] == ["0", "1", "3"]

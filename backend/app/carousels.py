@@ -358,7 +358,7 @@ def _read_youtube(sid: str, d: Path) -> None:
         def look():
             frames = pictures.from_window(w, small, s["size"], lambda k, n: _say(sid, f"Taking pictures from the video ({k + 1} of {n})." + ("" if get(sid)["topics"] else " Claude is choosing the topics meanwhile…")))
             _say(sid, "Choosing the best pictures of both…")
-            got = pictures.find(frames, lambda t, f: w.still(t, f, 1080), d, height=1080, host_there=not s.get("host_absent"))
+            got = pictures.find(frames, lambda t, f: w.still(t, f, 1080), d, height=1080, host_there=not s.get("host_absent"), small=lambda t, f: w.still(t, f, pictures.SMALL))
             if w.lost and not (got["host"] or got["guest"]):
                 raise CarouselProblem("The video stopped loading in the YouTube window, so there are no pictures yet. The topics are kept. Check the internet connection and press Try again.")
             return got

@@ -53,6 +53,42 @@ def test_the_window_reads_the_transcript_and_takes_a_still(window, tmp_path):
     assert Image.open(tmp_path / "s.jpg").size == (320, 180) and p.poll() is not None
 
 
+STUCK = "Object.defineProperty(document.querySelector('video'), 'readyState', { get: () => 0 }), 1"
+
+
+def test_a_video_that_stops_loading_is_opened_again(window, tmp_path, monkeypatch):
+    with window() as w:
+        w._js(STUCK)
+        assert w.still(2, tmp_path / "s.jpg", 180) and not w.lost and w.opened == 0
+        go = w._go
+        monkeypatch.setattr(w, "_go", lambda: (go(), w._js(STUCK)))
+        w._js(STUCK)
+        assert not w.still(3, tmp_path / "black.jpg", 180) and w.lost and not (tmp_path / "black.jpg").exists()
+
+
+def test_without_1080p_it_takes_what_there_is_and_says_so(window, tmp_path, monkeypatch):
+    with window() as w:
+        w.patience = 1000
+        goes, go = [], w._go
+        monkeypatch.setattr(w, "_go", lambda: (goes.append(1), go()))
+        assert w.still(2, tmp_path / "a.jpg", 1080) and w.still(3, tmp_path / "b.jpg", 1080)
+        assert w.low == 360 and goes == [1] and not w.lost
+        assert '1080' in w._js("localStorage.getItem('yt-player-quality')")
+
+
+def test_the_pictures_so_far_are_enough(tmp_path):
+    from app import carousels_pictures as cp
+
+    class W:
+        info, lost, n = {"seconds": 600}, False, 0
+
+        def still(self, t, f, tall):
+            self.n += 1
+            self.lost = self.n > 5
+            return not self.lost
+    assert len(cp.from_window(W(), tmp_path / "x", "whole", lambda k, n: None)) == 5
+
+
 def test_allowing_it_opens_youtube_once(window, tmp_path):
     from app import carousels_youtube as yt
     yt.try_out(tmp_path / "profile2")

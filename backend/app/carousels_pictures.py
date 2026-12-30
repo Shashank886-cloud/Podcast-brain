@@ -10,7 +10,7 @@ import json
 import uuid
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 from . import clip_covers as cc
 from . import clip_covers_stills as cs
@@ -20,6 +20,7 @@ SMALL = 540          # px high: stills that are only looked at
 MANY = {"clip": 44, "whole": 84}
 WANT = 9             # stills of one person, and up to TURNS more looking to each side
 TURNS = 3
+FULL = 1900          # px on the long side: 1080p
 
 
 def _times(length: float, n: int) -> list[float]:
@@ -38,6 +39,8 @@ def from_window(w, d: Path, size: str, told) -> list[tuple[float, Path]]:
         f = d / f"f{k:05d}.jpg"
         if w.still(t, f, SMALL):
             out.append((t, f))
+        elif w.lost:                                     # the video doesn't load any more: go on with what there is
+            break
     return out
 
 
@@ -82,16 +85,29 @@ def _cut(picks: list[dict], grab, d: Path, who: str) -> list[dict]:
         src = d / f"{sid}.jpg"
         if not grab(f["t"], src):
             continue
+        was = sharp(src)
         with Image.open(src) as im:
-            face, seen = cc.face_box(im), cc._find_face(im)
+            face, seen, size = cc.face_box(im), cc._find_face(im), list(im.size)
         man = cc.cutout_file(src) if face else None
         if man is None:
             src.unlink(missing_ok=True)
             continue
         man.save(d / f"{sid}.png")
-        out.append({"id": sid, "t": round(f["t"], 1), "file": src.name, "cut": f"{sid}.png", "face": [round(float(v), 4) for v in face],
+        out.append({"id": sid, "t": round(f["t"], 1), "file": src.name, "cut": f"{sid}.png", "size": size, "was": was, "face": [round(float(v), 4) for v in face],
                     "turn": round(cc.head_turn(seen[0]), 2) if seen else 0.0})
     return out
+
+
+def sharp(f: Path) -> int:
+    """A still that isn't 1080p is enlarged to it. Its height before that, or 0. Enlarging adds no detail and leaves the face as it is."""
+    with Image.open(f) as im:
+        w, h = im.size
+        if max(w, h) >= FULL:
+            return 0
+        k = 1920 / max(w, h)
+        big = im.convert("RGB").resize((round(w * k), round(h * k)), Image.Resampling.LANCZOS)
+    big.filter(ImageFilter.UnsharpMask(radius=1.1 * k, percent=70, threshold=2)).save(f, quality=95)
+    return h
 
 
 def _portrait(f: dict, frames: list, dest: Path) -> None:

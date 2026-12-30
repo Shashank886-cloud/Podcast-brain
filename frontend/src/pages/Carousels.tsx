@@ -194,6 +194,7 @@ function Video({ s, d }: { s: R; d: R }) {
               : <form className="flex gap-1.5" onSubmit={async (e) => { e.preventDefault(); if (await act.run(`${url}/guest`, { name })) setName(null) }}>
                 <input autoFocus aria-label="Guest's name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} className={`${field} py-1`} />
                 <button type="submit" disabled={act.busy || !name.trim()} className={btn}>Save</button></form>}
+            {topics.length > 0 && !atWork(s) && <button type="button" disabled={act.busy} onClick={() => act.run(`${url}/again`, { pictures: true })} className={btn}><RefreshCw size={13} aria-hidden />Take new pictures</button>}
             {!s.carousels && !atWork(s) && <button type="button" disabled={act.busy} onClick={() => act.run(`/api/carousels/remove/${s.id}`)} className={btn} aria-label="Remove this video"><Trash2 size={13} aria-hidden /></button>}
           </div>
         </div>

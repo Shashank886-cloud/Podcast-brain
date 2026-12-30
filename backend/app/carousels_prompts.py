@@ -82,7 +82,7 @@ SLIDE_SHAPE = """{{"visual": "what the drawing is and how it changes from the fi
 SLIDES = """- 6 to 8 slides, usually 7. Slide 1 stops people. The last one says why to save it, tied to a moment, and has no quote. In between: the problem, why it happens, the turn, what to do, how to start.
 - lines: the main text, 1 to 3 lines, each at most 24 letters with its spaces, together at most 10 words. Simple English. yellow: the part that carries it, true for at least one line and never for all when there are two or more.
 - key: true for exactly one slide, near the middle: the line to remember. It is all yellow, nobody is on it, and its text can be the biggest. lead: a few small words before the main text ("A builder thinks:"), nearly always "".
-- quote: on most of the slides between the first and the last, the real words behind that slide: at most 16 words. null when there is none that truly fits. who is "host" or "guest": check it in the transcript.
+- quote: on most of the slides between the first and the last, the real words behind that slide: at most 16 words, and a whole thought on its own, never half a sentence. null when there is none that truly fits. who is "host" or "guest": check it in the transcript.
 - show: who is on the slide: "both", "host", "guest" or "none". Slide 1 shows both. {host} is on at least one more slide. Show the one whose quote it is.
 - stills: which picture of each person shown. Look at host.jpg and guest.jpg in this folder (each picture has its id above it) and take the expression that fits the words. Never one with closed eyes or a hand over the
   mouth, and a different one on every slide when there are enough. On a slide with both, one looks right and the other looks left, so they face each other.
@@ -138,7 +138,7 @@ LOOK = """Look at overview.jpg in this folder: the carousel you wrote, as it was
 1. Does the drawing on each slide say at a glance what the words say? Does it change in the right direction?
 2. Does the expression fit the words? Closed eyes, a hand over the mouth or somebody cut in half: take another still (host.jpg, guest.jpg).
 3. On slide 1, do the two look at each other?
-4. Compare every quote with its "from": the same words in Roman letters, nothing added, the right person. Is the English what it means?
+4. Compare every quote with its "from": the same words in Roman letters, nothing added, the right person. Is the English what it means? Does it end as a whole thought? If it breaks off halfway, take the words that finish it, or another real line.
 5. Is any main text weak, unclear, or one that promises what the slides don't give?
 
 Change only what fails. Answer with one JSON block: {{"good": true}} when nothing does, else {{"good": false, "slides": {{"3": <the whole slide again, in the shape of slides.json, with your change>}}}} with only the slides you change."""

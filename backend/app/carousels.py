@@ -272,9 +272,15 @@ def add(link: str, *, kind: str = "youtube", size: str = "clip", guest: str = ""
     return status()
 
 
-def again(sid: str, *, background: bool = True) -> dict:
+def again(sid: str, *, pictures_too: bool = False, background: bool = True) -> dict:
+    """Go on where it stopped. pictures_too: throw the pictures away and take new ones."""
     s = get(sid)
-    _enter(sid, "Opening the video…" if not s.get("stills") else "Reading what is said…", _read, background=background)
+    if pictures_too:
+        if s["status"] in ("working", "waiting"):
+            raise CarouselProblem("It is still busy with this one. Wait for it to finish, or press Stop.")
+        _drop_pictures(sid)
+        s = get(sid)
+    _enter(sid, "Opening the video…" if not _seen(s) else "Reading what is said…", _read, background=background)
     return status()
 
 
@@ -288,7 +294,26 @@ def _read(sid: str) -> None:
     s = get(sid)
     n = len(s["topics"])
     few = "" if (s["stills"].get("host") and s["stills"].get("guest")) else " It didn't find good pictures of both people, so some slides will have only the drawing."
+    soft = [x["was"] for v in s["stills"].values() for x in v if x.get("was")]
+    if soft and s["kind"] == "youtube":
+        few += f" YouTube gave {len(soft)} of the {sum(map(len, s['stills'].values()))} pictures only in {max(soft)}p, so they were enlarged. Take new pictures later if they look soft."
     _update(sid, status="ready", message=f"{n} topic{'' if n == 1 else 's'} found. Pick the ones you like.{few}", trouble=False)
+
+
+def _seen(s: dict) -> bool:
+    """There are pictures of somebody, and those from YouTube are 1080p, or were enlarged to it (older ones were not)."""
+    some = [x for v in (s.get("stills") or {}).values() for x in v]
+    return bool(some) and (s["kind"] != "youtube" or all(max(x.get("size") or [0]) >= pictures.FULL for x in some))
+
+
+def _drop_pictures(sid: str) -> None:
+    """Every still of this video goes. What was drawn with them stays as it is."""
+    d = _work(sid)
+    for v in (get(sid).get("stills") or {}).values():
+        for x in v:
+            for f in (x["file"], x["cut"]):
+                (d / f).unlink(missing_ok=True)
+    _update(sid, stills={})
 
 
 def _both(sid: str, look) -> None:
@@ -297,7 +322,8 @@ def _both(sid: str, look) -> None:
         s = get(sid)
         found = None if s.get("topics") else ex.submit(_topics, sid, s.get("direction") or "")
         try:
-            if not s.get("stills"):
+            if look and not _seen(s):
+                _drop_pictures(sid)
                 got = look()
                 known = got.pop("known", "")
                 _update(sid, stills=got, **({"guest": known} if known and not get(sid).get("guest") else {}))
@@ -317,7 +343,7 @@ def _keep_words(sid: str, d: Path, said: list[dict]) -> None:
 
 def _read_youtube(sid: str, d: Path) -> None:
     s = get(sid)
-    if s.get("stills") and _transcript(sid):
+    if _seen(s) and _transcript(sid):
         return _both(sid, None)
     with youtube.Window(s["video"], root() / "work" / "YouTube window", lambda text: _say(sid, text)) as w:
         _update(sid, title=w.info.get("title") or "YouTube video", channel=w.info.get("channel") or "", seconds=float(w.info.get("seconds") or 0))
@@ -330,16 +356,19 @@ def _read_youtube(sid: str, d: Path) -> None:
         small = d / "looked"
 
         def look():
-            frames = pictures.from_window(w, small, s["size"], lambda k, n: _say(sid, f"Taking pictures from the video ({k + 1} of {n}). Claude is choosing the topics meanwhile…"))
+            frames = pictures.from_window(w, small, s["size"], lambda k, n: _say(sid, f"Taking pictures from the video ({k + 1} of {n})." + ("" if get(sid)["topics"] else " Claude is choosing the topics meanwhile…")))
             _say(sid, "Choosing the best pictures of both…")
-            return pictures.find(frames, lambda t, f: w.still(t, f, 1080), d, height=1080, host_there=not s.get("host_absent"))
+            got = pictures.find(frames, lambda t, f: w.still(t, f, 1080), d, height=1080, host_there=not s.get("host_absent"))
+            if w.lost and not (got["host"] or got["guest"]):
+                raise CarouselProblem("The video stopped loading in the YouTube window, so there are no pictures yet. The topics are kept. Check the internet connection and press Try again.")
+            return got
         _both(sid, look)
         shutil.rmtree(small, ignore_errors=True)
 
 
 def _read_drive(sid: str, d: Path) -> None:
     s = get(sid)
-    if s.get("stills") and _transcript(sid):
+    if _seen(s) and _transcript(sid):
         return _both(sid, None)
     video = next(iter(d.glob("video.*")), None) or _download(sid, s["video"], d)
     _update(sid, seconds=cc.seconds_of(video))
@@ -798,6 +827,9 @@ def _paint(cid: str, slides: list[dict], n: int) -> None:
     d = _work(s["id"])
     stills = {x["id"]: {**x, "cut": d / x["cut"]} for who in ("host", "guest") for x in s["stills"].get(who) or []}
     names = _names(s)
+    for x in slides:                                     # its picture went when new ones were taken
+        if any(v and v not in stills for v in (x.get("stills") or {}).values()):
+            x["stills"] = pictures.facing(x, s["stills"])
     drawing.draw(slides, stills, names, _drawn(cid, n), f"The {names['host']} Podcast")
 
 
@@ -1076,7 +1108,7 @@ def status() -> dict:
     for c in st["carousels"]:
         s = by.get(c["source"]) or {}
         made.setdefault(s.get("guest") or UNNAMED, []).append(_for_page(c, s))
-    sources = [{**{k: v for k, v in s.items() if k not in ("stills", "was", "todo")}, "carousels": sum(c["source"] == s["id"] for c in st["carousels"]),
+    sources = [{**{k: v for k, v in s.items() if k not in ("stills", "was", "todo")}, "carousels": sum(c["source"] == s["id"] and bool(c.get("versions")) for c in st["carousels"]),
                 "stills": {who: [{"id": x["id"], "file": f"work/{s['id']}/{x['cut']}", "turn": x["turn"]} for x in v] for who, v in (s.get("stills") or {}).items()}} for s in st["sources"]]
     now = busy()
     return {"sources": sources, "guests": [{"name": g, "carousels": v} for g, v in made.items()], "busy": bool(now), "stopping": bool(_worker["at"]) and stopping.asked(KIND), "host": cc.host(),

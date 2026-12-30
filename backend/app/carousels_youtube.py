@@ -151,11 +151,11 @@ class _Socket:
 def try_out(profile: Path) -> None:
     """Open YouTube's first page once and see that it answers, when somebody allows it on a new computer."""
     with Window("", profile) as w:
-        for _ in range(20):
+        for _ in range(90):                              # a new profile's first page took 42 s on a real PC
             stopping.sleep(1)
             r = (w._call("Runtime.evaluate", {"expression": "[document.readyState, location.host, document.title].join('|')", "returnByValue": True}).get("result") or {}).get("value") or ""
             state, host, _title = (r.split("|") + ["", ""])[:3]
-            if state == "complete" and host and host != "newtab":
+            if state in ("interactive", "complete") and host and host != "newtab":
                 if host == urlparse(base()).netloc or "youtube" in host:
                     return
                 break
@@ -168,12 +168,20 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
+# Shashank, 2026-12-30: "turn it up to 1080p on your own and take images ONLY in that quality", and when YouTube doesn't give it, "take screeshots and upscale". This is YouTube's own setting for it, as if chosen in its menu.
+SHARP = """try { const now = Date.now(); localStorage.setItem('yt-player-quality', JSON.stringify({ data: JSON.stringify({ quality: 1080, previousQuality: 1080 }), creation: now, expiration: now + 2592e6 })) } catch {}"""
+
+
 class Window:
     """with Window(video id, folder for its profile) as w: w.info, w.transcript(), w.still(second, height)."""
+
+    patience = 25000     # ms to wait for the picture in 1080p
 
     def __init__(self, vid: str, profile: Path, say=None):
         self.vid, self.profile, self.say = vid, profile, say or (lambda text: None)
         self.p, self.ws, self.n, self.info = None, None, 0, {}
+        self.opened, self.lost = 0, False                # times the page was opened again since the last still; no more stills to be had
+        self.low = 0                                     # the height YouTube gave when it didn't give 1080p; those stills are enlarged (carousels_pictures.sharp)
 
     def __enter__(self) -> "Window":
         exe = chrome()
@@ -183,14 +191,13 @@ class Window:
         self.port = _free_port()
         args = [exe, f"--remote-debugging-port={self.port}", "--remote-debugging-address=127.0.0.1", f"--user-data-dir={self.profile}", "--mute-audio",
                 "--no-first-run", "--no-default-browser-check", "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows",
-                "--disable-renderer-backgrounding", "--window-size=1280,860", "--lang=en-US", *os.environ.get("PB_CHROME_ARGS", "").split(), "about:blank"]
+                "--disable-renderer-backgrounding", "--window-size=1920,1080", "--lang=en-US", *os.environ.get("PB_CHROME_ARGS", "").split(), "about:blank"]
         self.p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             self._connect()
             self._call("Page.enable")
-            self._call("Page.navigate", {"url": f"{base()}/watch?v={self.vid}&hl=en" if self.vid else f"{base()}/"})
-            if self.vid:
-                self._open_video()
+            self._call("Page.addScriptToEvaluateOnNewDocument", {"source": SHARP})
+            self._go()
         except BaseException:
             self.__exit__()
             raise
@@ -251,6 +258,11 @@ class Window:
                 self._call("Runtime.evaluate", {"expression": SCRIPT.read_text(encoding="utf-8")})
         return None
 
+    def _go(self) -> None:
+        self._call("Page.navigate", {"url": f"{base()}/watch?v={self.vid}&hl=en" if self.vid else f"{base()}/"})
+        if self.vid:
+            self._open_video()
+
     def _open_video(self) -> None:
         stopping.sleep(1.5)
         end, told = time.monotonic() + ANSWER_S, False
@@ -279,9 +291,37 @@ class Window:
             x["end"] = round(min(float(after["start"]) if after else (length or x["start"] + 8), x["start"] + 30), 2)
         return [{"start": float(x["start"]), "end": max(x["end"], x["start"] + 0.5), "text": x["text"]} for x in rows]
 
+    def _reopen(self) -> None:
+        self.opened += 1
+        info = self.info
+        try:
+            self._go()
+        except YouTubeProblem:
+            if self.p.poll() is not None:                # the window was closed
+                raise
+            self.lost = True
+        self.info = self.info if self.info.get("ok") else info
+
     def still(self, t: float, dest: Path, tall: int = 1080) -> bool:
-        got = self._js(f"__pb.still({float(t):.2f}, {int(tall)})", 180) or ""
-        if not str(got).startswith("data:image/jpeg;base64,"):
+        """One still. A long video can stop loading halfway (seen on Windows, 2026-12-30): then the page is opened again, twice at most."""
+        got = ""
+        while not self.lost:
+            got = str(self._js(f"__pb.still({float(t):.2f}, {int(tall)}, {4000 if self.low else self.patience})", 180) or "")
+            what, _, rest = got.partition(":")
+            if what in ("low", "none"):
+                height, _, soft = rest.partition(",")
+                if what == "low" and not self.low and not self.opened:   # once more on a fresh page before this is accepted
+                    self._reopen()
+                    continue
+                self.low, got = int(height or 0), soft
+            if got.startswith("data:image/jpeg;base64,"):
+                self.opened = 0
+                break
+            if self.opened >= 2:
+                self.lost = True
+                break
+            self._reopen()
+        if self.lost:
             return False
         dest.write_bytes(base64.b64decode(got.split(",", 1)[1]))
         return dest.stat().st_size > 2000

@@ -388,5 +388,15 @@ def test_a_shortened_quote_shows_where_it_was_cut():
     src = "he would say I love your plan but, um, we we don't do that here, you know, ever"
     assert c._marked("He would say we don't do that here ever", src) == "He would say… we don't do that here ever"
     assert c._marked("He would say… we don't do that here", src) == "He would say… we don't do that here"
+    assert c._marked("He would say, we don't do that here", src) == "He would say… we don't do that here"
     assert c._marked("I love your plan but we don't do that", src) == "I love your plan but we don't do that"
     assert c._marked("paise pehle bachao", "पैसे पहले बचाओ") == "paise pehle bachao"
+
+
+def test_a_quote_in_english_is_not_translated_into_itself():
+    from app import carousels as c
+    said = [{"start": 0.0, "end": 4.0, "text": "money is a tool, not a goal"}]
+    q, why = c._quote({"who": "guest", "words": "Money is a tool, not a goal.", "english": "Money is a tool, not a goal", "from": "money is a tool, not a goal"}, said)
+    assert not why and q["english"] == ""
+    q, why = c._quote({"who": "guest", "words": "money is a tool", "english": "", "from": "money is a tool"}, said)
+    assert q["words"] == "Money is a tool."

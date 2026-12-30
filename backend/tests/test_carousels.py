@@ -305,16 +305,16 @@ def test_a_soft_still_is_enlarged(tmp_path):
 def test_a_moving_person_is_not_a_picture(tmp_path, monkeypatch):
     """Head and hands: the instant at which they hold still is taken, and nobody who never does."""
     from app import carousels_pictures as cp
-    monkeypatch.setattr(cp.cc, "face_box", lambda im: (0.4, 0.2, 0.15, 0.3))
+    monkeypatch.setattr(cp, "_face", lambda im, box: 80.0)
 
     def shot(moving):
         def burst(t, d):
-            out, x = [], 300.0
+            out, x = [], 250.0
             for k in range(32):
                 at, f = t - 1.6 + 0.1 * k, d / f"near-{k:03d}.jpg"
-                x += 25 if moving(at) and k % 8 < 4 else -25 if moving(at) else 0
+                x += 90 if moving(at) and k % 6 < 3 else -90 if moving(at) else 0
                 im = Image.new("RGB", (960, 540), (40, 40, 60))
-                ImageDraw.Draw(im).rectangle((x, 330, x + 120, 480), fill=(210, 170, 140))
+                ImageDraw.Draw(im).rectangle((x, 280, x + 150, 530), fill=(210, 170, 140))
                 im.save(f)
                 out.append((at, f))
             return out
@@ -323,7 +323,10 @@ def test_a_moving_person_is_not_a_picture(tmp_path, monkeypatch):
     assert abs(cp._still_moment(f, shot(lambda t: False), tmp_path) - 10) < 0.06
     assert cp._still_moment(f, shot(lambda t: t < 10.4), tmp_path) >= 10.4
     assert cp._still_moment(f, shot(lambda t: True), tmp_path) is None and not list(tmp_path.glob("near-*"))
-    monkeypatch.setattr(cp.cc, "face_box", lambda im: (0.7, 0.2, 0.15, 0.3))
+    seen = iter(range(99))
+    monkeypatch.setattr(cp, "_face", lambda im, box: 80.0 if next(seen) >= 25 else 30.0)      # the eyes are open only at the end
+    assert cp._still_moment(f, shot(lambda t: False), tmp_path) >= 10.9
+    monkeypatch.setattr(cp, "_face", lambda im, box: None)
     assert cp._still_moment(f, shot(lambda t: False), tmp_path) is None      # another person by now
 
 

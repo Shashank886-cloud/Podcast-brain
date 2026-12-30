@@ -22,7 +22,7 @@ SMALL = 540          # px high: stills that are only looked at
 MANY = {"clip": 44, "whole": 84}
 WANT = 9             # stills of one person, and up to TURNS more looking to each side
 TURNS = 3
-CALM, MOVING = 0.005, 0.015                      # share of the person that changes within a tenth of a second: holds still; smeared
+CALM, MOVING = 0.02, 0.06     # share of the person that changes in a tenth of a second. Measured on an episode: clear up to .07, hands smeared from .12
 FULL = 1900          # px on the long side: 1080p
 
 
@@ -106,21 +106,33 @@ def burst_of(video: Path):
     return burst
 
 
-def _still_moment(f: dict, burst, d: Path) -> float | None:
-    """The instant near f["t"] at which this person holds still, in the same shot. None when they are moving all the time."""
-    x, y, w, h = f["box"]
-    try:
-        near = burst(f["t"], d)
-        faces, moved = {}, []
+def _face(im: Image.Image, box) -> float | None:
+    """How open this person's eyes look here (only to be compared with other pictures of the same few seconds). None: the face isn't
+    where it was, so it is somebody else or another camera, or a second person is in the picture (a split screen)."""
+    import cv2  # noqa: PLC0415
+    import numpy as np  # noqa: PLC0415
+    a = np.asarray(im.convert("RGB"))[:, :, ::-1].copy()
+    tall, wide = a.shape[:2]
+    rows = cv2.FaceDetectorYN.create(str(cc.FACE_MODEL), "", (wide, tall), 0.75, 0.3, 50).detect(a)[1]
+    x, y, w, h = box
+    mine = min(rows if rows is not None else [], key=lambda r: abs((r[0] + r[2] / 2) / wide - x - w / 2), default=None)
+    if mine is None or abs((mine[0] + mine[2] / 2) / wide - x - w / 2) > 0.7 * w or not 0.6 < mine[3] / tall / max(h, 1e-6) < 1.7:
+        return None
+    if any(r is not mine and r[3] >= 0.45 * mine[3] for r in rows):
+        return None
+    apart, grey = max(4.0, float(np.hypot(mine[6] - mine[4], mine[7] - mine[5]))), cv2.cvtColor(a, cv2.COLOR_BGR2GRAY)
+    seen = []
+    for ex, ey in ((mine[4], mine[5]), (mine[6], mine[7])):
+        part = grey[int(max(0, ey - 0.16 * apart)):int(ey + 0.16 * apart) + 1, int(max(0, ex - 0.26 * apart)):int(ex + 0.26 * apart) + 1]
+        if part.size:
+            seen.append(float(np.percentile(part, 95) - np.percentile(part, 5)))      # the white and the dark of an open eye
+    return max(seen, default=0.0)
 
-        def there(k: int):
-            """The person's face in this picture, or None: somebody else, or another camera."""
-            if k not in faces:
-                with Image.open(near[k][1]) as im:
-                    now = cc.face_box(im)
-                ok = now and abs(now[0] + now[2] / 2 - x - w / 2) <= 0.7 * w and 0.6 < now[3] / max(h, 1e-6) < 1.7
-                faces[k] = now if ok else None
-            return faces[k]
+
+def _still_moment(f: dict, burst, d: Path) -> float | None:
+    """The instant near f["t"] at which this person holds still, in the same shot, with open eyes. None when they are moving all the time."""
+    try:
+        near, moved = burst(f["t"], d), []
         for k in range(1, len(near)):
             gap = near[k][0] - near[k - 1][0]
             m = _moved(near[k - 1][1], near[k][1], f["box"]) if 0 < gap <= 0.3 else None
@@ -129,8 +141,12 @@ def _still_moment(f: dict, burst, d: Path) -> float | None:
         for k in range(1, len(near) - 1):                # calm before it and after it
             a, b = moved[k - 1], moved[k]
             if a is not None and b is not None and max(a, b) <= MOVING:
-                still.append((max(CALM, a, b), abs(near[k][0] - f["t"]), k))
-        return next((near[k][0] for _, _, k in sorted(still) if there(k)), None)
+                with Image.open(near[k][1]) as im:
+                    eyes = _face(im, f["box"])
+                if eyes is not None:
+                    still.append((eyes, max(CALM, a, b), near[k][0]))
+        widest = max((e for e, _, _ in still), default=0.0)      # people hold still while they blink or look down, too
+        return min(((m, abs(t - f["t"]), t) for e, m, t in still if e >= 0.85 * widest), default=(0, 0, None))[2]
     finally:
         for old in d.glob("near-*.jpg"):
             old.unlink()

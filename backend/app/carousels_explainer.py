@@ -192,7 +192,7 @@ def stumbled(raw, slides: list[dict]) -> str:
         old = ""
     if not un and not first and not old:
         return ""
-    return "\n\nA stranger who knows nothing about the podcast read only the words." + (f' Slide 1 said to them: "{first}". If that isn\'t what it should say, make it clear.' if first else "") + (f" Slide 1 did not make them swipe: {old} Say the same truth about a pain nearly everybody has, so that it goes against what they thought and they ask "What? How can that be possible?", still clear at once." if old else "") + "".join(
+    return "\n\nA stranger who knows nothing about the podcast read only the words." + (f' Slide 1 said to them: "{first}". If that isn\'t what it should say, make it clear.' if first else "") + (f" Slide 1 did not make them swipe: {old} Say the same truth about a pain nearly everybody has, so that it goes against what they thought and they ask 'What? How can that be possible?', still clear at once." if old else "") + "".join(
         f"\nSlide {n}: {w}" for n, w in sorted(un.items())) + ("\nMake those slides clear at once: put back the word that says who or what. A few more words are fine, up to 18 on a slide. Keep the surprise." if un else "")
 
 

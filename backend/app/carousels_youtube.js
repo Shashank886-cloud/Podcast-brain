@@ -14,7 +14,38 @@
     return at && lines.length ? { start: seconds(at[0]), text: lines.join(' ').replace(/\s+/g, ' ') } : null
   }
 
+  /** Pictures that are only looked at come in 480p: less to load on a slow connection. The ones that are kept in 1080p. */
+  const want = (tall) => { const q = tall >= 1000 ? 'hd1080' : 'large'; try { document.getElementById('movie_player').setPlaybackQualityRange(q, q) } catch { /* the page decides */ } }
+  const shot = (v, tall, quality) => {
+    const k = Math.min(1, tall / v.videoHeight), c = document.createElement('canvas')
+    c.width = Math.round(v.videoWidth * k)
+    c.height = Math.round(v.videoHeight * k)
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height)
+    return c.toDataURL('image/jpeg', quality)
+  }
+
   const pb = {
+    /** Small pictures of a few seconds as they play, about ten a second: [[second, JPEG data URL]...]. One jump instead of one for each picture. */
+    async burst(from, length, tall) {
+      const v = video()
+      if (!v) return []
+      await until(() => !document.querySelector('.ad-showing'), 120000)
+      want(1080)
+      v.muted = true
+      v.pause()
+      const there = () => v.readyState >= 2 && !v.seeking && Math.abs(v.currentTime - from) < 0.5
+      for (let i = 0; i < 3 && !there(); i++) { v.currentTime = from; await wait(150); await until(there, 5000) }
+      if (!there()) return []
+      const out = [], end = Date.now() + length * 1000 + 15000
+      Promise.resolve(v.play()).catch(() => {})
+      while (v.currentTime < from + length && Date.now() < end && out.length < 60) {
+        const at = v.currentTime
+        if (v.readyState >= 2 && !v.seeking && (!out.length || at - out[out.length - 1][0] >= 0.09)) out.push([at, shot(v, tall, 0.85)])
+        await wait(30)
+      }
+      v.pause()
+      return out
+    },
     /** Is there something in the way that only a person can deal with? */
     asks() {
       const page = document.body ? document.body.innerText : ''
@@ -51,13 +82,13 @@
       const v = video(), player = document.getElementById('movie_player')
       if (!v) return ''
       await until(() => !document.querySelector('.ad-showing'), 120000)
-      try { player.setPlaybackQualityRange('hd1080', 'hd1080') } catch { /* the page decides */ }
+      want(tall)
       v.muted = true
       v.pause()
       const there = new Promise((r) => { v.addEventListener('seeked', r, { once: true }); setTimeout(r, 8000) })
       v.currentTime = t
       await there
-      const loaded = () => v.readyState >= 2 && !v.seeking && v.videoHeight
+      const loaded = () => v.readyState >= 2 && !v.seeking && v.videoHeight && Math.abs(v.currentTime - t) < 1.5
       const back = async () => { v.pause(); v.currentTime = t; await wait(100); return until(loaded, 8000) }
       const play = () => { v.muted = true; Promise.resolve(v.play()).catch(() => {}) }
       if (!await until(loaded, 8000)) {                                    // stuck: playing it for a moment can wake it
@@ -79,11 +110,7 @@
         }
       }
       await wait(200)
-      const k = Math.min(1, tall / v.videoHeight), c = document.createElement('canvas')
-      c.width = Math.round(v.videoWidth * k)
-      c.height = Math.round(v.videoHeight * k)
-      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height)
-      return note + c.toDataURL('image/jpeg', note ? 0.97 : quality)
+      return note + shot(v, tall, note ? 0.97 : quality)
     },
   }
   window.__pb = pb

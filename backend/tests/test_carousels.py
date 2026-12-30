@@ -72,6 +72,9 @@ def ce(tmp_path, monkeypatch):
         def still(self, *a):
             return True
 
+        def burst(self, *a):
+            return []
+
     def find(frames, grab, d, **kw):
         out = {"known": ""}
         for who, turns in (("host", (-0.4, 0.4)), ("guest", (-0.4, 0.4))):
@@ -305,20 +308,56 @@ def test_a_moving_person_is_not_a_picture(tmp_path, monkeypatch):
     monkeypatch.setattr(cp.cc, "face_box", lambda im: (0.4, 0.2, 0.15, 0.3))
 
     def shot(moving):
-        def grab(t, f):
-            im = Image.new("RGB", (960, 540), (40, 40, 60))
-            x = 400 + (900 * t if moving(t) else 0) % 120
-            ImageDraw.Draw(im).rectangle((x, 330, x + 90, 430), fill=(210, 170, 140))
-            im.save(f)
-            return True
-        return grab
+        def burst(t, d):
+            out, x = [], 300.0
+            for k in range(32):
+                at, f = t - 1.6 + 0.1 * k, d / f"near-{k:03d}.jpg"
+                x += 25 if moving(at) and k % 8 < 4 else -25 if moving(at) else 0
+                im = Image.new("RGB", (960, 540), (40, 40, 60))
+                ImageDraw.Draw(im).rectangle((x, 330, x + 120, 480), fill=(210, 170, 140))
+                im.save(f)
+                out.append((at, f))
+            return out
+        return burst
     f = {"t": 10.0, "box": [0.4, 0.2, 0.15, 0.3]}
-    assert cp._still_moment(f, shot(lambda t: False), tmp_path) == 10.0
-    assert cp._still_moment(f, shot(lambda t: t < 10.4), tmp_path) == 10.5
+    assert abs(cp._still_moment(f, shot(lambda t: False), tmp_path) - 10) < 0.06
+    assert cp._still_moment(f, shot(lambda t: t < 10.4), tmp_path) >= 10.4
     assert cp._still_moment(f, shot(lambda t: True), tmp_path) is None and not list(tmp_path.glob("near-*"))
+    monkeypatch.setattr(cp.cc, "face_box", lambda im: (0.7, 0.2, 0.15, 0.3))
+    assert cp._still_moment(f, shot(lambda t: False), tmp_path) is None      # another person by now
+
+
+def test_a_file_gives_a_burst_too(tmp_path):
+    import shutil
+    import subprocess
+    from app import carousels_pictures as cp
+    if not shutil.which("ffmpeg"):
+        pytest.skip("needs FFmpeg")
+    v = tmp_path / "v.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=640x360:d=6:r=25", str(v)], check=True)
+    got = cp.burst_of(v)(3.0, tmp_path)
+    assert 30 <= len(got) <= 33 and abs(got[0][0] - 1.4) < 0.01
 
 
 def test_a_soft_face_among_sharp_ones_is_left_out(tmp_path):
     from app import carousels_pictures as cp
     some = [{"id": str(k), "crisp": c, "file": f"{k}.jpg", "cut": f"{k}.png"} for k, c in enumerate((300, 280, 90, 310))]
     assert [x["id"] for x in cp._clear(some, tmp_path)] == ["0", "1", "3"]
+
+
+def test_a_new_try_goes_on_with_the_pictures_it_has(tmp_path):
+    from app import carousels_pictures as cp
+
+    class W:
+        info, lost, asked = {"seconds": 600}, False, 0
+
+        def still(self, t, f, tall):
+            self.asked += 1
+            self.lost = self.asked > 5
+            if not self.lost:
+                f.write_bytes(b"x" * 3000)
+            return not self.lost
+    w = W()
+    assert len(cp.from_window(w, tmp_path, "clip", lambda k, n: None)) == 5
+    w.lost, w.asked = False, -1000
+    assert len(cp.from_window(w, tmp_path, "clip", lambda k, n: None)) == 44 and w.asked == -1000 + 39

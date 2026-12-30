@@ -22,7 +22,6 @@ SMALL = 540          # px high: stills that are only looked at
 MANY = {"clip": 44, "whole": 84}
 WANT = 9             # stills of one person, and up to TURNS more looking to each side
 TURNS = 3
-NEAR = (0.0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6)     # s around a chosen moment
 CALM, MOVING = 0.005, 0.015                      # share of the person that changes within a tenth of a second: holds still; smeared
 FULL = 1900          # px on the long side: 1080p
 
@@ -34,24 +33,24 @@ def _times(length: float, n: int) -> list[float]:
 
 
 def from_window(w, d: Path, size: str, told) -> list[tuple[float, Path]]:
-    """(time, small still) through a YouTube video that is open."""
+    """(time, small still) through a YouTube video that is open. Those from a try that was cut short are used again."""
     d.mkdir(parents=True, exist_ok=True)
     times, out = _times(float(w.info.get("seconds") or 60), MANY[size]), []
     for k, t in enumerate(times):
         stopping.check()
         told(k, len(times))
         f = d / f"f{k:05d}.jpg"
-        if w.still(t, f, SMALL):
+        if (f.exists() and f.stat().st_size > 2000) or w.still(t, f, SMALL):
             out.append((t, f))
         elif w.lost:                                     # the video doesn't load any more: go on with what there is
             break
     return out
 
 
-def find(frames: list, grab, d: Path, *, height: int, host_there: bool = True, small=None) -> dict:
+def find(frames: list, grab, d: Path, *, height: int, burst, host_there: bool = True) -> dict:
     """{"host": [still...], "guest": [...], "known": the guest's name if this computer remembers the face}. grab(t, file) takes one full size.
-    small(t, file) takes a small one, when
-    that is quicker. Raises cs.AskWho the first time, when nobody has said yet who the host is."""
+    burst(t, folder) gives small pictures of the
+    seconds around t. Raises cs.AskWho the first time, when nobody has said yet who the host is."""
     eyes = cs._Eyes()
     cs._learn_from_photos(eyes)
     faces = cs._seen(frames, eyes)
@@ -67,7 +66,7 @@ def find(frames: list, grab, d: Path, *, height: int, host_there: bool = True, s
     mine, theirs = (sorted(x, key=lambda f: f["t"]) for x in (mine, theirs))
     for who, some in (("host", mine), ("guest", theirs)):
         talk = cs._in_the_talk(some, theirs if who == "host" else [])
-        out[who] = _cut(_choose(talk, height), grab, d, who, small) if talk else []
+        out[who] = _cut(_choose(talk, height), grab, d, who, burst) if talk else []
     return out
 
 
@@ -97,29 +96,44 @@ def _moved(a: Path, b: Path, box) -> float | None:
     return float((diff[y0:, x0:x1] > 14).mean())
 
 
-def _still_moment(f: dict, grab, d: Path) -> float | None:
+def burst_of(video: Path):
+    """The same for a video that is a file here: small pictures of the seconds around t."""
+    def burst(t: float, d: Path, length: float = 3.2) -> list[tuple[float, Path]]:
+        a = max(0.0, t - length / 2)
+        stopping.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{a:.3f}", "-t", f"{length}", "-i", str(video), "-an", "-vf", f"fps=10,scale=-2:'min({SMALL},ih)'", "-q:v", "3",
+                      str(d / "near-%03d.jpg")], capture_output=True)
+        return [(a + 0.1 * k, f) for k, f in enumerate(sorted(d.glob("near-*.jpg")))]
+    return burst
+
+
+def _still_moment(f: dict, burst, d: Path) -> float | None:
     """The instant near f["t"] at which this person holds still, in the same shot. None when they are moving all the time."""
-    best, a, b = None, d / "near-a.jpg", d / "near-b.jpg"
     x, y, w, h = f["box"]
     try:
-        for by in NEAR:
-            stopping.check()
-            t = max(0.0, f["t"] + by)
-            if not (grab(t, a) and grab(t + 0.1, b)):
-                continue
-            with Image.open(a) as im:
-                now = cc.face_box(im)
-            if not now or abs(now[0] + now[2] / 2 - x - w / 2) > 0.7 * w or not 0.6 < now[3] / max(h, 1e-6) < 1.7:
-                continue                                 # somebody else, or another camera
-            m = _moved(a, b, now)
-            if m is not None and (best is None or m < best[0]):
-                best = (m, t)
-            if best and best[0] <= CALM:
-                break
+        near = burst(f["t"], d)
+        faces, moved = {}, []
+
+        def there(k: int):
+            """The person's face in this picture, or None: somebody else, or another camera."""
+            if k not in faces:
+                with Image.open(near[k][1]) as im:
+                    now = cc.face_box(im)
+                ok = now and abs(now[0] + now[2] / 2 - x - w / 2) <= 0.7 * w and 0.6 < now[3] / max(h, 1e-6) < 1.7
+                faces[k] = now if ok else None
+            return faces[k]
+        for k in range(1, len(near)):
+            gap = near[k][0] - near[k - 1][0]
+            m = _moved(near[k - 1][1], near[k][1], f["box"]) if 0 < gap <= 0.3 else None
+            moved.append(None if m is None else m * 0.1 / max(gap, 0.1))
+        still = []
+        for k in range(1, len(near) - 1):                # calm before it and after it
+            a, b = moved[k - 1], moved[k]
+            if a is not None and b is not None and max(a, b) <= MOVING:
+                still.append((max(CALM, a, b), abs(near[k][0] - f["t"]), k))
+        return next((near[k][0] for _, _, k in sorted(still) if there(k)), None)
     finally:
-        a.unlink(missing_ok=True)
-        b.unlink(missing_ok=True)
-    return best[1] if best and best[0] <= MOVING else None
+        for old in d.glob("near-*.jpg"):
+            old.unlink()
 
 
 def _crisp(im: Image.Image, face) -> float:
@@ -144,14 +158,14 @@ def _clear(stills: list[dict], d: Path) -> list[dict]:
     return keep
 
 
-def _cut(picks: list[dict], grab, d: Path, who: str, small=None) -> list[dict]:
+def _cut(picks: list[dict], grab, d: Path, who: str, burst) -> list[dict]:
     """Full-size stills of moments at which the person holds still, with the person cut out, their face and which way it looks."""
     out = []
     for f in picks:
         stopping.check()
         sid = who[0] + uuid.uuid4().hex[:7]
         src = d / f"{sid}.jpg"
-        at = _still_moment(f, small or grab, d)
+        at = _still_moment(f, burst, d)
         if at is None or not grab(at, src):
             continue
         was = sharp(src)

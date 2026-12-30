@@ -53,11 +53,22 @@
       try { player.setPlaybackQualityRange('hd1080', 'highres') } catch { /* the page decides */ }
       v.muted = true
       v.pause()
-      const there = new Promise((r) => { v.addEventListener('seeked', r, { once: true }); setTimeout(r, 15000) })
+      const there = new Promise((r) => { v.addEventListener('seeked', r, { once: true }); setTimeout(r, 8000) })
       v.currentTime = t
       await there
-      if (!await until(() => v.readyState >= 2 && !v.seeking && v.videoHeight, 15000)) return ''
-      if (tall >= 700) await until(() => v.videoHeight >= 700, 6000)       // the sharp picture comes a moment after the soft one
+      const loaded = () => v.readyState >= 2 && !v.seeking && v.videoHeight
+      const back = async () => { v.pause(); v.currentTime = t; await wait(100); return until(loaded, 8000) }
+      const play = () => { v.muted = true; Promise.resolve(v.play()).catch(() => {}) }
+      if (!await until(loaded, 8000)) {                                    // stuck: playing it for a moment can wake it
+        play()
+        await until(loaded, 8000)
+        if (!await back()) return ''
+      }
+      if (tall >= 700 && v.videoHeight < 700) {                            // YouTube fetches the sharp picture only while it plays
+        play()
+        await until(() => v.videoHeight >= 700, 10000)
+        if (!await back()) return ''
+      }
       await wait(200)
       const k = Math.min(1, tall / v.videoHeight), c = document.createElement('canvas')
       c.width = Math.round(v.videoWidth * k)

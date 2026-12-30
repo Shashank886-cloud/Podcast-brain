@@ -151,11 +151,11 @@ class _Socket:
 def try_out(profile: Path) -> None:
     """Open YouTube's first page once and see that it answers, when somebody allows it on a new computer."""
     with Window("", profile) as w:
-        for _ in range(20):
+        for _ in range(90):                              # a new profile's first page took 42 s on a real PC
             stopping.sleep(1)
             r = (w._call("Runtime.evaluate", {"expression": "[document.readyState, location.host, document.title].join('|')", "returnByValue": True}).get("result") or {}).get("value") or ""
             state, host, _title = (r.split("|") + ["", ""])[:3]
-            if state == "complete" and host and host != "newtab":
+            if state in ("interactive", "complete") and host and host != "newtab":
                 if host == urlparse(base()).netloc or "youtube" in host:
                     return
                 break

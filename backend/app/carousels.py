@@ -310,7 +310,7 @@ def _read(sid: str) -> None:
         few += f" YouTube gave {len(soft)} of the {sum(map(len, s['stills'].values()))} pictures only in {max(soft)}p, so they were enlarged. Take new pictures later if they look soft."
     if s["topics"] and all("explain" in t for t in s["topics"]):
         good = sum(bool(t["explain"]["fits"]) for t in s["topics"])
-        few = (f" {good} would work well as an explainer." if good else " None of them is explained step by step, so none is recommended as an explainer.") + few
+        few = (f" {good} would work well as an explainer." if good else " None of them explains something step by step or teaches a lesson, so none is recommended as an explainer.") + few
     _update(sid, status="ready", message=f"{n} topic{'' if n == 1 else 's'} found. Pick the ones you like.{few}", trouble=False)
 
 
@@ -574,7 +574,10 @@ def check_explainable(x: dict, said: list[dict]) -> dict:
     cover, head, body = _clean_lines(x.get("cover")), _clean_lines(inside.get("lines"), False), _body(inside.get("body"))
     if text_problem(cover) or text_problem(head) or not body or _body_problem(body):
         cover, head, body = [], [], []                   # recommended all the same, only without a mockup
-    return {"fits": True, "why": why, "steps": steps[:6], "do": real(x["do"]), "cover": cover, "inside": {"lines": head, "body": body}}
+    kind, lesson = "lesson" if x.get("kind") == "lesson" else "how", _line(x.get("lesson"), 240)
+    if kind == "lesson" and not lesson:
+        return {"fits": False, "why": "It is a story, but no lesson for the viewer was found in it."}
+    return {"fits": True, "kind": kind, "lesson": lesson if kind == "lesson" else "", "why": why, "steps": steps[:6], "do": real(x["do"]), "cover": cover, "inside": {"lines": head, "body": body}}
 
 
 def _mock(sid: str, tid: str) -> Path:
@@ -617,7 +620,7 @@ def find_explainers(sid: str, *, afresh: bool = False, background: bool = True) 
                 save(st)
         _mockups(x)
         n = sum(bool((t.get("explain") or {}).get("fits")) and not t.get("dropped") for t in get(x)["topics"])
-        _update(x, status="ready", trouble=False, message=f"{n} topic{'' if n == 1 else 's'} would work well as an explainer." if n else "None of these topics is explained step by step, so none is recommended as an explainer.")
+        _update(x, status="ready", trouble=False, message=f"{n} topic{'' if n == 1 else 's'} would work well as an explainer." if n else "None of these topics explains something step by step or teaches a lesson, so none is recommended as an explainer.")
     _enter(sid, "Claude is checking which topics would work as an explainer…", job, background=background)
     return status()
 
@@ -908,11 +911,11 @@ def _check(c: dict, raw, s: dict, said: list[dict], items: list | None) -> tuple
 
 def _explainer_text(s: dict, t: dict, direction: str, angle: dict | None) -> str:
     fit = t.get("explain") or {}
-    chain = "The explanation in the video, step by step:\n" + "\n".join(f"{k}. {p['text']} (said: {p['from']})" for k, p in enumerate([*fit["steps"], fit["do"]], 1)) + "\n" if fit.get("fits") else ""
+    chain = ("The story in the video, moment by moment, and what to do with it:\n" if fit.get("lesson") else "The explanation in the video, step by step:\n") + "\n".join(f"{k}. {p['text']} (said: {p['from']})" for k, p in enumerate([*fit["steps"], fit["do"]], 1)) + "\n" if fit.get("fits") else ""
     if t.get("items"):
         chain += "It was found as a list. Don't write a list: find what connects these and explain that.\n" + "\n".join(f"- {x['text']}" for x in t["items"]) + "\n"
     text = explainer.WRITE.format(
-        host=cc.host(), guest=s.get("guest") or "their name isn't known, so never write one", guest_says=s.get("guest") or "The guest", start=cc._clock(t["start"]), end=cc._clock(t["end"]), topic=t["name"], point=t["point"], chain=chain,
+        host=cc.host(), guest=s.get("guest") or "their name isn't known, so never write one", guest_says=s.get("guest") or "The guest", start=cc._clock(t["start"]), end=cc._clock(t["end"]), topic=t["name"], point=t["point"], chain=chain, lesson=explainer.LESSON.format(lesson=fit["lesson"], guest=s.get("guest") or "the guest") if fit.get("lesson") else "",
         angle=f"\"{' / '.join(angle['hook'])}\"" if angle else "what the editor's direction asks for", direction=prompts.DIRECTION.format(asked=direction) if direction else "",
         things="\n".join(f"    {k}: {v}" for k, v in drawing.THINGS.items()), learned=learning.for_prompt("texts", "pictures", "design", b=book()))
     missing = [w for w in ("host", "guest") if not s["stills"].get(w)]

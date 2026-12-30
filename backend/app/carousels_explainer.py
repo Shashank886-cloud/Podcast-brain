@@ -10,6 +10,7 @@ carries its proof: the real words it comes from, shown beside it on the page."""
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -39,7 +40,7 @@ There are three kinds. A topic fits when everything under ONE of them is true.
 
 "lesson": a story teaches something. We are not storytellers, we give value: behind a story there is often a reason, a learning, something people can take away for their own life, moral, spiritual or practical. Look for it in every topic that is a story, and ask what
 the story itself can teach somebody who doesn't know the person.
-1. The story is really told: at least 3 moments that lead to each other (what it was like, what happened or what was done, what came of it). One short moment with a real turn counts too: what anybody would have expected, what the person did or said instead, and the reason that is heard for it. Then these three are its steps.
+1. The story is really told: at least 3 moments that lead to each other (what it was like, what happened or what was done, what came of it). One short moment with a real turn counts too: what anybody would have expected, what the person did or said instead, and the reason that is heard for it. Then these three are its steps. A wish or a sweet memory of a few sentences, where nobody hears what came of it or why it matters, is too little.
 2. It carries a lesson for a stranger's own life, that can be said in one plain sentence, and the story really shows it. The guest says it, or it plainly follows from what happened. Never a lesson that is glued on, that the story contradicts, or that everybody has heard
    a hundred times without the story making it felt ("work hard", "never give up").
 3. The viewer would take it away even if the guest's name were left out. News or praise about the guest is no lesson.
@@ -61,9 +62,9 @@ Give every topic in topics.json, by its id. For one that doesn't fit, only "fits
 - steps: 3 to 6, in the order they lead to each other (for a "lesson": the moments of the story; for "lessons": each lesson with its reason, all of the items that hold up, up to 7). text: the step in plain English. from: one unbroken piece of transcript.txt, copied letter for letter without the times, where that step is said.
 - turn: only when the video really has one, else null. The best explainers run a punchline backwards: slide 1 says something that goes against what everybody assumes, as far from the topic as it can be while still connected, and the last slide shows why it is true. "surprise"
   is that line, "ending" the last one, which gives the first a new meaning. Example, from a story of a home close to a famous temple that was hardly visited until the person moved away: surprise "Want to see your parents more? Move away.", ending "Don't move away. Act like you did." What the
-  story shows has to make the surprise true. If it only sounds good, or the ending has to take it back, that is clickbait: null. With a turn, cover is the surprise.
+  story shows has to make the surprise true. If it only sounds good, or the ending has to take it back, that is clickbait: null. The ending never argues with the surprise ("10 minutes away. That's why you never go." can't end on "It was never the distance."). It is one short line. With a turn, cover is the surprise.
 - do: what the viewer can do, in the same shape. For a "lesson" or "lessons" it may be our own advice: from is then the moment of the story it rests on.
-- cover: about the viewer's own life, never about the guest. For "lessons" it says how many there are, as a digit, the number of steps you give. slide 1, 1 to 3 lines of at most 24 letters each, broken where one pauses, with the promise of a reason. yellow for the part that carries it. Not the first line that comes to mind: say it so that nobody has heard it before, and still clear at once (a flip, a contrast, a number against a number, a small picture from daily life).
+- cover: about the viewer's own life, never about the guest. For "lessons" it says how many there are, as a digit, the number of steps you give. slide 1, 1 to 3 lines of at most 24 letters each, broken where one pauses, with the promise of a reason. It names nothing the video doesn't speak of, and never promises everybody what one person felt. yellow for the part that carries it. Not the first line that comes to mind: say it so that nobody has heard it before, and still clear at once (a flip, a contrast, a number against a number, a small picture from daily life).
 - inside: the slide with the strongest step: lines (its heading, 1 or 2 lines of at most 24 letters) and body (one short sentence of at most 12 words, with the few words that matter most between *stars*).
 
 Answer with one JSON block and nothing after it:
@@ -236,6 +237,38 @@ def _alone(line: list) -> bool:
     return len("".join(("" if stuck else " ") + w for w, _, stuck in line).split()) < 2
 
 
+@lru_cache(maxsize=256)
+def _hair(cut: str, face: tuple) -> float:
+    """Where the head really begins, as a part of the picture's height: the highest row of the cut-out person above the face. 0 when the camera itself cut the hair off."""
+    with Image.open(cut) as im:
+        a = im.getchannel("A")
+    W, H = a.size
+    x, y, w, h = face
+    box = (max(0, round((x - 0.4 * w) * W)), 0, min(W, round((x + 1.4 * w) * W)), max(1, round((y + 0.3 * h) * H)))
+    got = a.crop(box).point(lambda v: 255 if v > 10 else 0).getbbox()
+    top = got[1] / H if got else max(0.0, y - 0.36 * h)
+    return 0.0 if top < 0.006 else top
+
+
+@lru_cache(maxsize=256)
+def _eyes(file: str, face: tuple) -> float:
+    """How open the eyes look, only to be compared with the same person's other pictures."""
+    from . import carousels_pictures as pictures  # noqa: PLC0415
+    with Image.open(file) as im:
+        return pictures._face(im.convert("RGB"), face) or 0.0
+
+
+def _best(stills: list[dict]) -> list[dict]:
+    """For a mockup, where nobody looks at the pictures first: without those whose eyes are nearly closed or who look down (the top of the head comes up). All of them when that leaves fewer than two."""
+    if len(stills) < 3:
+        return stills
+    eyes = [_eyes(str(x["file"]), tuple(x["face"])) for x in stills]
+    tall = [(x["face"][1] - _hair(str(x["cut"]), tuple(x["face"]))) / x["face"][3] for x in stills]
+    mid = len(stills) // 2
+    good = [x for x, e, t in zip(stills, eyes, tall) if e >= 0.75 * sorted(eyes)[mid] and t <= sorted(tall)[mid] + 0.1]
+    return good if len(good) > 1 else stills
+
+
 class _Page:
     def __init__(self, slides: list[dict], stills: dict, names: dict):
         self.strip = cd._Strip([{**s, "key": False} for s in slides], names, "")
@@ -271,12 +304,18 @@ class _Page:
             src = im.convert("RGB")
         W, H = src.size
         fx, fy, fw, fh = (still["face"][0] * W, still["face"][1] * H, still["face"][2] * W, still["face"][3] * H)
-        k = max((0.5 * h + 0.5 * pop) / fh, w / W, h / H)
+        hair = _hair(str(still["cut"]), tuple(still["face"])) * H
+        if not hair:                                         # there is no hair above the picture's edge to stand out with
+            pop = 0
+        whole = fy + fh - hair                               # the head with its hair, which can be much taller than the face
+        k = max(min((0.5 * h + 0.5 * pop) / fh, (0.76 * h + 0.85 * pop) / whole), w / W, h / H)
+        pop = int(min(pop, 0.99 * hair * k))                  # no more than the room above the head in the picture
+        if pop < 25:
+            pop = 0
         cw, ch = w / k, h / k
         turn = float(still.get("turn") or 0)
         side = 0.5 - max(-0.08, min(0.08, turn * 0.25)) if w > 1.3 * h else 0.5 + max(-0.1, min(0.1, turn * 0.3))      # wide: room on the side they look to. narrow: room for the back of the head
         cx = max(0, min(W - cw, fx + fw / 2 - side * cw))
-        hair = fy - 0.36 * fh
         cy = max(0, min(H - ch, hair + 0.85 * pop / k if pop else hair - 0.07 * ch))
         self.im.paste(src.resize((w, h), Image.LANCZOS, box=(cx, cy, cx + cw, cy + ch)), (i * cd.W + x0, y0))
         self.d.rectangle((i * cd.W + x0, y0, i * cd.W + x1 - 1, y1 - 1), outline=cd.YELLOW, width=5)
@@ -424,6 +463,7 @@ def mockup(topic: dict, stills: dict, names: dict, out: Path) -> None:
     """How a recommended topic would look: slide 1 and one from the inside, small, in one picture."""
     from . import carousels_pictures as pictures  # noqa: PLC0415
     e = topic["explain"]
+    stills = {w: _best(v or []) for w, v in stills.items()}
     both = {"show": "both", "stills": {}, "lines": e["cover"]}
     there = [w for w in ("guest", "host") if stills.get(w)]
     two = {"show": there[0] if there else "none", "stills": {}, **e["inside"]}
@@ -432,6 +472,7 @@ def mockup(topic: dict, stills: dict, names: dict, out: Path) -> None:
     if there:                                             # another picture than on slide 1
         some = [x["id"] for x in stills[there[0]]]
         left = [x for x in some if x != both["stills"].get(there[0])] or some
+
         two["stills"][there[0]] = left[sum(map(ord, topic["id"])) % len(left)]      # and not the same one for every topic
     if len(there) < 2:
         both["show"] = two["show"]

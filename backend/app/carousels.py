@@ -699,6 +699,9 @@ def _block(b) -> tuple[dict | None, str]:
     return (None, "the block must be in English.") if any(cc.DEVA.search(t) for t in explainer.texts_of(got)) else (got, "")
 
 
+PUNJABI = set("mainu mainnu menu tainu tenu sanu saanu tuhanu tuhaanu assi asi asin tussi tusi tusin jado jadon kado kadon hunda hundi hunde lagda lagdi karda kardi karde kita kitta kehnda kehnde ohna ehna sadda sadde tuhada tuhade itthe otthe kithe".split()) - {"menu"}
+
+
 def _quote(q, said: list[dict], near: tuple | None = None) -> tuple[dict | None, str]:
     """(the quote in a known shape, or None), and what is wrong with it."""
     if not isinstance(q, dict) or not _line(q.get("words")):
@@ -706,6 +709,8 @@ def _quote(q, said: list[dict], near: tuple | None = None) -> tuple[dict | None,
     got = {"who": "host" if q.get("who") == "host" else "guest", "words": _line(q["words"], 260), "english": _line(q.get("english")), "from": _line(q.get("from"), 500)}
     if cc.DEVA.search(got["words"]) or cc.DEVA.search(got["english"]):
         return None, f"the quote \"{got['words'][:60]}\" must be in Roman letters, and its meaning in English."
+    if PUNJABI & {w.strip(".,!?…\"'“”").lower() for w in got["words"].split()}:
+        return None, f"the quote \"{got['words'][:60]}\" is in Punjabi. Translate it into simple Hindi in Roman letters, or into English."
     if len(got["words"].split()) > 26:
         return None, f"the quote \"{got['words'][:40]}…\" is too long: at most 16 words."
     if not got["from"] or not _said(got["from"], said, near):

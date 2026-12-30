@@ -510,3 +510,27 @@ def test_short_starred_words_stay_in_one_box_and_nothing_leaves_the_slide():
     long = ex._set("Money put into learning or a business can compound: what it earns *starts earning too*.", 46, "SemiBold")
     assert not any(on == "box" for ln in long for _, on, _ in ln) and any(on == "ink" for ln in long for _, on, _ in ln)      # a box would leave half a line empty
     assert ex.starred([{"text": "still not wealthy.", "yellow": True}]) == ["*still not wealthy*."]
+
+
+def test_after_a_cut_the_other_person_is_never_filed_under_the_first(tmp_path, monkeypatch):
+    """The camera changes just after the moment that was picked, and the other one sits in the same place."""
+    import numpy as np
+    from app import carousels_pictures as cp
+    me, you = np.array([1.0, 0.0]), np.array([0.0, 1.0])
+
+    class Eyes:
+        def faces(self, im):
+            return [{"box": [0.4, 0.2, 0.15, 0.3], "sig": you if im.getpixel((0, 0))[0] > 128 else me}]
+    box, a, b = [0.4, 0.2, 0.15, 0.3], Image.new("RGB", (960, 540), (10, 10, 10)), Image.new("RGB", (960, 540), (240, 240, 240))
+    mine, yours = [{"sig": me}], [{"sig": you}]
+    assert cp._is(Eyes(), a, box, mine, yours) and not cp._is(Eyes(), b, box, mine, yours) and cp._is(Eyes(), b, box, yours, mine)
+    monkeypatch.setattr(cp, "_face", lambda im, box: 90.0 if im.convert("L").getpixel((0, 0)) > 128 else 60.0)      # wider eyes, but after the cut
+
+    def burst(t, d):
+        out = []
+        for k in range(32):
+            at, f = t - 1.6 + 0.1 * k, d / f"near-{k:03d}.jpg"
+            (b if at > t + 0.5 else a).save(f)
+            out.append((at, f))
+        return out
+    assert cp._still_moment({"t": 10.0, "box": box}, burst, tmp_path) < 10.5

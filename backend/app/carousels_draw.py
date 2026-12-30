@@ -335,7 +335,8 @@ def _wall(p: _Pen, a: float, *_) -> None:
     for row in range(round(8 * a) or 1):
         y, x, odd = 118 - row * 14, 2.0, row % 2
         while x < 98:
-            w = min((15 if odd and x < 3 else 31), 98 - x)
+            w = 15 if odd and x < 3 else 31
+            w = 98 - x if 98 - x - w < 8 else w              # the last brick reaches the edge: no sliver after it
             p.box(x, y - 12.4, x + w - 1.6, y, 1.2, p.main if a > 0.02 else p.soft, line=False)
             x += w
 

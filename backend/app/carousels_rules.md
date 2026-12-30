@@ -21,4 +21,5 @@ From the study of @figuringout.co, @thediaryofaceopodcast and our own page (30 D
 - What somebody said is quoted in the language they said it in, Hindi or English, always in Roman letters, never in Devanagari.
 - Every quote that isn't in English has its English meaning under it: what a friend would say it means, not word for word.
 - A quote is what was really said. It may be made shorter by leaving words out. It is never made better, never joined from two different places, and never given to the other person.
+- A quote is a whole thought that somebody can read alone. It never stops halfway through a sentence ("If you believe that..."): take the part that says something, or another line.
 - The main text may go further than the quote in how it says it, never in what it claims.

@@ -585,18 +585,44 @@ def check_explainable(x: dict, said: list[dict]) -> dict:
     return {"fits": True, "kind": kind, "turn": turn if all(turn.values()) else None, "who": "host" if x.get("who") == "host" else "guest", "lesson": lesson if kind != "how" else "", "why": why, "steps": steps if kind == "lessons" else steps[:6], "do": real(x["do"]), "cover": cover, "inside": {"lines": head, "body": body}}
 
 
+def _look_at_pictures(sid: str) -> None:
+    """Claude looks once at every new picture. A measurement can't tell closed eyes from open ones: lashes and glasses fool it. Kept on the picture: "weak", why, or empty."""
+    s = get(sid)
+    new = {w: v for w, v in (s.get("stills") or {}).items() if any("weak" not in x for x in v or [])}
+    if not new:
+        return
+    d = _work(f"{sid}/faces")
+    for w, v in new.items():
+        pictures.sheet(v, _work(sid), d / f"{w}.jpg", 3, 640, 480)
+    try:
+        raw = cc._json(cc._ask(d, pictures.LOOKS.format(names=" and ".join(f"{w}.jpg" for w in new))))
+    except cc.CoverProblem:                              # looked at again the next time
+        return
+    weak = raw.get("weak") if isinstance(raw, dict) and isinstance(raw.get("weak"), dict) else None
+    if weak is None:
+        return
+    with _lock:
+        st = load()
+        for w in new:
+            for x in _find(st, sid)["stills"].get(w) or []:
+                x["weak"] = _line(weak.get(x["id"]), 80)
+        save(st)
+
+
 def _mock(sid: str, tid: str) -> Path:
     return root() / "work" / sid / "mockups" / f"{tid}.jpg"
 
 
 def _mockups(sid: str) -> None:
     """Small pictures of how the recommended ones would look, from the pictures there are now."""
+    _look_at_pictures(sid)
     s = get(sid)
+    use = pictures.usable(s["stills"])
     for t in s["topics"]:
         if (t.get("explain") or {}).get("fits") and t["explain"]["cover"]:
             stills = _stills(s)
             try:
-                explainer.mockup(t, {w: [stills[x["id"]] for x in s["stills"].get(w) or []] for w in ("host", "guest")}, _names(s), _mock(sid, t["id"]))
+                explainer.mockup(t, {w: [stills[x["id"]] for x in use.get(w) or []] for w in ("host", "guest")}, _names(s), _mock(sid, t["id"]))
             except OSError:                              # a picture is gone: it is recommended all the same
                 pass
 
@@ -900,12 +926,13 @@ def make_again(cid: str, *, background: bool = True) -> dict:
 
 def _desk(c: dict) -> tuple[dict, dict, Path]:
     """The folder Claude works in for one carousel: the rules, what is said, the stills."""
+    _look_at_pictures(c["source"])
     s = get(c["source"])
-    d = _folder(c["id"])
+    d, use = _folder(c["id"]), pictures.usable(s["stills"])
     (d / "transcript.txt").write_text(f"# {s['title']}\n" + _text(_transcript(s["id"])), encoding="utf-8")
     for who in ("host", "guest"):
         if s["stills"].get(who):
-            pictures.sheet(s["stills"][who], _work(s["id"]), d / f"{who}.jpg")
+            pictures.sheet(use[who], _work(s["id"]), d / f"{who}.jpg")
     return s, _topic(s, c["topic"]), d
 
 
@@ -1000,7 +1027,7 @@ def check_slides(raw, s: dict, said: list[dict], items: list | None = None) -> t
         if "host" in there and len(out) > 2 and not any(x["show"] in ("host", "both") for x in out[1:]):
             bad.append(f"{cc.host()} has to be on at least one more slide after the first.")
         for x in out:
-            x["stills"] = pictures.facing(x, s["stills"])
+            x["stills"] = pictures.facing(x, pictures.usable(s["stills"]))
     return out, bad
 
 
@@ -1053,7 +1080,7 @@ def check_explainer(raw, s: dict, said: list[dict], lessons: int = 0) -> tuple[l
             if not any(x["show"] == "host" for x in out[1:]):
                 bad.append(f"{cc.host()} has to be on at least one more slide after the first.")
         for x in out:
-            x["stills"] = pictures.facing(x, s["stills"])
+            x["stills"] = pictures.facing(x, pictures.usable(s["stills"]))
     return out, bad
 
 

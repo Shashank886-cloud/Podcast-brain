@@ -48,6 +48,8 @@ def ce(tmp_path, monkeypatch):
         asked.append(text)
         if text.startswith("Look at overview.jpg"):
             return '{"good": true}'
+        if text.startswith("Look at") and "pictures of one person" in text:
+            return json.dumps({"weak": carousels.weak})
         if text.startswith("You decide which topics"):
             ids = [t["id"] for t in json.loads((folder / "topics.json").read_text("utf-8"))]
             return json.dumps({"topics": [{"id": i, **(carousels.fits or {"fits": False, "why": "It is only an opinion."})} for i in ids]})
@@ -97,6 +99,7 @@ def ce(tmp_path, monkeypatch):
     carousels._queue.clear()
     carousels._worker.update(thread=None, at=None)
     monkeypatch.setattr(carousels, "fits", None, raising=False)
+    monkeypatch.setattr(carousels, "weak", {}, raising=False)
     carousels.answers, carousels.asked, carousels.said = answers, asked, said
     from app import carousels_setup
     carousels_setup.allow()
@@ -621,3 +624,14 @@ def test_a_punjabi_quote_is_translated(ce):
     q = {"who": "guest", "from": SAID[0], "english": "The salary comes and we spend it."}
     assert "Punjabi" in ce._quote({**q, "words": "Mainu lagda nahi si"}, ce.said, None)[1]
     assert ce._quote({**q, "words": "Mujhe nahi lagta tha"}, ce.said, None)[0]
+
+
+def test_closed_eyes_are_never_chosen_by_the_engine(ce):
+    """Claude looks at each picture once; the weak ones stay on the page for whoever wants them."""
+    c = explained(ce)
+    s = ce.get(c["source"])
+    assert all(x["weak"] == "" for v in s["stills"].values() for x in v) and sum("pictures of one person" in a for a in ce.asked) == 1      # looked at once
+    some = {"guest": [{"id": "g1", "weak": "eyes closed"}, {"id": "g2"}, {"id": "g3", "weak": ""}], "host": [{"id": "h1", "weak": "looks down"}, {"id": "h2"}]}
+    from app import carousels_pictures as p
+    got = p.usable(some)
+    assert [x["id"] for x in got["guest"]] == ["g2", "g3"] and len(got["host"]) == 2       # one alone is too few: then all of them

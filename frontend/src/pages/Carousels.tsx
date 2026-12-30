@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useState } from 'react'
-import { Brain, Check, ChevronLeft, ChevronRight, Download, ExternalLink, Pencil, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserRound, Wand2, X } from 'lucide-react'
+import { Brain, Check, ChevronLeft, ChevronRight, Download, ExternalLink, Lightbulb, Pencil, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserRound, Wand2, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { get, post, type R } from '../api'
 import { Card, Collapse, Empty, ErrorBox, H2, Loading, PageHeader } from '../ui'
@@ -131,6 +131,7 @@ function Topic({ s, t }: { s: R; t: R }) {
   const act = useAct()
   const [pick, setPick] = useState(0)
   const [own, setOwn] = useState('')
+  const [big, setBig] = useState(false)
   const url = `/api/carousels/videos/${s.id}/topics/${t.id}`
   const angle = t.angles[pick] as R | undefined
   const mine = pick < 0
@@ -141,6 +142,7 @@ function Topic({ s, t }: { s: R; t: R }) {
         <div className="min-w-0 flex-1">
           <p className="text-[12.5px] font-semibold text-muted">
             {t.kind === 'list' && <span className="mr-2 rounded-full bg-info-bg px-2 py-0.5 text-info-fg">List of {t.items.length}</span>}
+            {t.explain?.fits && <span className="mr-2 inline-flex items-center gap-1 rounded-full bg-ok-bg px-2 py-0.5 text-ok-fg"><Lightbulb size={12} aria-hidden />Explainer Recommended</span>}
             {t.name} · {clock(t.start)} · {t.score}/10
           </p>
           <p className="mt-1.5 text-[21px] font-extrabold leading-tight" data-testid="hook">{mine ? own.trim() ? `In your direction: ${own.trim()}` : 'Your own direction' : (angle?.hook as string[]).join(' ')}</p>
@@ -166,7 +168,15 @@ function Topic({ s, t }: { s: R; t: R }) {
       </blockquote>
       {t.items?.length > 0 && <ol className="mt-3 list-decimal space-y-0.5 pl-5 text-[13.5px]">{(t.items as R[]).map((x) => <li key={x.from}>{x.text} <span className="text-muted">({clock(x.at)})</span></li>)}</ol>}
       {t.care && <p className="mt-3 rounded-xl bg-warn-bg px-3 py-2 text-[13px] text-warn-fg">Before you post it: {t.care}</p>}
-      <button type="button" disabled={act.busy || (mine && !own.trim())} onClick={() => act.run(`${url}/make`, mine ? { direction: own } : { angle: pick })} className={`${primary} mt-3.5`}><Wand2 size={15} aria-hidden />Make this carousel</button>
+      {t.explain?.fits && (
+        <div className="mt-3 rounded-xl border border-line bg-canvas p-3" data-testid="explainer">
+          <p className="text-[13.5px]"><span className="font-semibold">Better as an explainer:</span> {t.explain.why}</p>
+          {t.mockup && <button type="button" onClick={() => setBig(!big)} aria-expanded={big} title={big ? 'Make it smaller' : 'Make it bigger'} className={`mt-2 block w-full overflow-hidden rounded-lg ${big ? 'max-w-[720px]' : 'max-w-[340px]'}`}><img src={fileUrl(t.mockup, false, t.mocked)} alt="How it would look: the first slide and one from the inside" loading="lazy" className="w-full" /></button>}
+          {t.mockup && <p className="mt-1 text-[12px] text-muted">A mockup. The text gets better when it is made.</p>}
+          <button type="button" disabled={act.busy || (mine && !own.trim())} onClick={() => act.run(`${url}/make`, { explainer: true, ...(mine ? { direction: own } : { angle: pick }) })} className={`${primary} mt-2.5`}><Lightbulb size={15} aria-hidden />Make it as an explainer</button>
+        </div>
+      )}
+      <button type="button" disabled={act.busy || (mine && !own.trim())} onClick={() => act.run(`${url}/make`, mine ? { direction: own } : { angle: pick })} className={`${t.explain?.fits ? btn : primary} mt-3.5`}><Wand2 size={15} aria-hidden />{t.explain?.fits ? 'Make a normal carousel' : 'Make this carousel'}</button>
       <Problem text={act.err} />
     </li>
   )
@@ -213,6 +223,7 @@ function Video({ s, d }: { s: R; d: R }) {
               <p className={`text-[13.5px] ${s.trouble ? 'text-bad-fg' : 'text-muted'}`}>{s.message}{(s.status === 'failed' || s.trouble) && <button type="button" disabled={act.busy} onClick={() => act.run(`${url}/again`)} className={`${btn} ml-2`}><RefreshCw size={13} aria-hidden />Try again</button>}</p>
             )}
         </div>
+        {!atWork(s) && topics.some((t) => !t.explain) && <button type="button" disabled={act.busy} onClick={() => act.run(`${url}/explainers`)} className={`${btn} mt-3`}><Lightbulb size={13} aria-hidden />Which would work as an explainer?</button>}
         {topics.length > 0 && <>
           <ul className="mt-4 grid gap-3">{shown.map((t) => <Topic key={t.id} s={s} t={t} />)}</ul>
           <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -249,16 +260,24 @@ function Ways({ ways, busy, onGo, label }: { ways: R[]; busy: boolean; onGo: (di
   )
 }
 
-function Typed({ x, busy, onSave }: { x: R; busy: boolean; onSave: (body: R) => void }) {
+/** The words in the list, comparison or question on an explainer slide, one after the other (backend carousels_explainer.texts_of). */
+const blockTexts = (b?: R | null): string[] => (!b ? [] : b.kind === 'list' ? b.items : b.kind === 'ask' ? [b.text] : [b.left.big, b.left.small, b.right.big, b.right.small])
+const sentences = (s: R) => [...((s.body as string[]) || []), ...blockTexts(s.block)].join(' ').replaceAll('*', '')
+
+function Typed({ x, first, busy, onSave }: { x: R; first: boolean; busy: boolean; onSave: (body: R) => void }) {
   const [lines, setLines] = useState<R[]>([])
   const [q, setQ] = useState({ words: '', english: '' })
+  const [body, setBody] = useState('')
+  const [block, setBlock] = useState<string[]>([])
   useEffect(() => {
     setLines((x.lines as R[]).map((l) => ({ ...l })))
     setQ({ words: x.quote?.words || '', english: x.quote?.english || '' })
+    setBody(((x.body as string[]) || []).join('\n'))
+    setBlock(blockTexts(x.block))
   }, [x])
   const put = (i: number, v: R) => setLines(lines.map((l, k) => (k === i ? { ...l, ...v } : l)))
   return (
-    <form onSubmit={(e) => { e.preventDefault(); onSave({ lines: lines.filter((l) => l.text.trim()), ...(x.quote ? { quote: q.words, english: q.english } : {}) }) }}>
+    <form onSubmit={(e) => { e.preventDefault(); onSave({ lines: lines.filter((l) => l.text.trim()), ...(x.quote ? { quote: q.words, english: q.english } : {}), ...(x.body ? { body: body.split('\n').filter((l) => l.trim()), block } : {}) }) }}>
       {lines.map((l, i) => (
         <div key={i} className="mb-1.5 flex items-center gap-2">
           <input aria-label={`Line ${i + 1}`} value={l.text} maxLength={60} onChange={(e) => put(i, { text: e.target.value })} className={`${field} min-w-0 flex-1 font-semibold`} />
@@ -269,6 +288,10 @@ function Typed({ x, busy, onSave }: { x: R; busy: boolean; onSave: (body: R) => 
       {x.quote && <div className="mt-3 grid gap-1.5">
         <label className="text-[12.5px] font-semibold">What was said, in Roman letters<textarea rows={2} value={q.words} onChange={(e) => setQ({ ...q, words: e.target.value })} className={`${field} mt-1 w-full font-normal`} /></label>
         <label className="text-[12.5px] font-semibold">What it means in English<textarea rows={2} value={q.english} onChange={(e) => setQ({ ...q, english: e.target.value })} className={`${field} mt-1 w-full font-normal`} /></label>
+      </div>}
+      {x.body && !first && <div className="mt-3 grid gap-1.5">
+        <label className="text-[12.5px] font-semibold">Sentences, one paragraph on each line. Put *stars* around the words to highlight.<textarea rows={4} value={body} onChange={(e) => setBody(e.target.value)} className={`${field} mt-1 w-full font-normal`} /></label>
+        {block.map((t, i) => <input key={i} aria-label={`Box ${i + 1}`} value={t} maxLength={80} onChange={(e) => setBlock(block.map((o, k) => (k === i ? e.target.value : o)))} className={field} />)}
       </div>}
       <button type="submit" disabled={busy} className={`${primary} mt-3`}><Check size={15} aria-hidden />{busy ? 'Drawing…' : 'Use these words'}</button>
     </form>
@@ -288,7 +311,7 @@ function Draft({ c, act }: { c: R; act: Act }) {
         {(d.slides as R[]).map((s, i) => (
           <li key={i} className="grid gap-x-4 gap-y-0.5 text-[14px] sm:grid-cols-2">
             <p className="text-muted"><span className="mr-2 font-semibold">{i + 1}</span>{(c.slides[i]?.lines as R[] | undefined)?.map((l) => l.text).join(' ') || '(new slide)'}</p>
-            <div><p className="font-bold">{s.lead && `${s.lead} `}{(s.lines as R[]).map((l) => l.text).join(' ')}</p>{s.quote && <p className="text-[12.5px] text-muted">“{s.quote.words}”</p>}</div>
+            <div><p className="font-bold">{s.lead && `${s.lead} `}{(s.lines as R[]).map((l) => l.text).join(' ')}</p>{s.quote && <p className="text-[12.5px] text-muted">“{s.quote.words}”</p>}{sentences(s) && <p className="text-[13px]">{sentences(s)}</p>}</div>
           </li>
         ))}
       </ol>
@@ -324,7 +347,7 @@ function EditText({ c, n, act, onClose }: { c: R; n: number; act: Act; onClose: 
         </ul>
         <div className="mt-2"><Ways ways={[]} busy={act.busy} label="A direction for this slide" onGo={(direction) => act.run(`${url}/steer`, { direction, slide: n })} /></div>
         <p className="mb-1.5 mt-4 text-[13px] font-semibold">Or type the words yourself</p>
-        <Typed x={x} busy={act.busy} onSave={(body) => act.run(`${url}/slides/${n}/text`, body)} />
+        <Typed x={x} first={n === 1} busy={act.busy} onSave={(body) => act.run(`${url}/slides/${n}/text`, body)} />
       </>}
     </div>
   )
@@ -360,11 +383,15 @@ function Carousel({ c, s, d, open, onOpen }: { c: R; s: R; d: R; open: boolean; 
     <article className="rounded-2xl border border-line bg-surface p-4" data-testid="carousel">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h4 className="text-[15.5px] font-bold">{c.title}</h4>
+          <h4 className="text-[15.5px] font-bold">{c.title}{c.explainer && <span className="ml-2 rounded-full bg-info-bg px-2 py-0.5 align-middle text-[12px] font-semibold text-info-fg">Explainer</span>}</h4>
           <p className="text-[12.5px] text-muted">{c.direction ? `Your direction: ${c.direction}` : c.angle?.name} · {new Date(c.made_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}{slides.length ? ` · ${slides.length} slides` : ''}{c.video ? ` · from ${c.video}` : ''}</p>
         </div>
         <div className="flex flex-wrap gap-1.5">
           {slides.length > 0 && <a href={`${url}/zip`} className={btn}><Download size={13} aria-hidden />Download all</a>}
+          {slides.length > 0 && !c.explainer && !atWork(c) && <button type="button" disabled={act.busy} title="Makes a new one. This one stays as it is." onClick={() => {
+            if (c.fit?.fits === false && !window.confirm(`This topic may be weak as an explainer. ${c.fit.why}\n\nMake it anyway? This carousel stays as it is.`)) return
+            void act.run(`${url}/explain`)
+          }} className={btn}><Lightbulb size={13} aria-hidden />Turn into explainer</button>}
           {slides.length > 0 && <button type="button" onClick={() => onOpen(!open)} aria-expanded={open} className={btn}>{open ? 'Close' : <><Pencil size={13} aria-hidden />Open</>}</button>}
           {!atWork(c) && <button type="button" disabled={act.busy} aria-label={`Delete ${c.title}`} onClick={() => { if (window.confirm('Delete this carousel and its saved slides?')) void act.run(`/api/carousels/remove/${c.id}`) }} className={btn}><Trash2 size={13} aria-hidden /></button>}
         </div>
@@ -385,6 +412,9 @@ function Carousel({ c, s, d, open, onOpen }: { c: R; s: R; d: R; open: boolean; 
           </div>
           <div className="grid content-start gap-3">
             {c.care && <p className="rounded-xl bg-warn-bg px-3 py-2 text-[13px] text-warn-fg">Before you post it: {c.care}</p>}
+            {c.weak && <p className="rounded-xl bg-warn-bg px-3 py-2 text-[13px] text-warn-fg">This topic may be weak as an explainer. {c.weak}</p>}
+            {x.proof?.length > 0 && <div className="rounded-xl border border-line px-3 py-2" data-testid="proof"><p className="text-[12.5px] font-semibold">What was really said</p>{(x.proof as R[]).map((p) => (
+              <blockquote key={p.from} className="mt-1.5 border-l-4 border-accent pl-3 text-[13.5px]">“{p.from}”{p.english && <span className="block text-muted">“{p.english}”</span>}<span className="block text-[12.5px] text-muted">{p.who === 'host' ? 'Himeesh' : s.guest || 'The guest'}</span></blockquote>))}</div>}
             {c.draft?.slides ? <Draft c={c} act={act} /> : atWork(c) ? null : x.end ? <p className="text-[13.5px] text-muted">Our logo and usernames. Every carousel ends with this slide.</p> : edit ? <EditText c={c} n={at} act={act} onClose={() => setEdit(false)} />
               : <button type="button" onClick={() => setEdit(true)} className={`${primary} justify-self-start`}><Pencil size={15} aria-hidden />Edit text</button>}
             {!atWork(c) && !x.end && <Pictures c={c} s={s} n={at} act={act} />}

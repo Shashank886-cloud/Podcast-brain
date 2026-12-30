@@ -9,7 +9,10 @@ the story from the first slide to the last; when no thing fits, it draws one fro
 
 A slide, as carousels.py keeps it:
     {"lines": [{"text", "yellow"}], "lead": "", "key": bool, "quote": {"who", "words", "english"} | None, "show": "both|host|guest|none",
-     "stills": {"host": id, "guest": id}, "pieces": [{"thing", "amount", "change", "label"}]}"""
+     "stills": {"host": id, "guest": id}, "pieces": [{"thing", "amount", "change", "label"}]}
+
+After them comes one more that is always the same (Shashank, 2026-12-30: "the last slide of the carousel should be just our logo with our Instagram
+and YouTube username attached to it ... Instagram and YouTube logos, and under it the title"). It is drawn here and isn't one of Claude's slides."""
 from __future__ import annotations
 
 import math
@@ -26,6 +29,7 @@ DARK, LIGHT, GREY = (150, 112, 14), (255, 222, 110), (196, 190, 176)
 FRAME, LEFT = 12, 70
 BASE, TOP = 760, 868               # where things stand, and where the main text begins
 HEAD = 270                         # px from forehead to chin
+OURS = (("instagram", "@himeeshmadaan"), ("youtube", "@himeeshmadaan"))      # both confirmed by Shashank, 2026-12-30
 RATIO = 1.18                       # a thing is this much taller than it is wide
 
 THINGS = {
@@ -407,7 +411,8 @@ def drawable(piece: dict) -> str | None:
 class _Strip:
     def __init__(self, slides: list[dict], names: dict, brand: str):
         self.slides, self.n, self.names, self.brand = slides, len(slides), names, brand
-        self.im = Image.new("RGB", (W * self.n, H), BLACK)
+        self.im = Image.new("RGB", (W * (self.n + 1), H), BLACK)
+        self._glow(self.n)
         for i, s in enumerate(slides):
             if s.get("key"):
                 ImageDraw.Draw(self.im).rectangle((i * W, 0, (i + 1) * W - 1, H), fill=YELLOW)
@@ -582,24 +587,53 @@ class _Strip:
             self.im.paste(logo, (i * W + (W - logo.width) // 2, FRAME), logo)
             self.d.text(((i + 1) * W - 60, H - 46), str(i + 1), font=cc.font("Oswald", 34, "SemiBold"), fill=BLACK if key else (190, 186, 176), anchor="rs")
         self.d.rectangle((0, 0, FRAME, H), fill=YELLOW)
-        self.d.rectangle((self.n * W - FRAME, 0, self.n * W, H), fill=YELLOW)
+        x, end = self.n * W, (self.n + 1) * W
+        for box in ((x, 0, end, FRAME), (x, H - FRAME, end, H), (end - FRAME, 0, end, H)):
+            self.d.rectangle(box, fill=YELLOW)
+
+    def ending(self) -> None:
+        """Only the logo, and under it where to find the show: each app's sign with the username below it."""
+        x = self.n * W
+        logo = cc.hm_circle(470)
+        self.im.paste(logo, (x + (W - logo.width) // 2, 250), logo)
+        for (app, name), mid in zip(OURS, (W * 0.27, W * 0.73)):
+            sign = _sign(app, 132)
+            self.im.paste(sign, (round(x + mid - sign.width / 2), 890), sign)
+            self.d.text((x + mid, 1098), name, font=cc.font("Inter", 46, "SemiBold"), fill=WHITE, anchor="ms")
+
+
+def _sign(app: str, h: int) -> Image.Image:
+    """The sign people know the app by, this tall, in the show's yellow."""
+    k, wide = 4, h if app == "instagram" else round(h * 1.42)
+    im = Image.new("RGBA", (wide * k, h * k), (0, 0, 0, 0))
+    d, w, t = ImageDraw.Draw(im), wide * k, h * k
+    if app == "instagram":
+        line = round(t * 0.085)
+        d.rounded_rectangle((0, 0, w - 1, t - 1), round(t * 0.28), outline=YELLOW, width=line)
+        d.ellipse((t * 0.26, t * 0.26, t * 0.74, t * 0.74), outline=YELLOW, width=line)
+        d.ellipse((t * 0.71, t * 0.17, t * 0.83, t * 0.29), fill=YELLOW)
+    else:
+        d.rounded_rectangle((0, 0, w - 1, t - 1), round(t * 0.25), fill=YELLOW)
+        d.polygon([(w * 0.4, t * 0.28), (w * 0.4, t * 0.72), (w * 0.67, t * 0.5)], fill=BLACK)
+    return im.resize((wide, h), Image.LANCZOS)
 
 
 def draw(slides: list[dict], stills: dict, names: dict, out: Path, brand: str = "") -> list[Path]:
-    """Every slide as a PNG of 1080 by 1350, and overview.jpg with all of them. stills: {id: {"cut": file, "face": [x, y, w, h], "turn"}}."""
+    """Every slide as a PNG of 1080 by 1350, the one with the logo after them, and overview.jpg with all of them. stills: {id: {"cut": file, "face": [x, y, w, h], "turn"}}."""
     strip = _Strip(slides, names, brand)
     for i, s in enumerate(slides):
         free = strip.people(i, s, stills, len(s.get("pieces") or []) == 1)
         strip.pieces(i, s, free)
         strip.words(i, s)
     strip.frame()
+    strip.ending()
     out.mkdir(parents=True, exist_ok=True)
     files = []
-    for i in range(strip.n):
+    for i in range(strip.n + 1):
         files.append(out / f"slide_{i + 1}.png")
         strip.im.crop((i * W, 0, (i + 1) * W, H)).save(files[-1])
-    cols = min(4, strip.n)
-    sheet = Image.new("RGB", (cols * 560, math.ceil(strip.n / cols) * 700), (60, 60, 60))
+    cols = min(4, len(files))
+    sheet = Image.new("RGB", (cols * 560, math.ceil(len(files) / cols) * 700), (60, 60, 60))
     for i, f in enumerate(files):
         with Image.open(f) as im:
             sheet.paste(im.resize((540, 675), Image.LANCZOS), (i % cols * 560 + 10, i // cols * 700 + 12))

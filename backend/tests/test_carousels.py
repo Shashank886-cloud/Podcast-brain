@@ -147,7 +147,7 @@ def test_a_list_gets_one_numbered_slide_for_each_item(ce):
     wrong = {**d, "slides": d["slides"][:3] + d["slides"][4:]}
     ce.answers += [wrong, d]
     c = ce.make(s["id"], s["topics"][0]["id"], background=False)["guests"][0]["carousels"][0]
-    assert [x["lead"] for x in c["slides"]] == ["", "1", "2", "3", ""] and "leads 1 to 3" in " ".join(ce.asked)
+    assert [x["lead"] for x in c["slides"][:-1]] == ["", "1", "2", "3", ""] and c["slides"][-1]["end"] and "leads 1 to 3" in " ".join(ce.asked)
 
 
 def test_a_whole_podcast_is_read_in_parts_and_then_compared(ce, monkeypatch):
@@ -170,7 +170,7 @@ def test_a_carousel_is_kept_by_guest_in_a_folder_of_its_own(ce):
     c = made(ce)
     d = ce.saved_dir() / "Dr. X" / "Invest first"
     assert c["status"] == "ready", c["message"]
-    assert sorted(p.name for p in d.iterdir()) == [f"Slide {k}.png" for k in range(1, 6)]
+    assert sorted(p.name for p in d.iterdir()) == [f"Slide {k}.png" for k in range(1, 7)]
     assert Image.open(d / "Slide 1.png").size == (1080, 1350)
     s = ce.load()["sources"][0]
     ce.set_guest(s["id"], "Dr. Y")
@@ -230,7 +230,7 @@ def test_it_learns_from_the_choices(ce):
 def test_download_and_delete(ce):
     c = made(ce)
     data, name = ce.as_zip(c["id"])
-    assert name == "Invest first.zip" and len(zipfile.ZipFile(io.BytesIO(data)).namelist()) == 5
+    assert name == "Invest first.zip" and len(zipfile.ZipFile(io.BytesIO(data)).namelist()) == 6             # and the one with the logo
     with pytest.raises(ce.CarouselProblem, match="Delete those first"):
         ce.remove(c["source"])
     ce.remove(c["id"])
@@ -381,3 +381,12 @@ def test_the_same_face_alone_and_not_in_a_split_screen(monkeypatch):
                 return 1, None if rows is None else np.array(rows, np.float32)
         monkeypatch.setattr(cv2.FaceDetectorYN, "create", lambda *a: Finder())
         assert (cp._face(im, (380 / 960, 100 / 540, 150 / 960, 200 / 540)) is not None) == there
+
+
+def test_a_shortened_quote_shows_where_it_was_cut():
+    from app import carousels as c
+    src = "he would say I love your plan but, um, we we don't do that here, you know, ever"
+    assert c._marked("He would say we don't do that here ever", src) == "He would say… we don't do that here ever"
+    assert c._marked("He would say… we don't do that here", src) == "He would say… we don't do that here"
+    assert c._marked("I love your plan but we don't do that", src) == "I love your plan but we don't do that"
+    assert c._marked("paise pehle bachao", "पैसे पहले बचाओ") == "paise pehle bachao"

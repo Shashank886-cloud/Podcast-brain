@@ -19,6 +19,7 @@ from __future__ import annotations
 import concurrent.futures
 import copy
 import io
+import difflib
 import json
 import os
 import re
@@ -554,7 +555,27 @@ def _quote(q, said: list[dict], near: tuple | None = None) -> tuple[dict | None,
         return None, f"the quote \"{got['words'][:40]}…\" is too long: at most 16 words."
     if not got["from"] or not _said(got["from"], said, near):
         return None, f"the quote \"{got['words'][:60]}\": its \"from\" isn't in the transcript. Copy one unbroken piece letter for letter."
+    got["words"] = _marked(got["words"], got["from"])
     return got, ""
+
+
+FILLERS = set("um uh uhm hmm er ah oh like you know i mean so and well just right okay ok yeah the a".split())
+
+
+def _marked(words: str, source: str) -> str:
+    """The quote with "…" where words that say something were left out of the middle. Shortened without it, it reads as if they had said it that way."""
+    def bare(x: str) -> str:
+        return "".join(ch for ch in x.lower() if ch.isalnum())
+    mine, theirs = words.split(), [b for b in map(bare, source.split()) if b]
+    at = {}
+    for a, b, n in difflib.SequenceMatcher(None, [bare(x) for x in mine], theirs, autojunk=False).get_matching_blocks():
+        at.update({a + k: b + k for k in range(n)})
+    for k in range(1, len(mine)):
+        if k - 1 in at and k in at and "…" not in mine[k - 1][-1:] + mine[k][:1] and not mine[k - 1].endswith("..."):
+            left = theirs[at[k - 1] + 1:at[k]]
+            if any(x not in FILLERS and x != theirs[at[k]] for x in left):
+                mine[k - 1] += "…"
+    return " ".join(mine)
 
 
 def _said(words: str, said: list[dict], near: tuple | None) -> bool:
@@ -1042,6 +1063,7 @@ def go_to(cid: str, n: int) -> dict:
         if n < c["shown"]:
             _note(f"Went back from \"{_shown(c)['why']}\" to an earlier version", c)
         _update(cid, shown=n, draft=None, trouble=False, message="This is the version you picked.")
+        _paint(cid, _shown(get(cid))["slides"], n)       # in today's design: an older one had no slide with the logo
         _file_away(cid)
     return status()
 
@@ -1092,6 +1114,8 @@ def _for_page(c: dict, s: dict) -> dict:
     out = {k: c.get(k) for k in ("id", "source", "title", "angle", "direction", "made_at", "status", "message", "trouble", "shown", "ways", "draft", "folder", "visual", "downloaded_at")}
     out["versions"] = [{k: x[k] for k in ("n", "at", "why")} for x in c["versions"]]
     out["slides"] = [{**x, "file": f"work/{c['id']}/v{v['n']}/slide_{k}.png"} for k, x in enumerate(v["slides"], 1)] if v else []
+    if v and (_drawn(c["id"], v["n"]) / f"slide_{len(v['slides']) + 1}.png").exists():      # the logo and usernames: drawn, not written, so there is nothing to edit
+        out["slides"].append({"file": f"work/{c['id']}/v{v['n']}/slide_{len(v['slides']) + 1}.png", "end": True, "lines": [], "show": "none", "others": []})
     out["care"] = next((t.get("care") for t in s.get("topics") or [] if t["id"] == c["topic"]), "") or ""
     out["video"] = s.get("title") or ""
     t = next((t for t in s.get("topics") or [] if t["id"] == c["topic"]), None)

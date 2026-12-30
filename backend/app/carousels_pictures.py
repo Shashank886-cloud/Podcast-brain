@@ -64,10 +64,20 @@ def find(frames: list, grab, d: Path, *, height: int, burst, host_there: bool = 
         raise
     out = {"known": known}
     mine, theirs = (sorted(x, key=lambda f: f["t"]) for x in (mine, theirs))
-    for who, some in (("host", mine), ("guest", theirs)):
+    for who, some, other in (("host", mine, theirs), ("guest", theirs, mine)):
         talk = cs._in_the_talk(some, theirs if who == "host" else [])
-        out[who] = _cut(_choose(talk, height), grab, d, who, burst) if talk else []
+        out[who] = _cut(_choose(talk, height), grab, d, who, burst, lambda im, box, some=some, other=other: _is(eyes, im, box, some, other)) if talk else []
     return out
+
+
+def _is(eyes, im: Image.Image, box, some: list[dict], other: list[dict]) -> bool:
+    """Whether the face at box is this person (some: their faces), and not the other one. The finished still is asked, not the moment it was looked for at: between
+    the two the video can cut to the other person, sitting in the same place in the picture. Sharry Mann's clip 9 had four of them under Himeesh that way."""
+    face = min(eyes.faces(im.copy()), key=lambda f: abs(f["box"][0] + f["box"][2] / 2 - box[0] - box[2] / 2) + abs(f["box"][1] + f["box"][3] / 2 - box[1] - box[3] / 2), default=None)
+    if face is None:
+        return False
+    mine, theirs = (max((float(face["sig"] @ x["sig"]) for x in v), default=0.0) for v in (some, other))
+    return mine >= cs.SAME and mine > theirs
 
 
 def _choose(faces: list[dict], height: int) -> list[dict]:
@@ -138,8 +148,14 @@ def _still_moment(f: dict, burst, d: Path) -> float | None:
             gap = near[k][0] - near[k - 1][0]
             m = _moved(near[k - 1][1], near[k][1], f["box"]) if 0 < gap <= 0.3 else None
             moved.append(None if m is None else m * 0.1 / max(gap, 0.1))
+        at = min(range(len(near)), key=lambda k: abs(near[k][0] - f["t"]), default=0)
+        first, last = at, at                             # up to the next cut on both sides: after it, it can be the other person
+        while first > 0 and moved[first - 1] is not None:
+            first -= 1
+        while last < len(near) - 1 and moved[last] is not None:
+            last += 1
         still = []
-        for k in range(1, len(near) - 1):                # calm before it and after it
+        for k in range(first + 1, last):                # calm before it and after it
             a, b = moved[k - 1], moved[k]
             if a is not None and b is not None and max(a, b) <= MOVING:
                 with Image.open(near[k][1]) as im:
@@ -175,8 +191,8 @@ def _clear(stills: list[dict], d: Path) -> list[dict]:
     return keep
 
 
-def _cut(picks: list[dict], grab, d: Path, who: str, burst) -> list[dict]:
-    """Full-size stills of moments at which the person holds still, with the person cut out, their face and which way it looks."""
+def _cut(picks: list[dict], grab, d: Path, who: str, burst, right) -> list[dict]:
+    """right(picture, face): it is really them. Full-size stills of moments at which the person holds still, with the person cut out, their face and which way it looks."""
     out = []
     for f in picks:
         stopping.check()
@@ -189,7 +205,7 @@ def _cut(picks: list[dict], grab, d: Path, who: str, burst) -> list[dict]:
         with Image.open(src) as im:
             face, seen, size = cc.face_box(im), cc._find_face(im), list(im.size)
             whole = im.convert("RGB")
-        man = cc.cutout_file(src) if face else None
+        man = cc.cutout_file(src) if face and right(whole, face) else None
         if man is None:
             src.unlink(missing_ok=True)
             continue

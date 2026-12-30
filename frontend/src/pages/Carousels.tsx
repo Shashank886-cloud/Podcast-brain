@@ -354,7 +354,7 @@ function Carousel({ c, s, d, open, onOpen }: { c: R; s: R; d: R; open: boolean; 
   const at = Math.min(n, slides.length || 1)
   const x = slides[at - 1]
   const url = `/api/carousels/${c.id}`
-  const v = `${c.shown}-${c.versions.length}-${s.guest || ''}`
+  const v = `${c.shown}-${c.versions.length}-${c.drawn}`
   const step = (k: number) => setN(Math.max(1, Math.min(slides.length, at + k)))
   return (
     <article className="rounded-2xl border border-line bg-surface p-4" data-testid="carousel">

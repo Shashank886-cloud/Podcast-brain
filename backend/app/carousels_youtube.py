@@ -168,6 +168,10 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
+class _Changed(YouTubeProblem):
+    """The page was replaced while it was being asked."""
+
+
 # Shashank, 2026-12-30: "turn it up to 1080p on your own and take images ONLY in that quality", and when YouTube doesn't give it, "take screeshots and upscale". This is YouTube's own setting for it, as if chosen in its menu.
 SHARP = """try { const now = Date.now(); localStorage.setItem('yt-player-quality', JSON.stringify({ data: JSON.stringify({ quality: 1080, previousQuality: 1080 }), creation: now, expiration: now + 2592e6 })) } catch {}"""
 
@@ -239,7 +243,7 @@ class Window:
                 m = json.loads(got) if got else {}
                 if m.get("id") == me:
                     if m.get("error"):
-                        raise YouTubeProblem("The YouTube window stopped answering. Try again.")
+                        raise _Changed("The YouTube window stopped answering. Try again.")
                     return m.get("result") or {}
         except OSError:
             raise YouTubeProblem("The YouTube window was closed before the work was done. Leave it open, it closes by itself.")
@@ -247,16 +251,25 @@ class Window:
 
     def _js(self, code: str, wait_s: float = 60):
         """What this comes to in the page. The script is put in again when the page has changed."""
-        for again in (False, True):
-            r = self._call("Runtime.evaluate", {"expression": f"window.__pb ? ({code}) : '__none'", "awaitPromise": True, "returnByValue": True}, wait_s)
+        moved = 0
+        while True:
+            try:
+                r = self._call("Runtime.evaluate", {"expression": f"window.__pb ? ({code}) : '__none'", "awaitPromise": True, "returnByValue": True}, wait_s)
+            except _Changed:                             # the page moved on meanwhile: a new profile's first page does
+                moved += 1
+                if moved > 4:
+                    raise
+                stopping.sleep(1)
+                continue
             if r.get("exceptionDetails"):
                 raise YouTubeProblem("The YouTube page didn't work as expected. Try again, or use a Google Drive link.")
             value = (r.get("result") or {}).get("value")
             if value != "__none":
                 return value
-            if not again:
-                self._call("Runtime.evaluate", {"expression": SCRIPT.read_text(encoding="utf-8")})
-        return None
+            moved += 1
+            if moved > 4:
+                return None
+            self._call("Runtime.evaluate", {"expression": SCRIPT.read_text(encoding="utf-8")})
 
     def _go(self) -> None:
         self._call("Page.navigate", {"url": f"{base()}/watch?v={self.vid}&hl=en" if self.vid else f"{base()}/"})

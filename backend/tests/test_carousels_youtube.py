@@ -76,6 +76,12 @@ def test_without_1080p_it_takes_what_there_is_and_says_so(window, tmp_path, monk
         assert '1080' in w._js("localStorage.getItem('yt-player-quality')")
 
 
+def test_a_page_that_reloads_while_it_is_asked(window):
+    with window() as w:
+        again = "(sessionStorage.n = (+sessionStorage.n || 0) + 1, sessionStorage.n < 2 ? (setTimeout(() => location.reload(), 200), new Promise((r) => setTimeout(r, 9000, 'old'))) : 'new')"
+        assert w._js(again, 20) == "new"
+
+
 def test_the_pictures_so_far_are_enough(tmp_path):
     from app import carousels_pictures as cp
 

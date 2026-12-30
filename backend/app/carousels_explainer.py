@@ -319,7 +319,7 @@ class _Page:
 
         def own(z: int) -> list:
             return [_set(x, z, "ExtraBold", 9999, box)[0] for x in t]
-        for z in range(size, round(size * 0.86), -2):
+        for z in range(size, min(round(size * 0.86), 66), -2):
             f = cc.font("Inter", z, "ExtraBold")
             if all(f.getlength(" ".join(w for w, _, _ in ln)) <= WIDE - 24 and (len(t) == 1 or not _alone(ln)) for ln in own(z)) and len(t) * z * 1.24 <= room:
                 return own(z), z

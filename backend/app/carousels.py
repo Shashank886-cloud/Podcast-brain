@@ -279,6 +279,7 @@ def again(sid: str, *, pictures_too: bool = False, background: bool = True) -> d
         if s["status"] in ("working", "waiting"):
             raise CarouselProblem("It is still busy with this one. Wait for it to finish, or press Stop.")
         _drop_pictures(sid)
+        shutil.rmtree(_work(sid) / "looked", ignore_errors=True)
         s = get(sid)
     _enter(sid, "Opening the video…" if not _seen(s) else "Reading what is said…", _read, background=background)
     return status()
@@ -357,10 +358,10 @@ def _read_youtube(sid: str, d: Path) -> None:
 
         def look():
             frames = pictures.from_window(w, small, s["size"], lambda k, n: _say(sid, f"Taking pictures from the video ({k + 1} of {n})." + ("" if get(sid)["topics"] else " Claude is choosing the topics meanwhile…")))
-            _say(sid, "Choosing the best pictures of both…")
-            got = pictures.find(frames, lambda t, f: w.still(t, f, 1080), d, height=1080, host_there=not s.get("host_absent"))
+            _say(sid, "Choosing the best pictures of both, in 1080p, where they hold still…")
+            got = pictures.find(frames, lambda t, f: w.still(t, f, 1080), d, height=1080, host_there=not s.get("host_absent"), burst=w.burst)
             if w.lost and not (got["host"] or got["guest"]):
-                raise CarouselProblem("The video stopped loading in the YouTube window, so there are no pictures yet. The topics are kept. Check the internet connection and press Try again.")
+                raise CarouselProblem("The video stopped loading in the YouTube window, so there are no pictures yet. The internet connection is weak or dropping data: restart the router, or use a cable or another connection. Then press Try again, and it goes on where it stopped. The topics are kept.")
             return got
         _both(sid, look)
         shutil.rmtree(small, ignore_errors=True)
@@ -390,7 +391,7 @@ def _read_drive(sid: str, d: Path) -> None:
         _say(sid, "Taking pictures from the video. Claude is choosing the topics meanwhile…")
         small = d / "looked"
         frames = faces._frames(video, small)
-        got = pictures.find(frames, lambda t, f: faces._grab(video, t, f), d, height=faces._height(video), host_there=not s.get("host_absent"))
+        got = pictures.find(frames, lambda t, f: faces._grab(video, t, f), d, height=faces._height(video), host_there=not s.get("host_absent"), burst=pictures.burst_of(video))
         shutil.rmtree(small, ignore_errors=True)
         return got
     _both(sid, look)

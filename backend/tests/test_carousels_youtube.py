@@ -57,6 +57,8 @@ STUCK = "Object.defineProperty(document.querySelector('video'), 'readyState', { 
 
 
 def test_a_video_that_stops_loading_is_opened_again(window, tmp_path, monkeypatch):
+    from app import carousels_youtube as yt
+    monkeypatch.setattr(yt, "WAITS", (0, 1))
     with window() as w:
         w._js(STUCK)
         assert w.still(2, tmp_path / "s.jpg", 180) and not w.lost and w.opened == 0
@@ -74,6 +76,19 @@ def test_without_1080p_it_takes_what_there_is_and_says_so(window, tmp_path, monk
         assert w.still(2, tmp_path / "a.jpg", 1080) and w.still(3, tmp_path / "b.jpg", 1080)
         assert w.low == 360 and goes == [1] and not w.lost
         assert '1080' in w._js("localStorage.getItem('yt-player-quality')")
+
+
+def test_a_few_seconds_as_they_play(window, tmp_path):
+    with window() as w:
+        got = w.burst(3, tmp_path, 1.5)
+        assert len(got) >= 8 and 2.2 <= got[0][0] < got[-1][0] < 4.2 and got[0][1].stat().st_size > 1000
+        assert w.still(3, tmp_path / "s.jpg", 180)
+
+
+def test_a_page_that_reloads_while_it_is_asked(window):
+    with window() as w:
+        again = "(sessionStorage.n = (+sessionStorage.n || 0) + 1, sessionStorage.n < 2 ? (setTimeout(() => location.reload(), 200), new Promise((r) => setTimeout(r, 9000, 'old'))) : 'new')"
+        assert w._js(again, 20) == "new"
 
 
 def test_the_pictures_so_far_are_enough(tmp_path):

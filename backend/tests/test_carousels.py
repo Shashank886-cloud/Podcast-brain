@@ -72,6 +72,9 @@ def ce(tmp_path, monkeypatch):
         def still(self, *a):
             return True
 
+        def burst(self, *a):
+            return []
+
     def find(frames, grab, d, **kw):
         out = {"known": ""}
         for who, turns in (("host", (-0.4, 0.4)), ("guest", (-0.4, 0.4))):
@@ -297,3 +300,84 @@ def test_a_soft_still_is_enlarged(tmp_path):
     f = tmp_path / "a.jpg"
     Image.new("RGB", (854, 480), (90, 60, 40)).save(f)
     assert cp.sharp(f) == 480 and max(Image.open(f).size) == 1920 and cp.sharp(f) == 0
+
+
+def test_a_moving_person_is_not_a_picture(tmp_path, monkeypatch):
+    """Head and hands: the instant at which they hold still is taken, and nobody who never does."""
+    from app import carousels_pictures as cp
+    monkeypatch.setattr(cp, "_face", lambda im, box: 80.0)
+
+    def shot(moving):
+        def burst(t, d):
+            out, x = [], 250.0
+            for k in range(32):
+                at, f = t - 1.6 + 0.1 * k, d / f"near-{k:03d}.jpg"
+                x += 90 if moving(at) and k % 6 < 3 else -90 if moving(at) else 0
+                im = Image.new("RGB", (960, 540), (40, 40, 60))
+                ImageDraw.Draw(im).rectangle((x, 280, x + 150, 530), fill=(210, 170, 140))
+                im.save(f)
+                out.append((at, f))
+            return out
+        return burst
+    f = {"t": 10.0, "box": [0.4, 0.2, 0.15, 0.3]}
+    assert abs(cp._still_moment(f, shot(lambda t: False), tmp_path) - 10) < 0.06
+    assert cp._still_moment(f, shot(lambda t: t < 10.4), tmp_path) >= 10.4
+    assert cp._still_moment(f, shot(lambda t: True), tmp_path) is None and not list(tmp_path.glob("near-*"))
+    seen = iter(range(99))
+    monkeypatch.setattr(cp, "_face", lambda im, box: 80.0 if next(seen) >= 25 else 30.0)      # the eyes are open only at the end
+    assert cp._still_moment(f, shot(lambda t: False), tmp_path) >= 10.9
+    monkeypatch.setattr(cp, "_face", lambda im, box: None)
+    assert cp._still_moment(f, shot(lambda t: False), tmp_path) is None      # another person by now
+
+
+def test_a_file_gives_a_burst_too(tmp_path):
+    import shutil
+    import subprocess
+    from app import carousels_pictures as cp
+    if not shutil.which("ffmpeg"):
+        pytest.skip("needs FFmpeg")
+    v = tmp_path / "v.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=640x360:d=6:r=25", str(v)], check=True)
+    got = cp.burst_of(v)(3.0, tmp_path)
+    assert 30 <= len(got) <= 33 and abs(got[0][0] - 1.4) < 0.01
+
+
+def test_a_soft_face_among_sharp_ones_is_left_out(tmp_path):
+    from app import carousels_pictures as cp
+    some = [{"id": str(k), "crisp": c, "file": f"{k}.jpg", "cut": f"{k}.png"} for k, c in enumerate((300, 280, 90, 310))]
+    assert [x["id"] for x in cp._clear(some, tmp_path)] == ["0", "1", "3"]
+
+
+def test_a_new_try_goes_on_with_the_pictures_it_has(tmp_path):
+    from app import carousels_pictures as cp
+
+    class W:
+        info, lost, asked = {"seconds": 600}, False, 0
+
+        def still(self, t, f, tall):
+            self.asked += 1
+            self.lost = self.asked > 5
+            if not self.lost:
+                f.write_bytes(b"x" * 3000)
+            return not self.lost
+    w = W()
+    assert len(cp.from_window(w, tmp_path, "clip", lambda k, n: None)) == 5
+    w.lost, w.asked = False, -1000
+    assert len(cp.from_window(w, tmp_path, "clip", lambda k, n: None)) == 44 and w.asked == -1000 + 39
+
+
+def test_the_same_face_alone_and_not_in_a_split_screen(monkeypatch):
+    import cv2
+    import numpy as np
+    from app import carousels_pictures as cp
+    im = Image.new("RGB", (960, 540), (120, 120, 120))
+    ImageDraw.Draw(im).ellipse((420, 180, 432, 192), fill=(0, 0, 0))
+
+    def row(x, h=200.0):
+        return [x, 100, 150, h, x + 45, 186, x + 105, 186, x + 75, 220, x + 50, 250, x + 100, 250, 0.9]
+    for rows, there in (([row(380)], True), ([row(380), row(30, 50.0)], True), ([row(380), row(700)], False), ([row(700)], False), (None, False)):
+        class Finder:
+            def detect(self, a, rows=rows):
+                return 1, None if rows is None else np.array(rows, np.float32)
+        monkeypatch.setattr(cv2.FaceDetectorYN, "create", lambda *a: Finder())
+        assert (cp._face(im, (380 / 960, 100 / 540, 150 / 960, 200 / 540)) is not None) == there

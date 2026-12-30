@@ -99,6 +99,8 @@ An explainer takes something the viewer lives through and makes them understand 
   "The best advice you can give yourself: no advice." landed: a whole thought, clear at once, and still a surprise. Every slide is understood at once by a stranger who has read only the slides before it. When short and clear pull apart, clear wins.
 - Clear is only half: slide 1 also has to be news. The editor, about "The places closest to you are the ones you never visit": "it's very obvious." Everybody nods and scrolls on. Clear at once AND not what they already think: both, or it isn't the line yet.
 - And it makes them curious. The editor: "Saying an obvious thing in a way that drives curiosity is something we really need to do." The plain truth, turned so that they need the next slide to see how it can be so. If slide 1 already answers itself, there is no reason to swipe.
+- The test for slide 1 is what the reader FEELS. The editor, about "Want to see your parents more? Move away.": "if you were a person reading this, you would feel what? What are you talking about? How can that be possible? A sense of surprise, a sense of curiosity. That is what we need." So be that person, who carries this pain, and
+  say honestly what goes through their head at each of your tries: "What? How can that be possible?" stays. "Yes, I know", "I don't get it" and "not my problem" are thrown out. The next slides live off that question: slide 2 doesn't answer it yet, it gives the first hint that it may be true.
 - Slide 1 hits a MASS PAIN. The editor, about a cover on the Golden Temple: "very specific. Can mention it, but the core pain point should be mass related. Not personal." Ask who in a full train compartment feels slide 1: nearly all of them, or it is too narrow. The special place, job or story of the guest or host comes later, as the proof. The last slide comes back to the mass pain.
 - Talk straight to the viewer (rule 17 in rules.md): a contradiction, a question or a dare. Story slides too: pull the viewer in, then the moment in a few words.
 - 6 to 8 slides. Slide 1 promises a reason. Then every slide answers the question the one before it leaves open: what happens to you, why it happens, what it costs you, what to do instead. The last one says why to save it, tied to a moment.
@@ -160,11 +162,14 @@ BLIND = """You are a stranger scrolling on a phone. You have not seen the podcas
 
 {slides}
 
-For slide 1 on its own, then for each next one with only those before it in mind: do you know at once what it says and what it is about? A surprise or a question you want answered is good, and stays. What fails is a line one has to decipher: "it", "there" or a number and you can't tell of what, a leap between two sentences, a line that sounds clever but
+First slide 1 on its own. What goes through your head, in your own words, the second you read it? Then which of the four it is: "surprised" (What? How can that be possible? I want to know), "knew" (yes, true, and I scroll on), "lost" (I don't get what this is about), "not me" (one place, job or person that has nothing to do with my life).
+Be honest: most first slides are not "surprised". The model of one that is: "Want to see your parents more? Move away."
+
+Then for slide 1 and for each next one with only those before it in mind: do you know at once what it says and what it is about? A surprise or a question you want answered is good, and stays. What fails is a line one has to decipher: "it", "there" or a number and you can't tell of what, a leap between two sentences, a line that sounds clever but
 could mean several things, words left out that carry the meaning. Say what slide 1 means to you in one sentence, and be honest: most slides are clear.
 Then slide 1 again: is it something you already knew or would nod at and scroll past ("the places closest to you are the ones you never visit")? Then it is obvious, however true. Or does it make you stop, because it goes against what you thought? Do you need the next slide to know how that can be? And is it about something nearly everybody lives with, or about one place, job or person that means nothing to you?
 
-Answer with one JSON block and nothing after it: {{"first": "what slide 1 says to you", "obvious": "empty when it makes you stop and swipe, else why not (nothing new, no question left open, or too special), in one short sentence", "unclear": {{"3": "what you can't tell, in one short sentence"}}}} with only the slides that fail, or {{}}."""
+Answer with one JSON block and nothing after it: {{"first": "what slide 1 says to you", "thought": "what goes through your head", "feels": "surprised, knew, lost or not me", "obvious": "empty when it makes you stop and swipe, else why not (nothing new, no question left open, or too special), in one short sentence", "unclear": {{"3": "what you can't tell, in one short sentence"}}}} with only the slides that fail, or {{}}."""
 
 
 def blind(slides: list[dict]) -> str:
@@ -180,9 +185,14 @@ def stumbled(raw, slides: list[dict]) -> str:
     un = {int(n): plain(w)[:200] for n, w in un.items() if str(n).isdigit() and 1 <= int(n) <= len(slides) and plain(w)}
     first = plain(raw.get("first"))[:200]
     old = plain(raw.get("obvious"))[:200]
+    feels, thought = plain(raw.get("feels")).lower().replace("_", " "), plain(raw.get("thought"))[:200]
+    if feels in ("knew", "lost", "not me"):
+        old = " ".join(x for x in (f'they thought "{thought}".' if thought else "", {"knew": "They knew it already.", "lost": "They could not tell what it is about.", "not me": "It has nothing to do with their life."}[feels], old) if x)
+    elif feels == "surprised":
+        old = ""
     if not un and not first and not old:
         return ""
-    return "\n\nA stranger who knows nothing about the podcast read only the words." + (f' Slide 1 said to them: "{first}". If that isn\'t what it should say, make it clear.' if first else "") + (f" Slide 1 did not make them swipe: {old} Say the same truth about a pain nearly everybody has, so that it goes against what they thought and leaves a question open, still clear at once." if old else "") + "".join(
+    return "\n\nA stranger who knows nothing about the podcast read only the words." + (f' Slide 1 said to them: "{first}". If that isn\'t what it should say, make it clear.' if first else "") + (f" Slide 1 did not make them swipe: {old} Say the same truth about a pain nearly everybody has, so that it goes against what they thought and they ask "What? How can that be possible?", still clear at once." if old else "") + "".join(
         f"\nSlide {n}: {w}" for n, w in sorted(un.items())) + ("\nMake those slides clear at once: put back the word that says who or what. A few more words are fine, up to 18 on a slide. Keep the surprise." if un else "")
 
 

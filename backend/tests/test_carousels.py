@@ -129,6 +129,7 @@ def test_topics_come_with_directions_and_nothing_is_made_yet(ce):
     s = read(ce)
     assert [a["name"] for a in s["topics"][0]["angles"]] == ["Mindset", "Fear"] and s["topics"][0]["quote"]["words"]
     assert ce.status()["guests"] == [] and s["status"] == "ready"
+    assert "none is recommended as an explainer" in s["message"]
 
 
 def test_a_quote_nobody_said_never_gets_through(ce):

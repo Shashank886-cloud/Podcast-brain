@@ -308,6 +308,9 @@ def _read(sid: str) -> None:
     soft = [x["was"] for v in s["stills"].values() for x in v if x.get("was")]
     if soft and s["kind"] == "youtube":
         few += f" YouTube gave {len(soft)} of the {sum(map(len, s['stills'].values()))} pictures only in {max(soft)}p, so they were enlarged. Take new pictures later if they look soft."
+    if s["topics"] and all("explain" in t for t in s["topics"]):
+        good = sum(bool(t["explain"]["fits"]) for t in s["topics"])
+        few = (f" {good} would work well as an explainer." if good else " None of them is explained step by step, so none is recommended as an explainer.") + few
     _update(sid, status="ready", message=f"{n} topic{'' if n == 1 else 's'} found. Pick the ones you like.{few}", trouble=False)
 
 

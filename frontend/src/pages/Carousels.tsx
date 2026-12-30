@@ -176,6 +176,7 @@ function Topic({ s, t }: { s: R; t: R }) {
           <button type="button" disabled={act.busy || (mine && !own.trim())} onClick={() => act.run(`${url}/make`, { explainer: true, ...(mine ? { direction: own } : { angle: pick }) })} className={`${primary} mt-2.5`}><Lightbulb size={15} aria-hidden />Make it as an explainer</button>
         </div>
       )}
+      {t.explain && !t.explain.fits && <p className="mt-3 text-[12.5px] text-muted" data-testid="no-explainer">Not recommended as an explainer: {t.explain.why}</p>}
       <button type="button" disabled={act.busy || (mine && !own.trim())} onClick={() => act.run(`${url}/make`, mine ? { direction: own } : { angle: pick })} className={`${t.explain?.fits ? btn : primary} mt-3.5`}><Wand2 size={15} aria-hidden />{t.explain?.fits ? 'Make a normal carousel' : 'Make this carousel'}</button>
       <Problem text={act.err} />
     </li>

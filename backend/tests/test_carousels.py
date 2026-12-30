@@ -42,12 +42,16 @@ def ce(tmp_path, monkeypatch):
     for k, v in {"PB_WORKSPACE": ws, "PB_SETTINGS": tmp_path / "s.json", "PB_TOOLS": tmp_path / "t.json"}.items():
         monkeypatch.setenv(k, str(v))
     from app import carousels, carousels_pictures, carousels_youtube, clip_covers, clip_covers_learning
+    carousels.stranger = {"first": "You earn and it goes.", "obvious": "", "unclear": {}}
     answers, asked = [], []
 
     def ask(folder, text):
         asked.append(text)
         if text.startswith("Look at overview.jpg"):
             return '{"good": true}'
+        if text.startswith("You are a stranger"):
+            assert not list(folder.iterdir())            # only the words: nothing to look the story up in
+            return json.dumps(carousels.stranger)
         if text.startswith("Look at") and "pictures of one person" in text:
             return json.dumps({"weak": carousels.weak})
         if text.startswith("You decide which topics"):
@@ -635,3 +639,15 @@ def test_closed_eyes_are_never_chosen_by_the_engine(ce):
     from app import carousels_pictures as p
     got = p.usable(some)
     assert [x["id"] for x in got["guest"]] == ["g2", "g3"] and len(got["host"]) == 2       # one alone is too few: then all of them
+
+
+def test_a_stranger_reads_only_the_words(ce):
+    """Shashank: "making it crisp does not mean you completely make it ununderstandable" and, of a clear line, "it's very obvious"."""
+    from app import carousels_explainer as ex
+    ce.stranger = {"first": "Something is close.", "obvious": "Everybody knows it.", "unclear": {"2": "What is 10 minutes away?", "99": "x"}}
+    explained(ce)
+    read_ = [a for a in ce.asked if a.startswith("You are a stranger")]
+    look = next(a for a in ce.asked if a.startswith("Look at overview.jpg"))
+    assert len(read_) == 1 and "You earn every month." in read_[0] and SAID[0] not in read_[0]
+    assert "Slide 2: What is 10 minutes away?" in look and "Everybody knows it." in look and "Slide 99" not in look
+    assert ex.stumbled({"first": "", "unclear": {}}, []) == "" == ex.stumbled(None, [])

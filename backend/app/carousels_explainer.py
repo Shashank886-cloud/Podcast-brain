@@ -62,9 +62,9 @@ Give every topic in topics.json, by its id. For one that doesn't fit, only "fits
 - steps: 3 to 6, in the order they lead to each other (for a "lesson": the moments of the story; for "lessons": each lesson with its reason, all of the items that hold up, up to 7). text: the step in plain English. from: one unbroken piece of transcript.txt, copied letter for letter without the times, where that step is said.
 - turn: only when the video really has one, else null. The best explainers run a punchline backwards: slide 1 says something that goes against what everybody assumes, as far from the topic as it can be while still connected, and the last slide shows why it is true. "surprise"
   is that line, "ending" the last one, which gives the first a new meaning. Example, from a story of a home close to a famous temple that was hardly visited until the person moved away: surprise "Want to see your parents more? Move away.", ending "Don't move away. Act like you did." What the
-  story shows has to make the surprise true. If it only sounds good, or the ending has to take it back, that is clickbait: null. The ending never argues with the surprise ("10 minutes away. That's why you never go." can't end on "It was never the distance."). It is one short line. With a turn, cover is the surprise.
+  story shows has to make the surprise true. If it only sounds good, or the ending has to take it back, that is clickbait: null. The ending never argues with the surprise ("It's close. That's why you never go." can't end on "It was never about being close."). It is one short line, and a whole thought: somebody who knows nothing about the story knows what it is about ("10 minutes away. That's why you never go." leaves them asking what is 10 minutes away). And it is news to them: "The places closest to you are the ones you never visit" is clear but obvious. "Want to see your parents more? Move away." is clear, new, and about a pain nearly everybody has. With a turn, cover is the surprise.
 - do: what the viewer can do, in the same shape. For a "lesson" or "lessons" it may be our own advice: from is then the moment of the story it rests on.
-- cover: about the viewer's own life, never about the guest. For "lessons" it says how many there are, as a digit, the number of steps you give. slide 1, 1 to 3 lines of at most 24 letters each, broken where one pauses, with the promise of a reason. It names nothing the video doesn't speak of, and never promises everybody what one person felt. yellow for the part that carries it. Not the first line that comes to mind: say it so that nobody has heard it before, and still clear at once (a flip, a contrast, a number against a number, a small picture from daily life).
+- cover: about the viewer's own life, never about the guest. It hits a MASS PAIN: something nearly everybody carries (too little time for their parents, money that goes, being hard on themselves), never the special thing the video tells of. A story about a famous temple nobody visited while living beside it is, for the viewer, about the people close to them: the temple comes on a later slide, as the proof. It opens a question they have to swipe to answer. For "lessons" it says how many there are, as a digit, the number of steps you give. slide 1, 1 to 3 lines of at most 24 letters each, broken where one pauses, with the promise of a reason. Which part of life it touches may be our own choice when what is said is just as true there; it adds no fact, and never promises everybody what one person felt. yellow for the part that carries it. Not the first line that comes to mind: say it so that nobody has heard it before, and still clear at once to somebody who has not seen the video: it names what it is about, with no "it" or number left hanging (a flip, a contrast, a number against a number, a small picture from daily life).
 - inside: the slide with the strongest step: lines (its heading, 1 or 2 lines of at most 24 letters) and body (one short sentence of at most 12 words, with the few words that matter most between *stars*).
 
 Answer with one JSON block and nothing after it:
@@ -94,7 +94,12 @@ What is said about it: {point}
 {direction}
 An explainer takes something the viewer lives through and makes them understand it. You are the friend who watched the whole episode and explains it over tea: simple, exact, on their side.
 - Crisp and direct. The editor: "These lines are very long, the carousel will look cluttered." One thought on a slide, heading and body together about 12 words, never more than 18. Write it, then cut every word that can go: "Home was only 10 minutes away from the temple, but a
-  whole year could pass without a visit" becomes "10 minutes away. A year without a visit."
+  whole year could pass without a visit" becomes "The temple was 10 minutes away. He didn't go for a year."
+- Crisp is PRECISE, not the fewest words. The editor, about the cover "10 minutes away. That's why you never go.": "making it crisp does not mean you make it ununderstandable. Not less words, precision. It should still land." Nobody could tell what was 10 minutes away. Never cut the word that says who or what.
+  "The best advice you can give yourself: no advice." landed: a whole thought, clear at once, and still a surprise. Every slide is understood at once by a stranger who has read only the slides before it. When short and clear pull apart, clear wins.
+- Clear is only half: slide 1 also has to be news. The editor, about "The places closest to you are the ones you never visit": "it's very obvious." Everybody nods and scrolls on. Clear at once AND not what they already think: both, or it isn't the line yet.
+- And it makes them curious. The editor: "Saying an obvious thing in a way that drives curiosity is something we really need to do." The plain truth, turned so that they need the next slide to see how it can be so. If slide 1 already answers itself, there is no reason to swipe.
+- Slide 1 hits a MASS PAIN. The editor, about a cover on the Golden Temple: "very specific. Can mention it, but the core pain point should be mass related. Not personal." Ask who in a full train compartment feels slide 1: nearly all of them, or it is too narrow. The special place, job or story of the guest or host comes later, as the proof. The last slide comes back to the mass pain.
 - Talk straight to the viewer (rule 17 in rules.md): a contradiction, a question or a dare. Story slides too: pull the viewer in, then the moment in a few words.
 - 6 to 8 slides. Slide 1 promises a reason. Then every slide answers the question the one before it leaves open: what happens to you, why it happens, what it costs you, what to do instead. The last one says why to save it, tied to a moment.
   (A closing slide with the logo and the usernames is added after it by itself: never write one.)
@@ -150,6 +155,36 @@ this. Look at it as a stranger on a phone would, then check:
 8. Does a drawing show at a glance what its slide says, and nothing nobody said?
 
 Change only what fails. Answer with one JSON block: {"good": true} when nothing does, else {"good": false, "slides": {"3": <the whole slide again, in the shape of slides.json, with your change>}} with only the slides you change."""
+
+BLIND = """You are a stranger scrolling on a phone. You have not seen the podcast, and you know nothing about it but what stands here: the slides of a carousel, in order. You read each one once, for two seconds.
+
+{slides}
+
+For slide 1 on its own, then for each next one with only those before it in mind: do you know at once what it says and what it is about? A surprise or a question you want answered is good, and stays. What fails is a line one has to decipher: "it", "there" or a number and you can't tell of what, a leap between two sentences, a line that sounds clever but
+could mean several things, words left out that carry the meaning. Say what slide 1 means to you in one sentence, and be honest: most slides are clear.
+Then slide 1 again: is it something you already knew or would nod at and scroll past ("the places closest to you are the ones you never visit")? Then it is obvious, however true. Or does it make you stop, because it goes against what you thought? Do you need the next slide to know how that can be? And is it about something nearly everybody lives with, or about one place, job or person that means nothing to you?
+
+Answer with one JSON block and nothing after it: {{"first": "what slide 1 says to you", "obvious": "empty when it makes you stop and swipe, else why not (nothing new, no question left open, or too special), in one short sentence", "unclear": {{"3": "what you can't tell, in one short sentence"}}}} with only the slides that fail, or {{}}."""
+
+
+def blind(slides: list[dict]) -> str:
+    """Only the words of the slides, for somebody who knows nothing else."""
+    say = lambda x: " / ".join([*(v["text"] for v in x["lines"]), *(plain(b) for b in x.get("body") or []), *texts_of(x.get("block"))])      # noqa: E731
+    return BLIND.format(slides="\n".join(f"{n}. {say(x)}" for n, x in enumerate(slides, 1)))
+
+
+def stumbled(raw, slides: list[dict]) -> str:
+    """What the stranger could not follow, added to the second look."""
+    raw = raw if isinstance(raw, dict) else {}
+    un = raw.get("unclear") if isinstance(raw.get("unclear"), dict) else {}
+    un = {int(n): plain(w)[:200] for n, w in un.items() if str(n).isdigit() and 1 <= int(n) <= len(slides) and plain(w)}
+    first = plain(raw.get("first"))[:200]
+    old = plain(raw.get("obvious"))[:200]
+    if not un and not first and not old:
+        return ""
+    return "\n\nA stranger who knows nothing about the podcast read only the words." + (f' Slide 1 said to them: "{first}". If that isn\'t what it should say, make it clear.' if first else "") + (f" Slide 1 did not make them swipe: {old} Say the same truth about a pain nearly everybody has, so that it goes against what they thought and leaves a question open, still clear at once." if old else "") + "".join(
+        f"\nSlide {n}: {w}" for n, w in sorted(un.items())) + ("\nMake those slides clear at once: put back the word that says who or what. A few more words are fine, up to 18 on a slide. Keep the surprise." if un else "")
+
 
 L, WIDE = 72, cd.W - 2 * 72
 PLATE, SOFT = (38, 33, 22), (196, 190, 176)

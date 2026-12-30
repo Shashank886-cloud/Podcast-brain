@@ -1117,6 +1117,17 @@ def _make(cid: str) -> None:
     _update(cid, status="ready", message="Ready. Compare each slide with the real words beside it before you post it." if c.get("explainer") else "Ready. Check the quotes against the video before you post it.")
 
 
+def _stranger(s: dict, slides: list[dict]) -> str:
+    """The writer knows the story, so to them every line is clear. Somebody who gets only the words, in an empty folder, tells where one has to decipher."""
+    d = _work(f"{s['id']}/stranger-{uuid.uuid4().hex[:8]}")
+    try:
+        return explainer.stumbled(cc._json(cc._ask(d, explainer.blind(slides))), slides)
+    except cc.CoverProblem:
+        return ""
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def _second_look(cid: str, s: dict, d: Path, got: dict) -> None:
     """Claude sees its slides as they were drawn, once, and puts right what doesn't work."""
     _say(cid, "Claude is looking at the finished slides…")
@@ -1124,7 +1135,7 @@ def _second_look(cid: str, s: dict, d: Path, got: dict) -> None:
     shutil.copy(_drawn(cid, v["n"]) / "overview.jpg", d / "overview.jpg")
     (d / "slides.json").write_text(json.dumps([{k: x for k, x in sl.items() if k != "others"} for sl in v["slides"]], ensure_ascii=False, indent=1), encoding="utf-8")
     c = get(cid)
-    raw = cc._json(cc._ask(d, explainer.LOOK if c.get("explainer") else prompts.LOOK))
+    raw = cc._json(cc._ask(d, explainer.LOOK + _stranger(s, v["slides"]) if c.get("explainer") else prompts.LOOK))
     fixes = raw.get("slides") if isinstance(raw, dict) and not raw.get("good") and isinstance(raw.get("slides"), dict) else {}
     if not fixes:
         return

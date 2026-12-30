@@ -48,6 +48,9 @@ def ce(tmp_path, monkeypatch):
         asked.append(text)
         if text.startswith("Look at overview.jpg"):
             return '{"good": true}'
+        if text.startswith("You decide which topics"):
+            ids = [t["id"] for t in json.loads((folder / "topics.json").read_text("utf-8"))]
+            return json.dumps({"topics": [{"id": i, **(carousels.fits or {"fits": False, "why": "It is only an opinion."})} for i in ids]})
         assert answers, "No answer ready for: " + text[:200]
         return "```json\n" + json.dumps(answers.pop(0)) + "\n```"
     monkeypatch.setattr(clip_covers, "_ask", ask)
@@ -93,6 +96,7 @@ def ce(tmp_path, monkeypatch):
     monkeypatch.setattr(carousels_pictures, "find", find)
     carousels._queue.clear()
     carousels._worker.update(thread=None, at=None)
+    monkeypatch.setattr(carousels, "fits", None, raising=False)
     carousels.answers, carousels.asked, carousels.said = answers, asked, said
     from app import carousels_setup
     carousels_setup.allow()
@@ -400,3 +404,104 @@ def test_a_quote_in_english_is_not_translated_into_itself():
     assert not why and q["english"] == ""
     q, why = c._quote({"who": "guest", "words": "money is a tool", "english": "", "from": "money is a tool"}, said)
     assert q["words"] == "Money is a tool."
+
+
+# ------------------------------------------------------------------ explainers
+
+def fits(*steps, **kw):
+    return {"fits": True, "why": "It shows why the money is gone.", "steps": [{"text": f"Step {i}", "from": i if isinstance(i, str) else SAID[i]} for i in steps or (0, 1, 2)], "do": {"text": "Take it out first", "from": SAID[3]},
+            "cover": [{"text": "You earn every month.", "yellow": False}, {"text": "Here's why it's gone.", "yellow": True}],
+            "inside": {"lines": [{"text": "First you spend."}], "body": ["What is left is *what you save*."]}, **kw}
+
+
+def told(heading="First you spend.", **kw):
+    return {"lines": [{"text": heading, "yellow": False}], "body": ["The salary comes and *you spend it*.", "Nothing is left."], "block": None, "show": "guest", "stills": {}, "pieces": [],
+            "proof": [{"who": "guest", "from": SAID[0], "english": "The salary comes and we spend it."}], "others": [{"name": "Fear", "lines": [{"text": "Where did it go?"}]}], **kw}
+
+
+def story(**kw):
+    return {"visual": "x", "slides": [told("You earn every month.", body=[], proof=[], show="both"), told(), told("Then nothing is left.", show="host"),
+                                       told("It gets smaller.", show="none", pieces=[{"thing": "coins", "amount": 0.9, "label": "Now"}, {"thing": "coins", "amount": 0.2, "label": "Later"}]),
+                                       told("So turn it around.", body=[], block={"kind": "list", "items": ["Take ten percent", "Do it on day one"]}),
+                                       told("Which one is you?", body=[], block={"kind": "compare", "left": {"big": "Day 1", "small": "money out first"}, "right": {"big": "Day 30", "small": "nothing left"}}),
+                                       told("Save this for payday.", proof=[], body=["Ask yourself:"], block={"kind": "ask", "text": "Did I pay myself first?"})],
+            "directions": [{"name": "Fear", "hook": "Where did it all go?", "why": "x"}], "note": "", **kw}
+
+
+def explained(ce):
+    ce.fits = fits()
+    s = read(ce)
+    ce.answers.append(story())
+    return ce.make(s["id"], s["topics"][0]["id"], explained=True, background=False)["guests"][0]["carousels"][0]
+
+
+def test_an_explainer_is_recommended_only_when_the_steps_are_really_said(ce):
+    ce.fits = fits()
+    a, b = read(ce, topic(), listed())["topics"]
+    assert a["explain"]["fits"] and Image.open(ce.file_path(a["mockup"])).size == (1100, 675)
+    assert not b["explain"]["fits"] and "list" in b["explain"]["why"] and "mockup" not in b
+    said = ce.said
+    assert not ce.check_explainable(fits(0, 1, "nobody ever said this sentence in the video at all"), said)["fits"]
+    assert not ce.check_explainable(fits(0, 0, 0), said)["fits"]                  # one thing said three times is no chain
+    assert not ce.check_explainable({**fits(), "do": None}, said)["fits"]
+    assert not ce.check_explainable({"fits": "yes"}, said)["fits"]
+
+
+def test_a_topic_from_before_can_be_checked_later(ce):
+    s = read(ce)
+    with ce._lock:
+        st = ce.load()
+        del st["sources"][0]["topics"][0]["explain"]
+        ce.save(st)
+    ce.fits = fits()
+    s = ce.find_explainers(s["id"], background=False)["sources"][0]
+    assert s["topics"][0]["explain"]["fits"] and s["topics"][0]["mockup"] and s["message"].startswith("1 topic would")
+
+
+def test_an_explainer_is_written_drawn_and_shows_what_was_really_said(ce):
+    c = explained(ce)
+    assert c["status"] == "ready" and not c["trouble"], c["message"]
+    assert c["title"] == "Invest first, explained" and c["angle"]["hook"][0] == "You earn every month." and not c["weak"]
+    assert len(c["slides"]) == 8 and c["slides"][-1]["end"] and all(x["proof"] for x in c["slides"][1:6])
+    assert c["slides"][3]["show"] == "none" and c["slides"][0]["show"] == "both"
+    assert Image.open(ce.saved_dir() / "Dr. X" / "Invest first, explained" / "Slide 5.png").size == (1080, 1350)
+
+
+def test_an_explainer_says_nothing_without_proof(ce):
+    ce.fits = fits()
+    s = read(ce)
+    bad = story()
+    bad["slides"][2]["proof"] = [{"who": "guest", "from": "studies show that ninety percent of people never save"}]
+    ce.answers += [bad, bad, bad]
+    c = ce.make(s["id"], s["topics"][0]["id"], explained=True, background=False)["guests"][0]["carousels"][0]
+    assert c["status"] == "failed" and not c["slides"] and "isn't in the transcript" in " ".join(ce.asked)
+
+
+def test_turning_a_carousel_into_an_explainer_keeps_the_original(ce):
+    c = made(ce)
+    ce.answers.append(story())
+    new, old = ce.explain(c["id"], background=False)["guests"][0]["carousels"]
+    assert old["id"] == c["id"] and old["slides"] == c["slides"] and old["fit"] == {"fits": False, "why": "It is only an opinion."}
+    assert new["explainer"] and new["slides"] and new["weak"] == "It is only an opinion."          # and it says why it may be weak
+    with pytest.raises(ce.CarouselProblem, match="already"):
+        ce.explain(new["id"])
+
+
+def test_the_sentences_of_an_explainer_can_be_typed(ce):
+    c = explained(ce)
+    ce.type_words(c["id"], 2, lines=[{"text": "You spend first.", "yellow": False}], body=["It is *gone* by day ten."])
+    ce.type_words(c["id"], 5, lines=[{"text": "Do this.", "yellow": True}], body=[], block=["Ten percent", "Every month", "Before rent"])
+    x = ce.status()["guests"][0]["carousels"][0]["slides"]
+    assert x[1]["body"] == ["It is *gone* by day ten."] and not x[1]["lines"][0]["yellow"] and x[1]["proof"]
+    assert x[4]["block"]["items"] == ["Ten percent", "Every month", "Before rent"]
+    with pytest.raises(ce.CarouselProblem, match="words"):
+        ce.type_words(c["id"], 2, lines=[{"text": "Too much."}], body=["word " * 45])
+    ce.answers.append(story(note="Fear now."))
+    assert ce.steer(c["id"], "fear", background=False)["guests"][0]["carousels"][0]["draft"]["slides"][1]["body"]
+
+
+def test_short_starred_words_stay_in_one_box_and_nothing_leaves_the_slide():
+    from app import carousels_explainer as ex
+    lines = ex._set("You upgrade your life and *spend everything you earn*.", 46, "SemiBold")
+    assert any(w == "spend everything you earn" and on for ln in lines for w, on, _ in ln) and lines[-1][-1] == (".", False, True)
+    assert ex.starred([{"text": "still not wealthy.", "yellow": True}]) == ["*still not wealthy*."]

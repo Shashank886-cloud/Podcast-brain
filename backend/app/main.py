@@ -847,7 +847,12 @@ def carousels_drop(sid: str, tid: str, body: dict = Body(...)):
 @app.post("/api/carousels/videos/{sid}/topics/{tid}/make")
 def carousels_make(sid: str, tid: str, body: dict = Body(...)):
     angle = body.get("angle")
-    return _covers(carousels.make, sid, tid, angle=angle if isinstance(angle, int) else None, direction=str(body.get("direction") or ""))
+    return _covers(carousels.make, sid, tid, angle=angle if isinstance(angle, int) else None, direction=str(body.get("direction") or ""), explained=body.get("explainer") is True)
+
+
+@app.post("/api/carousels/videos/{sid}/explainers")
+def carousels_find_explainers(sid: str):
+    return _covers(carousels.find_explainers, sid)
 
 
 @app.post("/api/carousels/remove/{xid}")
@@ -893,10 +898,16 @@ def carousels_make_again(cid: str):
     return _covers(carousels.make_again, cid)
 
 
+@app.post("/api/carousels/{cid}/explain")
+def carousels_explain(cid: str):
+    return _covers(carousels.explain, cid)
+
+
 @app.post("/api/carousels/{cid}/slides/{n}/text")
 def carousels_text(cid: str, n: int, body: dict = Body(...)):
     lines = body.get("lines") if isinstance(body.get("lines"), list) else []
-    return _covers(carousels.type_words, cid, n, lines=lines, quote=None if body.get("quote") is None else str(body["quote"]), english=str(body.get("english") or ""), name=str(body.get("name") or ""))
+    return _covers(carousels.type_words, cid, n, lines=lines, quote=None if body.get("quote") is None else str(body["quote"]), english=str(body.get("english") or ""), name=str(body.get("name") or ""),
+                   **{k: body[k] for k in ("body", "block") if isinstance(body.get(k), list)})
 
 
 @app.post("/api/carousels/{cid}/slides/{n}/picture")

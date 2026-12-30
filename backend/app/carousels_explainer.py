@@ -1,0 +1,366 @@
+"""Explainers: the second kind of carousel the Carousel Engine makes. Shashank, 2026-12-30, after seeing how Figuring Out turns "a good thought, something interesting"
+into one: "we should have an option where we can turn carousels into this format, or when it suggests topics, it suggests ... "Explainer Recommended" with a mockup of how
+it would look but only for the topics where this would really work not everywhere". They approved the look of the sample ("perfect") the same day.
+
+Here: what Claude is asked, and the drawing. The checking and the jobs are in carousels.py.
+An explainer says it in the page's own words, in short full sentences over a framed picture from the podcast. No quote stands on it, so every slide between the first and the last
+carries its proof: the real words it comes from, shown beside it on the page."""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+from . import carousels_draw as cd
+from . import clip_covers as cc
+
+FIT = """You decide which topics of {host}'s podcast would really work as an EXPLAINER carousel. Most don't. The editor's words: "only for the topics where this would really work, not everywhere".
+
+An explainer takes something people live through and explains it: slide 1 promises a reason ("You earn more every year. Here's why you're still not wealthy."), and every slide answers the one before it: what happens to you, why it happens, what it costs you,
+what to do instead. It is in the page's own words, two or three short sentences on a slide, with no quotes.
+
+Read topics.json in this folder, then transcript.txt around the times of each topic (what is said, with times, written down by a machine that garbles some words).
+A topic fits only when all of this is true:
+1. In the video somebody really explains WHY or HOW something happens, in at least 3 steps where each one leads to the next. An opinion, a push to act, a story about one person or a row of separate tips is not an explanation.
+2. It ends in something the viewer can do, also said in the video.
+3. A stranger has asked themselves this question, and would understand it better after 7 slides.
+When in doubt it doesn't fit. None of them fitting is a good answer.
+
+Give every topic in topics.json, by its id. For one that doesn't fit, only "fits": false and "why": in one short plain sentence, what is missing. For one that fits:
+- why: in one short plain sentence, why it works better explained.
+- steps: 3 to 6, in the order they lead to each other. text: the step in plain English. from: one unbroken piece of transcript.txt, copied letter for letter without the times, where that step is said.
+- do: what the viewer can do, in the same shape.
+- cover: slide 1, 1 to 3 lines of at most 28 letters each, with the promise of a reason. yellow for the part that carries it.
+- inside: the slide with the strongest step: lines (its heading, 1 or 2 lines of at most 28 letters) and body (one or two short sentences, together at most 24 words, with the few words that matter most between *stars*).
+
+Answer with one JSON block and nothing after it:
+```json
+{{"topics": [{{"id": "t1", "fits": false, "why": "..."}},
+ {{"id": "t2", "fits": true, "why": "...", "steps": [{{"text": "...", "from": "..."}}], "do": {{"text": "...", "from": "..."}},
+   "cover": [{{"text": "You earn more every year.", "yellow": false}}, {{"text": "Here's why you're", "yellow": false}}, {{"text": "still not wealthy.", "yellow": true}}],
+   "inside": {{"lines": [{{"text": "So you buy the watch.", "yellow": false}}, {{"text": "Then the car.", "yellow": false}}], "body": ["You upgrade your life and *spend everything you earn*."]}}}}]}}
+```"""
+
+SHAPE = """{{"visual": "the chain in one sentence: what leads to what",
+ "slides": [{{"lines": [{{"text": "So you buy the watch.", "yellow": false}}, {{"text": "Then the car.", "yellow": false}}],
+   "body": ["You upgrade your life and *spend everything you earn*.", "It feels like success. But money you have spent can't grow."],
+   "block": null, "show": "guest", "stills": {{"host": null, "guest": "g1a2b3c"}}, "pieces": [],
+   "proof": [{{"who": "guest", "from": "copied letter for letter from transcript.txt", "english": "what it means, or empty when it is English"}}],
+   "others": [{{"name": "Fear", "lines": [{{"text": "...", "yellow": false}}]}}]}}],
+ "directions": [{{"name": "Self-worth", "hook": "...", "why": "a few words"}}], "note": ""}}"""
+
+WRITE = """You write one EXPLAINER carousel for {host}'s podcast. The guest: {guest}.
+
+Read rules.md in this folder first: how the show writes carousels. An explainer differs from what it says in two things: it uses full sentences, and no quote stands on the slides. Everything else holds. Then read transcript.txt: what is said, with
+times, written down by a machine that garbles names and some words. The topic is at {start} to {end}: read that part closely, and look through the rest for what else is said about it.
+
+The topic: {topic}
+What is said about it: {point}
+{chain}Slide 1 to start from (you may make it better): {angle}
+{direction}
+An explainer takes something the viewer lives through and makes them understand it. You are the friend who watched the whole episode and explains it over tea: simple, exact, on their side.
+- 7 to 9 slides. Slide 1 promises a reason. Then every slide answers the question the one before it leaves open: what happens to you, why it happens, what it costs you, what to do instead. The last one says why to save it, tied to a moment.
+  (A closing slide with the logo and the usernames is added after it by itself: never write one.)
+- lines: the heading, 1 to 3 lines of at most 28 letters. A thought that pulls you on, not a label: "So you buy the watch." and not "Spending". yellow only where a part carries it: on slide 1 always, elsewhere on at most a third of the slides.
+- body: one or two short paragraphs, together at most 32 words, in full sentences a class 8 student understands. Speak to "you". A hard word only when it is the thing being explained, and then say what it means. Put *stars* around the few words that matter
+  most: once on a slide at most, 1 to 5 words, never the full stop. On slide 1 body is empty.
+- proof: for every slide between the first and the last, the real words it comes from: one or more unbroken pieces of transcript.txt, letter for letter, without the times. The slide says it in simpler words and claims nothing more than its proof does.
+  Never a number, a study, a cause or a promise nobody says. When the guest says something about "a lot of people", don't write "everybody". An opinion or an estimate of the guest is written as theirs: "{guest_says} says ...".
+- block: null on most slides. On at most two or three: {{"kind": "list", "items": ["..."]}} (2 to 4 things to do or signs, at most 34 letters each), {{"kind": "compare", "left": {{"big": "5 years", "small": "of working hard"}}, "right": {{"big": "60 years",
+  "small": "of a fulfilled life"}}}} (big at most 10 letters), or {{"kind": "ask", "text": "one question to ask yourself"}} (at most 45 letters, good on the last slide).
+- show: who is in the picture: "both" on slide 1, and "host" or "guest" on nearly every other one. {host} is on at least one more slide after the first. stills: look at host.jpg and guest.jpg in this folder (each picture has its id above it) and take the
+  expression that fits. Never closed eyes or a hand over the mouth, and a different one on every slide when there are enough.
+- pieces: a drawing INSTEAD of a picture ("show": "none"), on one or two slides, only where it explains something better than words: how something grows, shrinks, or differs before and after. 1 to 3 of the same thing with rising or falling amount (0 to 1) and a label of 1 to
+  3 words each ("Now", "Later", "Much later"). change is "out", "in" or "". The things:
+{things}
+- others: for each slide, 3 other headings in clearly different directions, true to the same proof.
+- directions: 5 other ways the whole explainer could be steered, each with what slide 1 would then say.
+- note: empty, or one short sentence for the editor when the video doesn't really explain this step by step.
+{learned}
+Before you answer, read only the headings one after the other: do they tell the whole story? Then check each sentence against its proof.
+
+Answer with one JSON block and nothing after it:
+```json
+""" + SHAPE + """
+```"""
+
+LOOK = """Look at overview.jpg in this folder: the explainer carousel you wrote, as it was drawn. slides.json is what it was drawn from, and transcript.txt what is said. The picture after your last slide, with only the logo and the usernames, is always the same: leave it out of
+this. Look at it as a stranger on a phone would, then check:
+1. Does every slide answer what the one before it leaves open? Would somebody who reads only the headings get the story?
+2. Compare every sentence with the slide's proof: does it claim more than was said, turn "a lot of people" into everybody, or say as a fact what is the guest's opinion? Is the number the same?
+3. Is any sentence hard, stiff, or empty? Say it the way a friend would.
+4. Does the expression fit the words? Closed eyes, a hand over the mouth, or a head or hand smeared by movement: take another still (host.jpg, guest.jpg).
+5. Does a drawing show at a glance what its slide says?
+
+Change only what fails. Answer with one JSON block: {"good": true} when nothing does, else {"good": false, "slides": {"3": <the whole slide again, in the shape of slides.json, with your change>}} with only the slides you change."""
+
+L, WIDE = 72, cd.W - 2 * 72
+PLATE, SOFT = (38, 33, 22), (196, 190, 176)
+FLOOR = 1262
+BOXED = 27                               # letters: what is starred stands in a yellow box up to here, longer it is in yellow letters
+
+
+def starred(lines: list[dict]) -> list[str]:
+    """The heading as text with *stars* around what is yellow, the full stop left out."""
+    return [re.sub(r"^(.*?)([.,!?…]*)$", r"*\1*\2", x["text"].strip()) if x.get("yellow") else x["text"] for x in lines]
+
+
+def plain(t: str) -> str:
+    return " ".join(str(t or "").replace("*", "").split())
+
+
+def texts_of(block: dict | None) -> list[str]:
+    """The words in a block, one after the other, the way the page edits them."""
+    b = block or {}
+    return {"list": lambda: list(b["items"]), "ask": lambda: [b["text"]], "compare": lambda: [b[s][k] for s in ("left", "right") for k in ("big", "small")]}.get(b.get("kind"), list)()
+
+
+def with_texts(block: dict | None, texts: list[str]) -> dict | None:
+    kind = (block or {}).get("kind")
+    if kind == "list":
+        return {"kind": kind, "items": [t for t in texts if t]} if any(texts) else None
+    if kind == "ask":
+        return {"kind": kind, "text": texts[0]} if texts and texts[0] else None
+    if kind == "compare" and len(texts) == 4 and all(texts):
+        return {"kind": kind, "left": {"big": texts[0], "small": texts[1]}, "right": {"big": texts[2], "small": texts[3]}}
+    return None
+
+
+def _set(t: str, size: int, weight: str, most: float = WIDE) -> list[list[tuple[str, bool, bool]]]:
+    """Words into lines: (word, starred, stuck to the one before). No word is left alone on the last line."""
+    f, words, space = cc.font("Inter", size, weight), [], True
+    for part in re.split(r"(\*[^*]+\*)", cc.curly(t)):
+        on = part.startswith("*") and len(part) > 2
+        inner = part.strip("*")
+        whole = on and len(inner) <= BOXED and f.getlength(inner) <= most - 24      # a box is never broken over two lines
+        for k, w in enumerate([" ".join(inner.split())] if whole else inner.split()):
+            words.append((w, on, bool(words) and k == 0 and not space and not inner[:1].isspace()))
+        if inner:
+            space = inner[-1:].isspace()
+
+    def lay(most: float) -> list:
+        out, wide = [[]], 0.0
+        for w in words:
+            n = f.getlength(w[0]) + (24 if w[1] else 0) + (0 if w[2] or not out[-1] else f.getlength(" "))
+            if out[-1] and not w[2] and wide + n > most - (0.3 * size if w[1] else 0):      # and the full stop after it fits too
+                out.append([])
+                wide, n = 0.0, f.getlength(w[0]) + (24 if w[1] else 0)
+            out[-1].append(w)
+            wide += n
+        return out
+    best = lay(most)
+    def alone(line: list) -> bool:
+        return len(" ".join(w for w, _, _ in line).split()) < 2
+    if len(best) > 1 and alone(best[-1]):
+        for k in range(1, 30):
+            other = lay(most * (1 - k / 60))
+            if len(other) > len(best):
+                break
+            if not alone(other[-1]):
+                return other
+    return best
+
+
+class _Page:
+    def __init__(self, slides: list[dict], stills: dict, names: dict):
+        self.strip = cd._Strip([{**s, "key": False} for s in slides], names, "")
+        self.im, self.d, self.stills, self.slides = self.strip.im, self.strip.d, stills, slides
+
+    def put(self, i: int, lines: list, x: float, y: float, size: int, weight: str, lead: float = 1.3, col=cd.WHITE, box: bool | None = None) -> float:
+        """Draws set lines and gives the y below. What is starred: in a yellow box when it is short, else yellow letters."""
+        f = cc.font("Inter", size, weight)
+        rise, sp = round(size * 0.74), f.getlength(" ")
+        star = " ".join(w for ln in lines for w, on, _ in ln if on)
+        box = len(star) <= BOXED if box is None else box
+        for ln in lines:
+            at, k = i * cd.W + x, 0
+            while k < len(ln):
+                run = [ln[k]]
+                while k + len(run) < len(ln) and ln[k + len(run)][1] == ln[k][1] and not ln[k + len(run)][2]:
+                    run.append(ln[k + len(run)])
+                t, on = " ".join(w for w, _, _ in run), ln[k][1]
+                at += 0 if not k else (10 if on and box else 0) + (0 if ln[k][2] else sp)
+                n = f.getlength(t)
+                if on and box:
+                    self.d.rectangle((at - 10, y - size * 0.2, at + n + 10, y + rise + size * 0.24), fill=cd.YELLOW)
+                self.d.text((at, y + rise), t, font=f, fill=cd.BLACK if on and box else cd.YELLOW if on else col, anchor="ls")
+                at += n + (12 if on and box else 0)
+                k += len(run)
+            y += round(size * lead)
+        return y
+
+    def photo(self, i: int, still: dict, box: tuple, pop: int = 0) -> None:
+        """The picture from the podcast in a yellow frame, the face well inside it. With pop, the head stands out of the top edge."""
+        x0, y0, x1, y1 = box
+        w, h = x1 - x0, y1 - y0
+        with Image.open(still["file"]) as im:
+            src = im.convert("RGB")
+        W, H = src.size
+        fx, fy, fw, fh = (still["face"][0] * W, still["face"][1] * H, still["face"][2] * W, still["face"][3] * H)
+        k = max((0.5 * h + 0.5 * pop) / fh, w / W, h / H)
+        cw, ch = w / k, h / k
+        side = 0.5 - max(-0.08, min(0.08, float(still.get("turn") or 0) * 0.25))      # room on the side they look to
+        cx = max(0, min(W - cw, fx + fw / 2 - side * cw))
+        hair = fy - 0.36 * fh
+        cy = max(0, min(H - ch, hair + 0.85 * pop / k if pop else hair - 0.07 * ch))
+        self.im.paste(src.resize((w, h), Image.LANCZOS, box=(cx, cy, cx + cw, cy + ch)), (i * cd.W + x0, y0))
+        self.d.rectangle((i * cd.W + x0, y0, i * cd.W + x1 - 1, y1 - 1), outline=cd.YELLOW, width=5)
+        if pop:
+            with Image.open(still["cut"]) as im:
+                cut = im.convert("RGBA")
+            if cut.size != src.size:
+                cut = cut.resize(src.size, Image.LANCZOS)
+            up = cut.crop((round(cx), round(cy - pop / k), round(cx + cw), round(cy + 40 / k))).resize((w, pop + 40), Image.LANCZOS)
+            self.im.paste(up, (i * cd.W + x0, y0 - pop), up)
+
+    def _who(self, s: dict) -> list[dict]:
+        got = {w: self.stills.get((s.get("stills") or {}).get(w) or "") for w in ("guest", "host")}
+        show = [got[w] for w in ("guest", "host") if got[w] and s.get("show") in (w, "both")]
+        return sorted(show, key=lambda x: -x["turn"])          # the one who looks to the right goes left
+
+    def heading(self, s: dict, size: int, small: int, room: float) -> tuple[list, int]:
+        """The heading in the breaks it was given when they fit, else wrapped, as big as fits."""
+        t = [x for x in starred(s["lines"]) if x.strip()]
+
+        def own(z: int) -> list:
+            return [_set(x, z, "ExtraBold", 9999)[0] for x in t]
+        for z in range(size, round(size * 0.86), -2):
+            f = cc.font("Inter", z, "ExtraBold")
+            if all(f.getlength(" ".join(w for w, _, _ in ln)) <= WIDE - 14 for ln in own(z)) and len(t) * z * 1.24 <= room:
+                return own(z), z
+        for z in range(size, round(size * 0.86), -2):        # a little smaller, when that leaves no word alone on a line
+            lines = _set(" ".join(t), z, "ExtraBold")
+            if len(lines) * z * 1.24 <= room and all(len(" ".join(w for w, _, _ in ln).split()) > 1 for ln in lines):
+                return lines, z
+        while True:
+            lines = _set(" ".join(t), size, "ExtraBold")
+            if size <= small or len(lines) * size * 1.24 <= room:
+                return lines, size
+            size -= 2
+
+    def cover(self, s: dict) -> None:
+        who, y = self._who(s), 330
+        if len(who) == 2:
+            self.photo(0, who[0], (L, 130, 535, 640))
+            self.photo(0, who[1], (545, 130, cd.W - L, 640))
+        elif who:
+            self.photo(0, who[0], (L, 130, cd.W - L, 640))
+        if who:
+            y = 715
+        lines, size = self.heading(s, 82, 54, 1150 - y)
+        self.put(0, lines, L, y, size, "ExtraBold", 1.24, box=True)
+        host, guest = self.strip.names.get("host", ""), self.strip.names.get("guest") or ""
+        self.strip.caps(f"{host}  FT. {guest}".upper() if guest else host.upper(), L + 11, 1190, 31, cd.BLACK, WIDE - 90, "SemiBold", box=cd.YELLOW)
+
+    def inside(self, i: int, s: dict) -> None:
+        who, block, ps = self._who(s)[:1], s.get("block") or {}, (s.get("pieces") or [])[:3]
+        body, size = [b for b in s.get("body") or [] if b.strip()], 46
+        head, big = self.heading(s, 68, 50, 260)
+
+        def rest(y: float, paint: bool) -> float:
+            for k, b in enumerate(body):
+                lines = _set(b, size, "SemiBold")
+                y += 22 if k else 28
+                y = self.put(i, lines, L, y, size, "SemiBold") if paint else y + len(lines) * round(size * 1.3)
+            return self.block(i, block, y, paint) if block else y
+
+        def text(y: float, paint: bool = True) -> float:
+            y = self.put(i, head, L, y, big, "ExtraBold", 1.22, box=False) if paint else y + len(head) * round(big * 1.22)
+            return rest(y, paint)
+        need = 300 if who or ps else 0
+        while size > 34 and 150 + text(0, False) + need > FLOOR:
+            size -= 2
+        tall = text(0, False)
+        if who:
+            free = FLOOR - 130 - tall - 62
+            pop = 95 if free >= 420 else 65 if free >= 330 else 0
+            if block.get("kind") == "list" or i % 3 == 1:       # the picture under the words, so that not every slide looks the same
+                h = max(180, min(440, free - pop - 10))
+                text(150)
+                self.photo(i, who[0], (L, FLOOR - h, cd.W - L, FLOOR), pop)
+            else:
+                pop = 0 if i % 3 == 2 else pop
+                h = max(180, min(510 if not pop else 465, free - pop))
+                self.photo(i, who[0], (L, 130 + pop, cd.W - L, 130 + pop + h), pop)
+                text(130 + pop + h + 62)
+        elif ps:
+            y, base, n = text(150), 1165, len(ps)
+            w = min((420, 300, 250)[n - 1], round((base - y - 50) / cd.RATIO))
+            for x, p in zip(([540], [300, 780], [235, 540, 845])[n - 1], ps):
+                pen = cd._Pen(w)
+                cd.DRAW[p["thing"]](pen, max(0.0, min(1.0, float(p.get("amount") or 0))), str(p.get("change") or ""), p)
+                im, pad = pen.done()
+                at = i * cd.W + round(x - w / 2) - pad
+                self.im.paste(im, (at, base - round(w * cd.RATIO) - pad), im)
+                if p.get("label"):
+                    self.d.text((i * cd.W + x, 1225), cc.curly(str(p["label"])), font=cc.font("Inter", 34, "Medium"), fill=cd.YELLOW, anchor="ms")
+        else:
+            text(max(150, round((cd.H - tall) / 2) - 40))
+
+    def block(self, i: int, b: dict, y: float, paint: bool) -> float:
+        x0, x1 = i * cd.W + L, (i + 1) * cd.W - L
+        if b.get("kind") == "list":
+            y += 24
+            for t in b["items"]:
+                size = 44
+                while size > 30 and len(_set(t, size, "SemiBold", WIDE - 70)) > 1:
+                    size -= 2
+                if paint:
+                    self.d.rounded_rectangle((x0, y, x1, y + 96), 14, fill=PLATE)
+                    self.d.rectangle((x0, y, x0 + 9, y + 96), fill=cd.YELLOW)
+                    self.put(i, _set(t, size, "SemiBold", WIDE - 70)[:1], L + 38, y + 48 - size * 0.37, size, "SemiBold")
+                y += 112
+            return y - 16
+        if b.get("kind") == "ask":
+            lines = _set(f"*{b['text']}*", 56, "ExtraBold", WIDE - 20)
+            y += 34
+            return self.put(i, lines, L + 10, y, 56, "ExtraBold", 1.45, box=True) if paint else y + len(lines) * round(56 * 1.45)
+        y, wide = y + 28, (WIDE - 20) // 2
+        size = min(76, *(next(z for z in range(76, 20, -2) if cc.font("Inter", z, "ExtraBold").getlength(b[s]["big"]) <= wide - 60 or z == 22) for s in ("left", "right")))
+        sets = {s: _set(b[s]["small"], 38, "SemiBold", wide - 60) for s in ("left", "right")}
+        h = 146 + max(map(len, sets.values())) * 49
+        if paint:
+            for s, x, fill, col in (("left", L, PLATE, cd.WHITE), ("right", L + wide + 20, cd.YELLOW, cd.BLACK)):
+                self.d.rounded_rectangle((i * cd.W + x, y, i * cd.W + x + wide, y + h), 18, fill=fill)
+                self.d.text((i * cd.W + x + 30, y + 88), cc.curly(b[s]["big"]), font=cc.font("Inter", size, "ExtraBold"), fill=col, anchor="ls")
+                self.put(i, sets[s], x + 30, y + 124, 38, "SemiBold", col=col)
+        return y + h
+
+
+def _pages(slides: list[dict], stills: dict, names: dict) -> cd._Strip:
+    p = _Page(slides, stills, names)
+    p.cover(slides[0])
+    for i, s in enumerate(slides[1:], 1):
+        p.inside(i, s)
+    p.strip.frame()
+    return p.strip
+
+
+def draw(slides: list[dict], stills: dict, names: dict, out: Path) -> list[Path]:
+    """As carousels_draw.draw, in the explainer's design. The stills also need "file": the picture with its background."""
+    strip = _pages(slides, stills, names)
+    strip.ending()
+    return cd.files(strip, out)
+
+
+def mockup(topic: dict, stills: dict, names: dict, out: Path) -> None:
+    """How a recommended topic would look: slide 1 and one from the inside, small, in one picture."""
+    from . import carousels_pictures as pictures  # noqa: PLC0415
+    e = topic["explain"]
+    both = {"show": "both", "stills": {}, "lines": e["cover"]}
+    there = [w for w in ("guest", "host") if stills.get(w)]
+    two = {"show": there[0] if there else "none", "stills": {}, **e["inside"]}
+    for s in (both, two):
+        s["stills"] = pictures.facing(s, stills)
+    if there:                                             # another picture than on slide 1
+        some = [x["id"] for x in stills[there[0]]]
+        two["stills"][there[0]] = next((x for x in some if x != both["stills"].get(there[0])), some[0])
+    if len(there) < 2:
+        both["show"] = two["show"]
+    strip = _pages([both, two], {x["id"]: x for v in stills.values() for x in v or []}, names)
+    sheet = Image.new("RGB", (2 * 540 + 20, 675), (60, 60, 60))
+    for k in range(2):
+        sheet.paste(strip.im.crop((k * cd.W, 0, (k + 1) * cd.W, cd.H)).resize((540, 675), Image.LANCZOS), (k * 560, 0))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out, quality=90)

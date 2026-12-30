@@ -627,15 +627,20 @@ def draw(slides: list[dict], stills: dict, names: dict, out: Path, brand: str = 
         strip.words(i, s)
     strip.frame()
     strip.ending()
+    return files(strip, out)
+
+
+def files(strip: _Strip, out: Path) -> list[Path]:
+    """The finished strip cut into its slides, and all of them small in overview.jpg."""
     out.mkdir(parents=True, exist_ok=True)
-    files = []
+    made = []
     for i in range(strip.n + 1):
-        files.append(out / f"slide_{i + 1}.png")
-        strip.im.crop((i * W, 0, (i + 1) * W, H)).save(files[-1])
-    cols = min(4, len(files))
-    sheet = Image.new("RGB", (cols * 560, math.ceil(len(files) / cols) * 700), (60, 60, 60))
-    for i, f in enumerate(files):
+        made.append(out / f"slide_{i + 1}.png")
+        strip.im.crop((i * W, 0, (i + 1) * W, H)).save(made[-1])
+    cols = min(4, len(made))
+    sheet = Image.new("RGB", (cols * 560, math.ceil(len(made) / cols) * 700), (60, 60, 60))
+    for i, f in enumerate(made):
         with Image.open(f) as im:
             sheet.paste(im.resize((540, 675), Image.LANCZOS), (i % cols * 560 + 10, i // cols * 700 + 12))
     sheet.save(out / "overview.jpg", quality=90)
-    return files
+    return made

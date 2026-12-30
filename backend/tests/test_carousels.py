@@ -82,7 +82,7 @@ def ce(tmp_path, monkeypatch):
                 ImageDraw.Draw(im).rectangle((250, 330, 650, 700), fill=(40, 60, 90, 255))
                 im.save(d / f"{who[0]}{k}.png")
                 im.convert("RGB").save(d / f"{who[0]}{k}.jpg")
-                out[who].append({"id": f"{who[0]}{k}", "t": k, "file": f"{who[0]}{k}.jpg", "cut": f"{who[0]}{k}.png", "face": [0.39, 0.12, 0.22, 0.35], "turn": turn})
+                out[who].append({"id": f"{who[0]}{k}", "t": k, "file": f"{who[0]}{k}.jpg", "cut": f"{who[0]}{k}.png", "size": [1920, 1080], "face": [0.39, 0.12, 0.22, 0.35], "turn": turn})
         return out
     monkeypatch.setattr(carousels_youtube, "Window", Window)
     monkeypatch.setattr(carousels_youtube, "try_out", lambda profile: None)
@@ -273,3 +273,27 @@ def test_a_video_that_stopped_loading_keeps_its_topics(ce, monkeypatch):
     monkeypatch.setattr(carousels_youtube.Window, "lost", False)
     s = ce.again(s["id"], background=False)["sources"][0]
     assert s["stills"]["guest"] and s["status"] == "ready" and not s["trouble"]
+
+
+def test_new_pictures_replace_soft_ones_and_the_carousel_still_opens(ce):
+    c = made(ce)
+    s = ce.load()["sources"][0]
+    assert ce._seen(s)
+    old = s["stills"]["guest"][0]
+    old["size"] = [854, 480]
+    assert not ce._seen(s)                               # taken in 480p: not good enough any more
+    before = ce._work(s["id"]) / old["file"]
+    before.write_bytes(b"old")
+    ce.again(s["id"], pictures_too=True, background=False)
+    s = ce.load()["sources"][0]
+    assert ce._seen(s) and before.read_bytes() != b"old" and s["topics"]
+    st = ce.type_words(c["id"], 2, lines=[{"text": "Other words here.", "yellow": True}])
+    assert st["guests"][0]["carousels"][0]["slides"]
+
+
+def test_a_soft_still_is_enlarged(tmp_path):
+    from PIL import Image
+    from app import carousels_pictures as cp
+    f = tmp_path / "a.jpg"
+    Image.new("RGB", (854, 480), (90, 60, 40)).save(f)
+    assert cp.sharp(f) == 480 and max(Image.open(f).size) == 1920 and cp.sharp(f) == 0

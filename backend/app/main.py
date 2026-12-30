@@ -819,8 +819,8 @@ def carousels_stop():
 
 
 @app.post("/api/carousels/videos/{sid}/again")
-def carousels_again(sid: str):
-    return _covers(carousels.again, sid)
+def carousels_again(sid: str, body: dict = Body({})):
+    return _covers(carousels.again, sid, pictures_too=body.get("pictures") is True)
 
 
 @app.post("/api/carousels/videos/{sid}/host")

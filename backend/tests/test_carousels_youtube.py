@@ -66,6 +66,16 @@ def test_a_video_that_stops_loading_is_opened_again(window, tmp_path, monkeypatc
         assert not w.still(3, tmp_path / "black.jpg", 180) and w.lost and not (tmp_path / "black.jpg").exists()
 
 
+def test_without_1080p_it_takes_what_there_is_and_says_so(window, tmp_path, monkeypatch):
+    with window() as w:
+        w.patience = 1000
+        goes, go = [], w._go
+        monkeypatch.setattr(w, "_go", lambda: (goes.append(1), go()))
+        assert w.still(2, tmp_path / "a.jpg", 1080) and w.still(3, tmp_path / "b.jpg", 1080)
+        assert w.low == 360 and goes == [1] and not w.lost
+        assert '1080' in w._js("localStorage.getItem('yt-player-quality')")
+
+
 def test_the_pictures_so_far_are_enough(tmp_path):
     from app import carousels_pictures as cp
 

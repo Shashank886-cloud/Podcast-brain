@@ -45,12 +45,13 @@
       for (let i = 0; i < 20 && n !== rows().length; i++) { n = rows().length; await wait(500) }
       return rows().map(read).filter(Boolean)
     },
-    /** One still at this second, as a JPEG data URL no taller than tall. Empty when the video didn't load there: drawn anyway, it would be black. */
-    async still(t, tall, quality = 0.92) {
+    /** One still at this second, as a JPEG data URL no taller than tall. Empty when the video didn't load there: drawn anyway, it would be black.
+     *  A full-size one (tall >= 1000) waits this long for 1080p. If YouTube doesn't give it, "low:480," or "none:480," (this video has no 1080p) comes first. */
+    async still(t, tall, patience = 25000, quality = 0.92) {
       const v = video(), player = document.getElementById('movie_player')
       if (!v) return ''
       await until(() => !document.querySelector('.ad-showing'), 120000)
-      try { player.setPlaybackQualityRange('hd1080', 'highres') } catch { /* the page decides */ }
+      try { player.setPlaybackQualityRange('hd1080', 'hd1080') } catch { /* the page decides */ }
       v.muted = true
       v.pause()
       const there = new Promise((r) => { v.addEventListener('seeked', r, { once: true }); setTimeout(r, 8000) })
@@ -64,17 +65,25 @@
         await until(loaded, 8000)
         if (!await back()) return ''
       }
-      if (tall >= 700 && v.videoHeight < 700) {                            // YouTube fetches the sharp picture only while it plays
+      const sharp = () => Math.max(v.videoWidth, v.videoHeight) >= 1900
+      let note = ''
+      if (tall >= 1000 && !sharp()) {                                      // YouTube fetches the sharp picture only while it plays
         play()
-        await until(() => v.videoHeight >= 700, 10000)
+        await until(sharp, patience)
         if (!await back()) return ''
+        if (!sharp()) await until(sharp, 4000)
+        if (!sharp()) {
+          let has = []
+          try { has = player.getAvailableQualityLevels() } catch { /* unknown */ }
+          note = `${has.length && !has.some((x) => /^(hd1080|hd1440|hd2160|hd2880|highres)$/.test(x)) ? 'none' : 'low'}:${v.videoHeight},`
+        }
       }
       await wait(200)
       const k = Math.min(1, tall / v.videoHeight), c = document.createElement('canvas')
       c.width = Math.round(v.videoWidth * k)
       c.height = Math.round(v.videoHeight * k)
       c.getContext('2d').drawImage(v, 0, 0, c.width, c.height)
-      return c.toDataURL('image/jpeg', quality)
+      return note + c.toDataURL('image/jpeg', note ? 0.97 : quality)
     },
   }
   window.__pb = pb

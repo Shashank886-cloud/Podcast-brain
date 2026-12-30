@@ -571,3 +571,25 @@ def test_a_recommended_lesson_stands_first(ce):
             t["explain"] = e
         ce.save(st)
     assert [t["name"] for t in ce.status()["sources"][0]["topics"]] == ["C", "B", "A"]
+
+
+def test_a_turn_in_the_story_opens_the_explainer(ce):
+    """The punchline running backwards: a surprise first, the conclusion at the very end."""
+    turn = {"surprise": "Want more money? Earn less.", "ending": "Don't earn less. Act like you do."}
+    assert ce.check_explainable(fits(turn=turn), ce.said)["turn"] == turn
+    assert ce.check_explainable(fits(turn={"surprise": "Only this"}), ce.said)["turn"] is None
+    ce.fits = fits(turn=turn)
+    s = read(ce)
+    ce.answers.append(story())
+    assert ce.make(s["id"], s["topics"][0]["id"], explained=True, background=False)["guests"][0]["carousels"][0]["status"] == "ready"
+    assert "PUNCHLINE BACKWARDS" in " ".join(ce.asked) and turn["ending"] in " ".join(ce.asked)
+
+
+def test_an_explainer_slide_is_crisp(ce):
+    s = read(ce)
+    long = story()
+    long["slides"][1]["body"] = ["This is one of those sentences that goes on and on until nobody on a phone wants to read it."]
+    assert any("cluttered" in b for b in ce.check_explainer(long, s, ce.said)[1])
+    bare = story()
+    bare["slides"][1]["body"] = []
+    assert not ce.check_explainer(bare, s, ce.said)[1]             # a heading that says it all may stand alone

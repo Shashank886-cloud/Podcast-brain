@@ -1,0 +1,430 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { type ReactNode, useEffect, useState } from 'react'
+import { Brain, Check, ChevronLeft, ChevronRight, Download, ExternalLink, Pencil, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserRound, Wand2, X } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { get, post, type R } from '../api'
+import { Card, Collapse, Empty, ErrorBox, H2, Loading, PageHeader } from '../ui'
+
+// The Carousel Engine (backend app/carousels.py). Shashank, 2026-12-30: paste a YouTube or Google Drive link, see every topic with the directions it
+// could take, pick, and only then is a carousel made. "Edit text" shows directions first; a direction of one's own ("include mindset") or typed words work too.
+// Everything made is kept by guest.
+
+const KEY = ['carousels']
+const btn = 'inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12.5px] font-semibold hover:border-accent disabled:opacity-50'
+const primary = 'inline-flex items-center gap-1.5 rounded-lg bg-accent-strong px-3.5 py-2 text-[13.5px] font-semibold text-on-accent hover:opacity-90 disabled:opacity-50'
+const field = 'rounded-lg border border-line bg-canvas px-2.5 py-2 text-[14px]'
+const fileUrl = (rel: string, small = false, v: string | number = '') => `/api/carousels/file?path=${encodeURIComponent(rel)}${small ? '&small=1' : ''}&v=${v}`
+const atWork = (x: R) => x.status === 'working' || x.status === 'waiting'
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+
+type Act = ReturnType<typeof useAct>
+function useAct() {
+  const qc = useQueryClient()
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const run = async (url: string, body?: unknown) => {
+    setBusy(true); setErr('')
+    try { const got = await post<R>(url, body); await qc.invalidateQueries({ queryKey: KEY }); return got } catch (e) { setErr(e instanceof Error ? e.message : String(e)); return null } finally { setBusy(false) }
+  }
+  return { busy, err, run }
+}
+
+const Problem = ({ text }: { text?: string }) => (text ? <div role="alert" className="mt-2 rounded-xl bg-bad-bg px-3 py-2 text-[14px] text-bad-fg">{text}</div> : null)
+
+function Working({ x, d }: { x: R; d: R }) {
+  const act = useAct()
+  return (
+    <div className="flex flex-wrap items-center gap-2" data-testid="working">
+      <div role="status" className="flex min-w-0 flex-1 items-center gap-2 rounded-xl bg-info-bg px-3 py-2 text-[14px] text-info-fg">
+        <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full bg-wait pb-pulse" />{d.stopping ? 'Stopping… this can take a few seconds.' : x.message}
+      </div>
+      <button type="button" disabled={act.busy || d.stopping} onClick={() => act.run('/api/carousels/stop')} className={btn}><Square size={12} aria-hidden />Stop</button>
+      <Problem text={act.err} />
+    </div>
+  )
+}
+
+function Choice({ label, value, options, onPick }: { label: string; value: string; options: [string, string][]; onPick: (v: string) => void }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="inline-flex rounded-xl border border-line bg-canvas p-0.5">
+      {options.map(([k, l]) => (
+        <button key={k} type="button" role="radio" aria-checked={value === k} onClick={() => onPick(k)}
+          className={`rounded-lg px-3.5 py-1.5 text-[13px] font-semibold ${value === k ? 'bg-accent text-white shadow-sm' : 'text-muted hover:text-ink'}`}>{l}</button>
+      ))}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- setting up a new computer
+
+function Setup() {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: [...KEY, 'setup'], queryFn: () => get<R>('/api/carousels/setup'), staleTime: 60_000 })
+  const act = useAct()
+  const [checking, setChecking] = useState(false)
+  if (!q.data) return null
+  const d = q.data as R
+  const again = async () => { setChecking(true); try { qc.setQueryData([...KEY, 'setup'], await get<R>('/api/carousels/setup?fresh=true')) } finally { setChecking(false) } }
+  const steps = (
+    <ul className="grid gap-2">
+      {(d.steps as R[]).map((s) => (
+        <li key={s.id} className="flex items-start gap-3 rounded-xl border border-line p-3" data-testid={`setup-${s.id}`}>
+          <span aria-hidden className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full ${s.ok ? 'bg-ok-bg text-ok-fg' : s.later ? 'bg-none-bg text-none-fg' : 'bg-warn-bg text-warn-fg'}`}>{s.ok ? <Check size={13} /> : s.later ? '·' : '!'}</span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[14px] font-semibold">{s.name}<span className="sr-only">{s.ok ? ': ready' : s.later ? ': later' : ': needed'}</span></p>
+            <p className="text-[13px] text-muted">{s.text}</p>
+            {s.trouble && <p className="mt-1 text-[13px] text-bad-fg">{s.trouble}</p>}
+            {s.allow && <button type="button" disabled={act.busy} onClick={() => act.run('/api/carousels/setup', { allow: true })} className={`${primary} mt-2`}>{act.busy ? 'Opening YouTube once to check…' : 'Allow'}</button>}
+            {s.link && <a href={s.link} target="_blank" rel="noreferrer" className={`${btn} mt-2`}><ExternalLink size={13} aria-hidden />Get Google Chrome</a>}
+          </div>
+        </li>
+      ))}
+    </ul>
+  )
+  const check = <button type="button" disabled={checking} onClick={again} className={`${btn} mt-3`}><RefreshCw size={13} aria-hidden />{checking ? 'Checking…' : 'Check again'}</button>
+  if (d.ready) return <div className="mb-5"><Collapse summary="This computer is ready">{steps}{check}</Collapse></div>
+  return (
+    <Card className="mb-5">
+      <h2 className="text-[17px] font-bold">Set up this computer</h2>
+      <p className="mb-3 mt-0.5 text-[14px] text-muted">You do this once. It needs a few things before the first carousel, and tells you what is still missing.</p>
+      {steps}{check}<Problem text={act.err} />
+    </Card>
+  )
+}
+
+// ---------------------------------------------------------------- a new video
+
+function Add() {
+  const act = useAct()
+  const [kind, setKind] = useState('youtube')
+  const [size, setSize] = useState('clip')
+  const [link, setLink] = useState('')
+  const [guest, setGuest] = useState('')
+  const [direction, setDirection] = useState('')
+  return (
+    <Card className="mb-6">
+      <form onSubmit={async (e) => { e.preventDefault(); if (await act.run('/api/carousels/videos', { link, kind, size, guest, direction })) { setLink(''); setGuest(''); setDirection('') } }}>
+        <div className="flex flex-wrap gap-3">
+          <Choice label="Where the video is" value={kind} onPick={setKind} options={[['youtube', 'YouTube link'], ['drive', 'Google Drive link']]} />
+          <Choice label="What it is" value={size} onPick={setSize} options={[['clip', 'Clip'], ['whole', 'Whole podcast']]} />
+        </div>
+        <p className="mt-2 text-[13px] text-muted">
+          {size === 'clip' ? 'One careful read, a handful of topics.' : 'Read in parts so nothing in the middle is missed, then all topics are compared and the strongest come first. This takes longer.'}
+          {kind === 'drive' && ' Pictures come straight from the video, so they are the sharpest.'}
+        </p>
+        <label htmlFor="link" className="sr-only">Link</label>
+        <input id="link" value={link} onChange={(e) => setLink(e.target.value)} placeholder={kind === 'youtube' ? 'https://www.youtube.com/watch?v=…' : 'https://drive.google.com/file/d/…'} className={`${field} mt-3 w-full`} />
+        <div className="mt-3 flex flex-wrap gap-3">
+          <label className="min-w-[200px] flex-1 text-[12.5px] font-semibold">Guest's name<input value={guest} maxLength={60} onChange={(e) => setGuest(e.target.value)} placeholder="As it should stand on the slides" className={`${field} mt-1 w-full font-normal`} /></label>
+          <label className="min-w-[260px] flex-[2] text-[12.5px] font-semibold">A direction, if you have one<input value={direction} maxLength={300} onChange={(e) => setDirection(e.target.value)} placeholder="Find me mindset topics" className={`${field} mt-1 w-full font-normal`} /></label>
+        </div>
+        <button type="submit" disabled={act.busy || !link.trim()} className={`${primary} mt-4`}><Sparkles size={15} aria-hidden />Find topics</button>
+        <Problem text={act.err} />
+      </form>
+    </Card>
+  )
+}
+
+// ---------------------------------------------------------------- topics and their directions
+
+function Topic({ s, t }: { s: R; t: R }) {
+  const act = useAct()
+  const [pick, setPick] = useState(0)
+  const [own, setOwn] = useState('')
+  const url = `/api/carousels/videos/${s.id}/topics/${t.id}`
+  const angle = t.angles[pick] as R | undefined
+  const mine = pick < 0
+  if (t.dropped) return null
+  return (
+    <li className="rounded-2xl border border-line bg-surface p-4" data-testid="topic">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-[12.5px] font-semibold text-muted">
+            {t.kind === 'list' && <span className="mr-2 rounded-full bg-info-bg px-2 py-0.5 text-info-fg">List of {t.items.length}</span>}
+            {t.name} · {clock(t.start)} · {t.score}/10
+          </p>
+          <p className="mt-1.5 text-[21px] font-extrabold leading-tight" data-testid="hook">{mine ? own.trim() ? `In your direction: ${own.trim()}` : 'Your own direction' : (angle?.hook as string[]).join(' ')}</p>
+          <p className="mt-1 text-[13.5px] text-muted">{t.point}</p>
+        </div>
+        <button type="button" disabled={act.busy} onClick={() => act.run(`${url}/drop`, {})} className={btn} title="It learns from this"><X size={13} aria-hidden />Not for us</button>
+      </div>
+      <fieldset className="mt-3">
+        <legend className="text-[12.5px] font-semibold">Direction</legend>
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {(t.angles as R[]).map((a, i) => (
+            <button key={a.name} type="button" aria-pressed={pick === i} title={a.why} onClick={() => setPick(i)}
+              className={`rounded-full border px-3 py-1 text-[13px] font-semibold ${pick === i ? 'border-accent bg-accent text-white' : 'border-line hover:border-accent'}`}>{a.name}</button>
+          ))}
+          <button type="button" aria-pressed={mine} onClick={() => setPick(-1)} className={`rounded-full border border-dashed px-3 py-1 text-[13px] font-semibold ${mine ? 'border-accent bg-accent text-white' : 'border-line hover:border-accent'}`}>My own…</button>
+        </div>
+        {mine && <input autoFocus aria-label="Your own direction" value={own} maxLength={500} onChange={(e) => setOwn(e.target.value)} placeholder="Include mindset" className={`${field} mt-2 w-full`} />}
+      </fieldset>
+      <blockquote className="mt-3 border-l-4 border-accent pl-3 text-[14px]">
+        <p className="font-semibold">“{t.quote.words}”</p>
+        {t.quote.english && <p className="text-[13px] text-muted">“{t.quote.english}”</p>}
+        <p className="text-[12.5px] text-muted">{t.quote.who === 'host' ? 'Himeesh' : s.guest || 'The guest'}</p>
+      </blockquote>
+      {t.items?.length > 0 && <ol className="mt-3 list-decimal space-y-0.5 pl-5 text-[13.5px]">{(t.items as R[]).map((x) => <li key={x.from}>{x.text} <span className="text-muted">({clock(x.at)})</span></li>)}</ol>}
+      {t.care && <p className="mt-3 rounded-xl bg-warn-bg px-3 py-2 text-[13px] text-warn-fg">Before you post it: {t.care}</p>}
+      <button type="button" disabled={act.busy || (mine && !own.trim())} onClick={() => act.run(`${url}/make`, mine ? { direction: own } : { angle: pick })} className={`${primary} mt-3.5`}><Wand2 size={15} aria-hidden />Make this carousel</button>
+      <Problem text={act.err} />
+    </li>
+  )
+}
+
+function Video({ s, d }: { s: R; d: R }) {
+  const act = useAct()
+  const [more, setMore] = useState('')
+  const [name, setName] = useState<string | null>(null)
+  const [all, setAll] = useState(false)
+  const url = `/api/carousels/videos/${s.id}`
+  const topics = (s.topics as R[]).filter((t) => !t.dropped)
+  const away = (s.topics as R[]).filter((t) => t.dropped)
+  const shown = all ? topics : topics.slice(0, 6)
+  return (
+    <Card className="mb-5" >
+      <div data-testid="video">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="text-[16px] font-bold">{s.title || 'New video'}</h3>
+            <p className="text-[12.5px] text-muted">{s.kind === 'youtube' ? 'YouTube' : 'Google Drive'} · {s.size === 'clip' ? 'Clip' : 'Whole podcast'}{s.seconds ? ` · ${clock(s.seconds)}` : ''}{s.carousels ? ` · ${s.carousels} carousel${s.carousels === 1 ? '' : 's'} made` : ''}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {name === null ? <button type="button" disabled={atWork(s)} onClick={() => setName(s.guest || '')} className={btn}><UserRound size={13} aria-hidden />{s.guest || 'Add the guest’s name'}</button>
+              : <form className="flex gap-1.5" onSubmit={async (e) => { e.preventDefault(); if (await act.run(`${url}/guest`, { name })) setName(null) }}>
+                <input autoFocus aria-label="Guest's name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} className={`${field} py-1`} />
+                <button type="submit" disabled={act.busy || !name.trim()} className={btn}>Save</button></form>}
+            {!s.carousels && !atWork(s) && <button type="button" disabled={act.busy} onClick={() => act.run(`/api/carousels/remove/${s.id}`)} className={btn} aria-label="Remove this video"><Trash2 size={13} aria-hidden /></button>}
+          </div>
+        </div>
+        <Problem text={act.err} />
+        <div className="mt-3">
+          {atWork(s) ? <Working x={s} d={d} />
+            : s.status === 'asking' ? (
+              <div>
+                <p className="text-[14px] font-semibold">{s.message} Click on the face. It asks only once.</p>
+                <div className="mt-2 flex flex-wrap gap-3">
+                  {(s.faces as string[]).map((f, i) => <button key={f} type="button" disabled={act.busy} onClick={() => act.run(`${url}/host`, { face: i })} aria-label={`Face ${i + 1}`} className="overflow-hidden rounded-2xl border-2 border-line hover:border-accent"><img src={fileUrl(f)} alt="" className="h-32 w-32 object-cover" /></button>)}
+                  <button type="button" disabled={act.busy} onClick={() => act.run(`${url}/host`, {})} className={btn}>{d.host} isn't in this video</button>
+                </div>
+              </div>
+            ) : (
+              <p className={`text-[13.5px] ${s.trouble ? 'text-bad-fg' : 'text-muted'}`}>{s.message}{(s.status === 'failed' || s.trouble) && <button type="button" disabled={act.busy} onClick={() => act.run(`${url}/again`)} className={`${btn} ml-2`}><RefreshCw size={13} aria-hidden />Try again</button>}</p>
+            )}
+        </div>
+        {topics.length > 0 && <>
+          <ul className="mt-4 grid gap-3">{shown.map((t) => <Topic key={t.id} s={s} t={t} />)}</ul>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {topics.length > 6 && <button type="button" onClick={() => setAll(!all)} className={btn}>{all ? 'Show fewer' : `Show all ${topics.length} topics`}</button>}
+            {!atWork(s) && <form className="flex min-w-[300px] flex-1 gap-1.5" onSubmit={async (e) => { e.preventDefault(); if (await act.run(`${url}/topics`, { direction: more })) setMore('') }}>
+              <input aria-label="A direction for more topics" value={more} maxLength={400} onChange={(e) => setMore(e.target.value)} placeholder="More topics, for example: about raising children" className={`${field} flex-1 py-1.5`} />
+              <button type="submit" disabled={act.busy} className={btn}><Sparkles size={13} aria-hidden />Find more</button></form>}
+          </div>
+        </>}
+        {away.length > 0 && <div className="mt-3"><Collapse summary={`Not for us (${away.length})`}><ul className="space-y-1.5 text-[13.5px]">{away.map((t) => <li key={t.id}>{t.name} <button type="button" disabled={act.busy} onClick={() => act.run(`${url}/topics/${t.id}/drop`, { back: true })} className={`${btn} ml-1`}>Bring back</button></li>)}</ul></Collapse></div>}
+      </div>
+    </Card>
+  )
+}
+
+// ---------------------------------------------------------------- one carousel
+
+/** Shows ways to go, takes a direction of one's own. */
+function Ways({ ways, busy, onGo, label }: { ways: R[]; busy: boolean; onGo: (direction: string) => void; label: string }) {
+  const [own, setOwn] = useState('')
+  return (
+    <div>
+      <ul className="grid gap-1.5">
+        {ways.slice(0, 8).map((w) => (
+          <li key={w.name}><button type="button" disabled={busy} onClick={() => onGo(`${w.name}: ${w.hook}`)} className="w-full rounded-xl border border-line px-3 py-2 text-left hover:border-accent disabled:opacity-50">
+            <span className="text-[12.5px] font-semibold text-muted">{w.name}</span><span className="block text-[14.5px] font-bold leading-snug">{w.hook}</span></button></li>
+        ))}
+      </ul>
+      <form className="mt-2 flex gap-1.5" onSubmit={(e) => { e.preventDefault(); onGo(own) }}>
+        <input aria-label={label} value={own} maxLength={500} onChange={(e) => setOwn(e.target.value)} placeholder="Your own direction: include mindset" className={`${field} min-w-0 flex-1`} />
+        <button type="submit" disabled={busy || !own.trim()} className={btn}><Sparkles size={13} aria-hidden />Go</button>
+      </form>
+    </div>
+  )
+}
+
+function Typed({ x, busy, onSave }: { x: R; busy: boolean; onSave: (body: R) => void }) {
+  const [lines, setLines] = useState<R[]>([])
+  const [q, setQ] = useState({ words: '', english: '' })
+  useEffect(() => {
+    setLines((x.lines as R[]).map((l) => ({ ...l })))
+    setQ({ words: x.quote?.words || '', english: x.quote?.english || '' })
+  }, [x])
+  const put = (i: number, v: R) => setLines(lines.map((l, k) => (k === i ? { ...l, ...v } : l)))
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); onSave({ lines: lines.filter((l) => l.text.trim()), ...(x.quote ? { quote: q.words, english: q.english } : {}) }) }}>
+      {lines.map((l, i) => (
+        <div key={i} className="mb-1.5 flex items-center gap-2">
+          <input aria-label={`Line ${i + 1}`} value={l.text} maxLength={60} onChange={(e) => put(i, { text: e.target.value })} className={`${field} min-w-0 flex-1 font-semibold`} />
+          {!x.key && <label className="inline-flex items-center gap-1 text-[12.5px]"><input type="checkbox" checked={!!l.yellow} onChange={(e) => put(i, { yellow: e.target.checked })} />Yellow</label>}
+        </div>
+      ))}
+      {lines.length < 3 && <button type="button" onClick={() => setLines([...lines, { text: '', yellow: false }])} className={btn}>Add a line</button>}
+      {x.quote && <div className="mt-3 grid gap-1.5">
+        <label className="text-[12.5px] font-semibold">What was said, in Roman letters<textarea rows={2} value={q.words} onChange={(e) => setQ({ ...q, words: e.target.value })} className={`${field} mt-1 w-full font-normal`} /></label>
+        <label className="text-[12.5px] font-semibold">What it means in English<textarea rows={2} value={q.english} onChange={(e) => setQ({ ...q, english: e.target.value })} className={`${field} mt-1 w-full font-normal`} /></label>
+      </div>}
+      <button type="submit" disabled={busy} className={`${primary} mt-3`}><Check size={15} aria-hidden />{busy ? 'Drawing…' : 'Use these words'}</button>
+    </form>
+  )
+}
+
+const Lines = ({ lines }: { lines: R[] }) => <>{lines.map((l, i) => <span key={i} className={l.yellow ? 'text-accent underline decoration-2 underline-offset-4' : ''}>{i ? ' ' : ''}{l.text}</span>)}</>
+
+/** The new text of the whole carousel, to read before anything is drawn. */
+function Draft({ c, act }: { c: R; act: Act }) {
+  const d = c.draft as R
+  return (
+    <div className="rounded-2xl border-2 border-accent p-4" data-testid="draft">
+      <p className="text-[15px] font-bold">New text, steered to: {d.direction}</p>
+      {d.note && <p className="mt-1 text-[13px] text-muted">{d.note}</p>}
+      <ol className="mt-3 space-y-2.5">
+        {(d.slides as R[]).map((s, i) => (
+          <li key={i} className="grid gap-x-4 gap-y-0.5 text-[14px] sm:grid-cols-2">
+            <p className="text-muted"><span className="mr-2 font-semibold">{i + 1}</span>{(c.slides[i]?.lines as R[] | undefined)?.map((l) => l.text).join(' ') || '(new slide)'}</p>
+            <div><p className="font-bold">{s.lead && `${s.lead} `}{(s.lines as R[]).map((l) => l.text).join(' ')}</p>{s.quote && <p className="text-[12.5px] text-muted">“{s.quote.words}”</p>}</div>
+          </li>
+        ))}
+      </ol>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button type="button" disabled={act.busy} onClick={() => act.run(`/api/carousels/${c.id}/draft`, { use: true })} className={primary}><Check size={15} aria-hidden />{act.busy ? 'Drawing…' : 'Use this text'}</button>
+        <button type="button" disabled={act.busy} onClick={() => act.run(`/api/carousels/${c.id}/draft`, { use: false })} className={btn}>Keep the old one</button>
+      </div>
+    </div>
+  )
+}
+
+function EditText({ c, n, act, onClose }: { c: R; n: number; act: Act; onClose: () => void }) {
+  const [whole, setWhole] = useState(false)
+  const x = c.slides[n - 1] as R
+  const d = c.draft as R | null
+  const url = `/api/carousels/${c.id}`
+  const offered = d && d.n === n ? (d.texts as R[]) : (x.others as R[])
+  return (
+    <div className="rounded-2xl border border-line p-4" data-testid="edit-text">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <Choice label="What to change" value={whole ? 'all' : 'one'} onPick={(v) => setWhole(v === 'all')} options={[['one', `Slide ${n}`], ['all', 'Whole carousel']]} />
+        <button type="button" onClick={onClose} className={btn} aria-label="Close Edit text"><X size={13} aria-hidden /></button>
+      </div>
+      {whole ? <>
+        <p className="mb-2 text-[13px] text-muted">Pick where the whole carousel should go, or say it yourself. You read the new text before anything is drawn.</p>
+        <Ways ways={c.ways} busy={act.busy} label="A direction for the whole carousel" onGo={(direction) => act.run(`${url}/steer`, { direction })} />
+      </> : <>
+        <p className="mb-1.5 text-[13px] font-semibold">Directions for this slide</p>
+        {d?.n === n && d.note && <p className="mb-2 text-[13px] text-muted">{d.note}</p>}
+        <ul className="grid gap-1.5">
+          {offered.map((o, i) => <li key={i}><button type="button" disabled={act.busy} onClick={() => act.run(`${url}/slides/${n}/text`, { lines: o.lines, name: o.name })} className="w-full rounded-xl border border-line px-3 py-2 text-left hover:border-accent disabled:opacity-50">
+            <span className="text-[12.5px] font-semibold text-muted">{o.name}</span><span className="block text-[14.5px] font-bold leading-snug"><Lines lines={o.lines} /></span></button></li>)}
+        </ul>
+        <div className="mt-2"><Ways ways={[]} busy={act.busy} label="A direction for this slide" onGo={(direction) => act.run(`${url}/steer`, { direction, slide: n })} /></div>
+        <p className="mb-1.5 mt-4 text-[13px] font-semibold">Or type the words yourself</p>
+        <Typed x={x} busy={act.busy} onSave={(body) => act.run(`${url}/slides/${n}/text`, body)} />
+      </>}
+    </div>
+  )
+}
+
+function Pictures({ c, s, n, act }: { c: R; s: R; n: number; act: Act }) {
+  const x = c.slides[n - 1] as R
+  const who = x.show === 'both' ? ['guest', 'host'] : [x.show]
+  return (
+    <Collapse summary="Change the picture">
+      {x.show === 'none' ? <p className="text-[13px] text-muted">Nobody is on this slide.</p> : who.map((w) => (
+        <div key={w} className="mb-2"><p className="mb-1 text-[12.5px] font-semibold">{w === 'host' ? 'Himeesh' : s.guest || 'The guest'}</p>
+          <div className="flex flex-wrap gap-2">{(s.stills?.[w] as R[] | undefined)?.map((p) => (
+            <button key={p.id} type="button" disabled={act.busy} aria-pressed={x.stills?.[w] === p.id} aria-label={`Picture ${p.id}`} onClick={() => act.run(`/api/carousels/${c.id}/slides/${n}/picture`, { who: w, still: p.id })}
+              className={`h-20 w-24 overflow-hidden rounded-xl border-2 bg-[#222] ${x.stills?.[w] === p.id ? 'border-accent' : 'border-line hover:border-accent'}`}><img src={fileUrl(p.file, true)} alt="" loading="lazy" className="h-full w-full object-cover object-top" /></button>
+          ))}</div></div>
+      ))}
+    </Collapse>
+  )
+}
+
+function Carousel({ c, s, d, open, onOpen }: { c: R; s: R; d: R; open: boolean; onOpen: (v: boolean) => void }) {
+  const act = useAct()
+  const [n, setN] = useState(1)
+  const [edit, setEdit] = useState(false)
+  const slides = c.slides as R[]
+  const at = Math.min(n, slides.length || 1)
+  const x = slides[at - 1]
+  const url = `/api/carousels/${c.id}`
+  const v = `${c.shown}-${c.versions.length}-${s.guest || ''}`
+  const step = (k: number) => setN(Math.max(1, Math.min(slides.length, at + k)))
+  return (
+    <article className="rounded-2xl border border-line bg-surface p-4" data-testid="carousel">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h4 className="text-[15.5px] font-bold">{c.title}</h4>
+          <p className="text-[12.5px] text-muted">{c.direction ? `Your direction: ${c.direction}` : c.angle?.name} · {new Date(c.made_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}{slides.length ? ` · ${slides.length} slides` : ''}{c.video ? ` · from ${c.video}` : ''}</p>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {slides.length > 0 && <a href={`${url}/zip`} className={btn}><Download size={13} aria-hidden />Download all</a>}
+          {slides.length > 0 && <button type="button" onClick={() => onOpen(!open)} aria-expanded={open} className={btn}>{open ? 'Close' : <><Pencil size={13} aria-hidden />Open</>}</button>}
+          {!atWork(c) && <button type="button" disabled={act.busy} aria-label={`Delete ${c.title}`} onClick={() => { if (window.confirm('Delete this carousel and its saved slides?')) void act.run(`/api/carousels/remove/${c.id}`) }} className={btn}><Trash2 size={13} aria-hidden /></button>}
+        </div>
+      </div>
+      <div className="mt-2">{atWork(c) ? <Working x={c} d={d} /> : (c.trouble || !slides.length || open) && c.message && <p className={`text-[13.5px] ${c.trouble ? 'text-bad-fg' : 'text-muted'}`}>{c.message}
+        {!slides.length && <button type="button" disabled={act.busy} onClick={() => act.run(`${url}/again`)} className={`${btn} ml-2`}><RefreshCw size={13} aria-hidden />Try again</button>}</p>}</div>
+      <Problem text={act.err} />
+      {slides.length > 0 && !open && <button type="button" onClick={() => onOpen(true)} aria-label={`Open ${c.title}`} className="mt-3 flex w-full gap-1 overflow-hidden rounded-xl">{slides.map((p) => <img key={p.file} src={fileUrl(p.file, true, v)} alt="" loading="lazy" className="min-w-0 flex-1" />)}</button>}
+      {open && x && (
+        <div className="mt-3 grid gap-5 lg:grid-cols-[minmax(0,460px)_minmax(0,1fr)]">
+          <div>
+            <div className="relative overflow-hidden rounded-2xl bg-black" onKeyDown={(e) => { if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1) }}>
+              <img src={fileUrl(x.file, false, v)} alt={`Slide ${at}: ${(x.lines as R[]).map((l) => l.text).join(' ')}`} className="w-full" />
+              <button type="button" aria-label="Previous slide" disabled={at === 1} onClick={() => step(-1)} className="absolute left-2 top-1/2 grid h-9 w-9 place-items-center rounded-full bg-white/90 text-black disabled:opacity-0"><ChevronLeft size={20} /></button>
+              <button type="button" aria-label="Next slide" disabled={at === slides.length} onClick={() => step(1)} className="absolute right-2 top-1/2 grid h-9 w-9 place-items-center rounded-full bg-white/90 text-black disabled:opacity-0"><ChevronRight size={20} /></button>
+            </div>
+            <div className="mt-2 flex gap-1.5">{slides.map((p, i) => <button key={p.file} type="button" aria-label={`Slide ${i + 1}`} aria-current={at === i + 1} onClick={() => setN(i + 1)} className={`min-w-0 flex-1 overflow-hidden rounded-lg border-2 ${at === i + 1 ? 'border-accent' : 'border-transparent'}`}><img src={fileUrl(p.file, true, v)} alt="" /></button>)}</div>
+          </div>
+          <div className="grid content-start gap-3">
+            {c.care && <p className="rounded-xl bg-warn-bg px-3 py-2 text-[13px] text-warn-fg">Before you post it: {c.care}</p>}
+            {c.draft?.slides ? <Draft c={c} act={act} /> : atWork(c) ? null : edit ? <EditText c={c} n={at} act={act} onClose={() => setEdit(false)} />
+              : <button type="button" onClick={() => setEdit(true)} className={`${primary} justify-self-start`}><Pencil size={15} aria-hidden />Edit text</button>}
+            {!atWork(c) && <Pictures c={c} s={s} n={at} act={act} />}
+            {c.versions.length > 1 && !atWork(c) && <Collapse summary={`Earlier versions (${c.versions.length})`}><ul className="space-y-1.5 text-[13.5px]">{[...(c.versions as R[])].reverse().map((w) => (
+              <li key={w.n} className="flex items-center gap-2"><span className="min-w-0 flex-1">{w.why}</span>{w.n === c.shown ? <span className="text-muted">Shown now</span> : <button type="button" disabled={act.busy} onClick={() => act.run(`${url}/version`, { n: w.n })} className={btn}><RotateCcw size={13} aria-hidden />Go back to this</button>}</li>
+            ))}</ul></Collapse>}
+          </div>
+        </div>
+      )}
+    </article>
+  )
+}
+
+function Saved({ d, children }: { d: R; children?: ReactNode }) {
+  const [open, setOpen] = useState('')
+  const by = Object.fromEntries((d.sources as R[]).map((s) => [s.id, s]))
+  const guests = d.guests as R[]
+  if (!guests.length) return <Empty title="No carousels yet." next="Pick a topic above and press Make this carousel. Everything you make is kept here, by guest." />
+  return <>{children}{guests.map((g) => (
+    <section key={g.name} className="mb-6" aria-label={g.name} data-testid="guest">
+      <h3 className="mb-2 flex items-baseline gap-2 text-[17px] font-bold">{g.name}<span className="text-[13px] font-semibold text-muted">{g.carousels.length} carousel{g.carousels.length === 1 ? '' : 's'}</span></h3>
+      <div className="grid gap-3">{(g.carousels as R[]).map((c) => <Carousel key={c.id} c={c} s={by[c.source] || {}} d={d} open={open === c.id} onOpen={(v) => setOpen(v ? c.id : '')} />)}</div>
+    </section>
+  ))}</>
+}
+
+export default function Carousels() {
+  const q = useQuery({ queryKey: KEY, queryFn: () => get<R>('/api/carousels'), refetchInterval: (x) => (x.state.data?.busy ? 2000 : false) })
+  if (q.isLoading) return <Loading what="Reading the carousels" />
+  if (q.error) return <ErrorBox error={q.error} what="the carousels" />
+  const d = q.data as R
+  const sources = d.sources as R[]
+  return (
+    <div>
+      <PageHeader title="Carousel Engine" sub="Paste a link. You see every topic and the directions it could take, pick the ones you like, and get finished Instagram slides." />
+      <div className="mb-4"><Link to="/carousels/learned" className={btn}><Brain size={14} aria-hidden />What it has learned</Link></div>
+      <Setup />
+      <Add />
+      {sources.length > 0 && <><H2>Videos and their topics</H2>{sources.map((s) => <Video key={s.id} s={s} d={d} />)}</>}
+      <H2>Saved carousels</H2>
+      <Saved d={d}><p className="mb-3 text-[13px] text-muted">Also on this computer, one folder per guest: {d.saved}</p></Saved>
+    </div>
+  )
+}

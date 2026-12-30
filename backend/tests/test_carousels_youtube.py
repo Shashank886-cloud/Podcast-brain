@@ -1,0 +1,64 @@
+"""The YouTube window of the Carousel Engine, in a real Chrome on a stand-in page: read the transcript, take a still, always without sound."""
+import http.server
+import shutil
+import subprocess
+import threading
+from pathlib import Path
+
+import pytest
+
+PAGE = """<!doctype html><title>Money talk - YouTube</title>
+<script>window.ytInitialPlayerResponse={playabilityStatus:{status:'OK'},videoDetails:{title:'Money talk',author:'The show',lengthSeconds:'6'}}</script>
+<div id="movie_player"><video src="/v.webm" preload="auto"></video></div>
+<div id="description-inline-expander"><button id="expand" onclick="document.getElementById('d').hidden=false">more</button></div>
+<ytd-video-description-transcript-section-renderer id="d" hidden><button onclick="document.getElementById('t').innerHTML=
+'<transcript-segment-view-model><div>0:00</div><div>0 seconds</div><div>paise bachao</div></transcript-segment-view-model><transcript-segment-view-model><div>0:03</div><div>3 seconds</div><div>pehle din</div></transcript-segment-view-model>'">Show transcript</button></ytd-video-description-transcript-section-renderer>
+<div id="t"></div>"""
+
+
+@pytest.fixture()
+def window(tmp_path, monkeypatch):
+    from app import carousels_youtube as yt
+    chrome = next((str(p) for p in Path("/opt/pw-browsers").glob("chromium-*/chrome-linux*/chrome")), None) or yt.chrome()
+    if not chrome or not shutil.which("ffmpeg"):
+        pytest.skip("needs Chrome and FFmpeg")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=640x360:d=6:r=10", "-c:v", "libvpx", "-g", "5", str(tmp_path / "v.webm")], check=True)
+    (tmp_path / "watch").write_text(PAGE)
+
+    class H(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a):
+            super().__init__(*a, directory=str(tmp_path))
+
+        def guess_type(self, path):
+            return "video/webm" if str(path).endswith("webm") else "text/html"
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setenv("PB_YOUTUBE_BASE", f"http://127.0.0.1:{srv.server_port}")
+    monkeypatch.setenv("PB_CHROME", chrome)
+    monkeypatch.setenv("PB_CHROME_ARGS", "--headless=new --no-sandbox --disable-gpu")
+    yield lambda vid="abcdefghijk": yt.Window(vid, tmp_path / "profile")
+    srv.shutdown()
+
+
+def test_the_window_reads_the_transcript_and_takes_a_still(window, tmp_path):
+    with window() as w:
+        assert w.info["title"] == "Money talk" and "--mute-audio" in w.p.args
+        assert [(x["start"], x["text"]) for x in w.transcript()] == [(0.0, "paise bachao"), (3.0, "pehle din")]
+        assert w.still(2, tmp_path / "s.jpg", 180)
+        p = w.p
+    from PIL import Image
+    assert Image.open(tmp_path / "s.jpg").size == (320, 180) and p.poll() is not None
+
+
+def test_allowing_it_opens_youtube_once(window, tmp_path):
+    from app import carousels_youtube as yt
+    yt.try_out(tmp_path / "profile2")
+
+
+@pytest.mark.parametrize("url,vid", [("https://youtu.be/abcdefghijk?si=x", "abcdefghijk"), ("youtube.com/watch?v=abcdefghijk&t=4", "abcdefghijk"), ("https://www.youtube.com/shorts/abcdefghijk", "abcdefghijk")])
+def test_any_kind_of_link(url, vid):
+    from app import carousels_youtube as yt
+    assert yt.parse(url) == vid

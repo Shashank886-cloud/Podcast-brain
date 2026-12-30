@@ -261,8 +261,12 @@ def _pull(video: Path, d: Path, gap: float, key_frames: bool, start: float = 0.0
 
 def _look(video: Path, d: Path, eyes: _Eyes) -> list[dict]:
     """Every face in the clip that is large and sharp enough to tell who it is."""
+    return _seen(_frames(video, d), eyes)
+
+
+def _seen(frames: list[tuple[float, Path]], eyes: _Eyes) -> list[dict]:
     out = []
-    for t, f in _frames(video, d):
+    for t, f in frames:
         with Image.open(f) as im:
             size, found = im.size, eyes.faces(im)
         for x in found:

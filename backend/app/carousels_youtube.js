@@ -45,7 +45,7 @@
       for (let i = 0; i < 20 && n !== rows().length; i++) { n = rows().length; await wait(500) }
       return rows().map(read).filter(Boolean)
     },
-    /** One still at this second, as a JPEG data URL no taller than tall. */
+    /** One still at this second, as a JPEG data URL no taller than tall. Empty when the video didn't load there: drawn anyway, it would be black. */
     async still(t, tall, quality = 0.92) {
       const v = video(), player = document.getElementById('movie_player')
       if (!v) return ''
@@ -56,7 +56,7 @@
       const there = new Promise((r) => { v.addEventListener('seeked', r, { once: true }); setTimeout(r, 15000) })
       v.currentTime = t
       await there
-      await until(() => v.readyState >= 3 && !v.seeking, 15000)
+      if (!await until(() => v.readyState >= 2 && !v.seeking && v.videoHeight, 15000)) return ''
       if (tall >= 700) await until(() => v.videoHeight >= 700, 6000)       // the sharp picture comes a moment after the soft one
       await wait(200)
       const k = Math.min(1, tall / v.videoHeight), c = document.createElement('canvas')

@@ -55,6 +55,8 @@ def ce(tmp_path, monkeypatch):
     said = [{"start": 4.0 * i, "end": 4.0 * i + 4, "text": t} for i, t in enumerate(SAID)]
 
     class Window:
+        lost = False
+
         def __init__(self, vid, profile, say=None):
             self.info = {"title": "Money talk", "channel": "The show", "seconds": 40}
 
@@ -244,3 +246,30 @@ def test_what_was_running_when_it_closed_can_be_started_again(ce):
     ce._update(s["id"], status="working")
     ce.recover()
     assert ce.get(s["id"])["status"] == "ready" and "closed" in ce.get(s["id"])["message"]
+
+
+def test_a_carousel_counts_as_made_only_when_it_is(ce):
+    s = read(ce)
+    ce._queue.append(("x", None))                        # something else is running
+    try:
+        with ce._lock:
+            st = ce.load()
+            st["carousels"].insert(0, {"id": "c1", "source": s["id"], "topic": s["topics"][0]["id"], "title": "x", "angle": None, "direction": "", "made_at": "2026-12-30T10:00:00", "status": "waiting",
+                                       "message": "", "versions": [], "shown": 0, "ways": [], "draft": None, "folder": ""})
+            ce.save(st)
+        assert ce.status()["sources"][0]["carousels"] == 0
+    finally:
+        ce._queue.clear()
+
+
+def test_a_video_that_stopped_loading_keeps_its_topics(ce, monkeypatch):
+    from app import carousels_pictures, carousels_youtube
+    good = carousels_pictures.find
+    monkeypatch.setattr(carousels_pictures, "find", lambda *a, **k: {"known": "", "host": [], "guest": []})
+    monkeypatch.setattr(carousels_youtube.Window, "lost", True)
+    s = read(ce)
+    assert s["topics"] and s["trouble"] and "stopped loading" in s["message"]
+    monkeypatch.setattr(carousels_pictures, "find", good)
+    monkeypatch.setattr(carousels_youtube.Window, "lost", False)
+    s = ce.again(s["id"], background=False)["sources"][0]
+    assert s["stills"]["guest"] and s["status"] == "ready" and not s["trouble"]

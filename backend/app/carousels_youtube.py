@@ -174,6 +174,7 @@ class Window:
     def __init__(self, vid: str, profile: Path, say=None):
         self.vid, self.profile, self.say = vid, profile, say or (lambda text: None)
         self.p, self.ws, self.n, self.info = None, None, 0, {}
+        self.opened, self.lost = 0, False                # times the page was opened again since the last still; no more stills to be had
 
     def __enter__(self) -> "Window":
         exe = chrome()
@@ -188,9 +189,7 @@ class Window:
         try:
             self._connect()
             self._call("Page.enable")
-            self._call("Page.navigate", {"url": f"{base()}/watch?v={self.vid}&hl=en" if self.vid else f"{base()}/"})
-            if self.vid:
-                self._open_video()
+            self._go()
         except BaseException:
             self.__exit__()
             raise
@@ -251,6 +250,11 @@ class Window:
                 self._call("Runtime.evaluate", {"expression": SCRIPT.read_text(encoding="utf-8")})
         return None
 
+    def _go(self) -> None:
+        self._call("Page.navigate", {"url": f"{base()}/watch?v={self.vid}&hl=en" if self.vid else f"{base()}/"})
+        if self.vid:
+            self._open_video()
+
     def _open_video(self) -> None:
         stopping.sleep(1.5)
         end, told = time.monotonic() + ANSWER_S, False
@@ -280,8 +284,26 @@ class Window:
         return [{"start": float(x["start"]), "end": max(x["end"], x["start"] + 0.5), "text": x["text"]} for x in rows]
 
     def still(self, t: float, dest: Path, tall: int = 1080) -> bool:
-        got = self._js(f"__pb.still({float(t):.2f}, {int(tall)})", 180) or ""
-        if not str(got).startswith("data:image/jpeg;base64,"):
+        """One still. A long video can stop loading halfway (seen on Windows, 2026-12-30): then the page is opened again, twice at most."""
+        got = ""
+        while not self.lost:
+            got = str(self._js(f"__pb.still({float(t):.2f}, {int(tall)})", 180) or "")
+            if got.startswith("data:image/jpeg;base64,"):
+                self.opened = 0
+                break
+            if self.opened >= 2:
+                self.lost = True
+                break
+            self.opened += 1
+            info = self.info
+            try:
+                self._go()
+            except YouTubeProblem:
+                if self.p.poll() is not None:            # the window was closed
+                    raise
+                self.lost = True
+            self.info = self.info if self.info.get("ok") else info
+        if self.lost:
             return False
         dest.write_bytes(base64.b64decode(got.split(",", 1)[1]))
         return dest.stat().st_size > 2000

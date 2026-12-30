@@ -274,7 +274,7 @@ def add(link: str, *, kind: str = "youtube", size: str = "clip", guest: str = ""
 
 def again(sid: str, *, background: bool = True) -> dict:
     s = get(sid)
-    _enter(sid, "Opening the video…" if not s.get("stills") else "Reading what is said…", _read, background=background)
+    _enter(sid, "Opening the video…" if not _seen(s) else "Reading what is said…", _read, background=background)
     return status()
 
 
@@ -291,13 +291,18 @@ def _read(sid: str) -> None:
     _update(sid, status="ready", message=f"{n} topic{'' if n == 1 else 's'} found. Pick the ones you like.{few}", trouble=False)
 
 
+def _seen(s: dict) -> bool:
+    """There are pictures of somebody."""
+    return any((s.get("stills") or {}).values())
+
+
 def _both(sid: str, look) -> None:
     """The topics (Claude) and the pictures (this computer) at the same time: neither needs the other."""
     with concurrent.futures.ThreadPoolExecutor(1, **stopping.helpers()) as ex:
         s = get(sid)
         found = None if s.get("topics") else ex.submit(_topics, sid, s.get("direction") or "")
         try:
-            if not s.get("stills"):
+            if look and not _seen(s):
                 got = look()
                 known = got.pop("known", "")
                 _update(sid, stills=got, **({"guest": known} if known and not get(sid).get("guest") else {}))
@@ -317,7 +322,7 @@ def _keep_words(sid: str, d: Path, said: list[dict]) -> None:
 
 def _read_youtube(sid: str, d: Path) -> None:
     s = get(sid)
-    if s.get("stills") and _transcript(sid):
+    if _seen(s) and _transcript(sid):
         return _both(sid, None)
     with youtube.Window(s["video"], root() / "work" / "YouTube window", lambda text: _say(sid, text)) as w:
         _update(sid, title=w.info.get("title") or "YouTube video", channel=w.info.get("channel") or "", seconds=float(w.info.get("seconds") or 0))
@@ -332,14 +337,17 @@ def _read_youtube(sid: str, d: Path) -> None:
         def look():
             frames = pictures.from_window(w, small, s["size"], lambda k, n: _say(sid, f"Taking pictures from the video ({k + 1} of {n}). Claude is choosing the topics meanwhile…"))
             _say(sid, "Choosing the best pictures of both…")
-            return pictures.find(frames, lambda t, f: w.still(t, f, 1080), d, height=1080, host_there=not s.get("host_absent"))
+            got = pictures.find(frames, lambda t, f: w.still(t, f, 1080), d, height=1080, host_there=not s.get("host_absent"))
+            if w.lost and not (got["host"] or got["guest"]):
+                raise CarouselProblem("The video stopped loading in the YouTube window, so there are no pictures yet. The topics are kept. Check the internet connection and press Try again.")
+            return got
         _both(sid, look)
         shutil.rmtree(small, ignore_errors=True)
 
 
 def _read_drive(sid: str, d: Path) -> None:
     s = get(sid)
-    if s.get("stills") and _transcript(sid):
+    if _seen(s) and _transcript(sid):
         return _both(sid, None)
     video = next(iter(d.glob("video.*")), None) or _download(sid, s["video"], d)
     _update(sid, seconds=cc.seconds_of(video))
@@ -1076,7 +1084,7 @@ def status() -> dict:
     for c in st["carousels"]:
         s = by.get(c["source"]) or {}
         made.setdefault(s.get("guest") or UNNAMED, []).append(_for_page(c, s))
-    sources = [{**{k: v for k, v in s.items() if k not in ("stills", "was", "todo")}, "carousels": sum(c["source"] == s["id"] for c in st["carousels"]),
+    sources = [{**{k: v for k, v in s.items() if k not in ("stills", "was", "todo")}, "carousels": sum(c["source"] == s["id"] and bool(c.get("versions")) for c in st["carousels"]),
                 "stills": {who: [{"id": x["id"], "file": f"work/{s['id']}/{x['cut']}", "turn": x["turn"]} for x in v] for who, v in (s.get("stills") or {}).items()}} for s in st["sources"]]
     now = busy()
     return {"sources": sources, "guests": [{"name": g, "carousels": v} for g, v in made.items()], "busy": bool(now), "stopping": bool(_worker["at"]) and stopping.asked(KIND), "host": cc.host(),

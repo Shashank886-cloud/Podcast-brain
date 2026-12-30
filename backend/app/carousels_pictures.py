@@ -38,6 +38,8 @@ def from_window(w, d: Path, size: str, told) -> list[tuple[float, Path]]:
         f = d / f"f{k:05d}.jpg"
         if w.still(t, f, SMALL):
             out.append((t, f))
+        elif w.lost:                                     # the video doesn't load any more: go on with what there is
+            break
     return out
 
 

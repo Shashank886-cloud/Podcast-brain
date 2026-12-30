@@ -23,7 +23,7 @@ Read rules.md in this folder first: how the show writes carousels. Then read {fi
 often Hindi in Devanagari mixed with English, with names and some words garbled. It doesn't say who is speaking: work it out ({host} is the host, who asks; {guest}).
 
 Give every topic that is strong enough, and none that isn't: {many}. A topic is one point that helps the viewer in their own life, with enough said about it to fill the slides truthfully.
-Never the guest's career, awards or business for its own sake.
+Never the guest's career, awards or business for its own sake. But look behind every story: there is often a reason it is told, a learning, something people can take away for their own life. Then the topic is that lesson, in "point", and the story is how it is shown.
 
 {lists}
 

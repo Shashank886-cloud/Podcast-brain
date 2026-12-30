@@ -129,6 +129,7 @@ def test_topics_come_with_directions_and_nothing_is_made_yet(ce):
     s = read(ce)
     assert [a["name"] for a in s["topics"][0]["angles"]] == ["Mindset", "Fear"] and s["topics"][0]["quote"]["words"]
     assert ce.status()["guests"] == [] and s["status"] == "ready"
+    assert "none is recommended as an explainer" in s["message"]
 
 
 def test_a_quote_nobody_said_never_gets_through(ce):
@@ -534,3 +535,15 @@ def test_after_a_cut_the_other_person_is_never_filed_under_the_first(tmp_path, m
             out.append((at, f))
         return out
     assert cp._still_moment({"t": 10.0, "box": box}, burst, tmp_path) < 10.5
+
+
+def test_a_story_with_a_lesson_is_recommended_and_written_around_the_lesson(ce):
+    """Shashank: "we don't have to be storytellers, we have to be value givers"."""
+    assert not ce.check_explainable(fits(kind="lesson", lesson=""), ce.said)["fits"]             # a story alone is not enough
+    ce.fits = fits(kind="lesson", lesson="What you do on day one decides day thirty.")
+    s = read(ce)
+    assert s["topics"][0]["explain"]["lesson"].startswith("What you do")
+    ce.answers.append(story())
+    c = ce.make(s["id"], s["topics"][0]["id"], explained=True, background=False)["guests"][0]["carousels"][0]
+    wrote = next(a for a in ce.asked if a.startswith("You write one EXPLAINER"))
+    assert c["slides"] and "built around a LESSON: What you do on day one" in wrote and "moment by moment" in wrote

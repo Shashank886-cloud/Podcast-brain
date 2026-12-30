@@ -14,7 +14,8 @@ From the study of @figuringout.co, @thediaryofaceopodcast and our own page (30 D
 10. **After the slides comes one with only our logo and our Instagram and YouTube usernames.** It is added by itself. **The last slide before it says why to save it,** tied to a moment: "Save this post. Read it before you spend."
 11. **Look at the broader thing as well.** Besides single points, package the episode: 5 secrets, 4 mistakes, 3 questions, 5 rules. Who the guest is can be the hook, always in a positive light: "5 money secrets a businessman's family won't tell you".
     Frame it like a lawyer who wants to win the case, with only true evidence: every item is something the guest really said.
-12. **Pictures are clear.** Never a head or a hand smeared by movement, never closed eyes, never a soft face.
+12. **We are value givers, not storytellers.** A story earns its place by what it teaches: find the lesson behind it, moral, spiritual or practical, and let the viewer take that away. The lesson comes from the story. It is never put into the guest's mouth.
+13. **Pictures are clear.** Never a head or a hand smeared by movement, never closed eyes, never a soft face.
 
 ## Language
 

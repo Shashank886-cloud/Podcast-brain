@@ -171,11 +171,13 @@ function Topic({ s, t }: { s: R; t: R }) {
       {t.explain?.fits && (
         <div className="mt-3 rounded-xl border border-line bg-canvas p-3" data-testid="explainer">
           <p className="text-[13.5px]"><span className="font-semibold">Better as an explainer:</span> {t.explain.why}</p>
+          {t.explain.lesson && <p className="mt-1 text-[13.5px]"><span className="font-semibold">What people take away:</span> {t.explain.lesson}</p>}
           {t.mockup && <button type="button" onClick={() => setBig(!big)} aria-expanded={big} title={big ? 'Make it smaller' : 'Make it bigger'} className={`mt-2 block w-full overflow-hidden rounded-lg ${big ? 'max-w-[720px]' : 'max-w-[340px]'}`}><img src={fileUrl(t.mockup, false, t.mocked)} alt="How it would look: the first slide and one from the inside" loading="lazy" className="w-full" /></button>}
           {t.mockup && <p className="mt-1 text-[12px] text-muted">A mockup. The text gets better when it is made.</p>}
           <button type="button" disabled={act.busy || (mine && !own.trim())} onClick={() => act.run(`${url}/make`, { explainer: true, ...(mine ? { direction: own } : { angle: pick }) })} className={`${primary} mt-2.5`}><Lightbulb size={15} aria-hidden />Make it as an explainer</button>
         </div>
       )}
+      {t.explain && !t.explain.fits && <p className="mt-3 text-[12.5px] text-muted" data-testid="no-explainer">Not recommended as an explainer: {t.explain.why}</p>}
       <button type="button" disabled={act.busy || (mine && !own.trim())} onClick={() => act.run(`${url}/make`, mine ? { direction: own } : { angle: pick })} className={`${t.explain?.fits ? btn : primary} mt-3.5`}><Wand2 size={15} aria-hidden />{t.explain?.fits ? 'Make a normal carousel' : 'Make this carousel'}</button>
       <Problem text={act.err} />
     </li>

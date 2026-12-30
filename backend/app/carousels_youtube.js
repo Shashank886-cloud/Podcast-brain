@@ -14,8 +14,48 @@
     return at && lines.length ? { start: seconds(at[0]), text: lines.join(' ').replace(/\s+/g, ' ') } : null
   }
 
-  /** Pictures that are only looked at come in 480p: less to load on a slow connection. The ones that are kept in 1080p. */
-  const want = (tall) => { const q = tall >= 1000 ? 'hd1080' : 'large'; try { document.getElementById('movie_player').setPlaybackQualityRange(q, q) } catch { /* the page decides */ } }
+  /** Always 1080p: going from one quality to another and back costs 17 s each time. */
+  const want = () => { try { document.getElementById('movie_player').setPlaybackQualityRange('hd1080', 'hd1080') } catch { /* the page decides */ } }
+  const ad = () => !!document.querySelector('.ad-showing')
+  const play = (v) => { v.muted = true; if (v.paused) Promise.resolve(v.play()).catch(() => {}) }
+  let begun = false
+  /** Let the video itself play for a second. A jump or a pause before that, or during an ad, locks YouTube's player. An ad plays to its end. */
+  const start = async () => {
+    const v = video(), length = Number(((window.ytInitialPlayerResponse || {}).videoDetails || {}).lengthSeconds) || 0
+    const runs = () => {
+      let state = 1
+      try { state = document.getElementById('movie_player').getPlayerState() } catch { /* unknown */ }
+      return !ad() && state === 1 && !v.paused && v.readyState >= 3 && v.duration > 0 && (!length || Math.abs(v.duration - length) < 5)
+    }
+    begun = false
+    want()
+    const last = Date.now() + 120000
+    let end = Date.now() + 30000, good = 0
+    while (v && Date.now() < Math.min(end, last)) {
+      if (ad()) end = Date.now() + 30000
+      play(v)
+      good = runs() ? good + 1 : 0
+      if (good >= 5) { begun = true; v.pause(); return true }
+      await wait(200)
+    }
+    return false
+  }
+  /** Go to this second and stand still there. If an ad comes up, it is played to its end first. False: the player is stuck. */
+  const go = async (v, t, off) => {
+    const there = () => !ad() && v.readyState >= 2 && !v.seeking && v.videoHeight && Math.abs(v.currentTime - t) < off
+    for (let stuck = 0, ads = 0; stuck < 2 && ads < 4;) {
+      if ((ad() || !begun) && !await start()) return false
+      v.pause()
+      v.currentTime = t
+      await wait(150)
+      if (await until(() => ad() || there(), 8000) && there()) return true
+      if (ad()) { ads++; continue }
+      stuck++
+      play(v)                                                              // playing it for a moment can wake it
+      await until(() => ad() || v.readyState >= 3, 4000)
+    }
+    return false
+  }
   const shot = (v, tall, quality) => {
     const k = Math.min(1, tall / v.videoHeight), c = document.createElement('canvas')
     c.width = Math.round(v.videoWidth * k)
@@ -29,23 +69,21 @@
     async burst(from, length, tall) {
       const v = video()
       if (!v) return []
-      await until(() => !document.querySelector('.ad-showing'), 120000)
-      want(1080)
-      v.muted = true
-      v.pause()
-      const there = () => v.readyState >= 2 && !v.seeking && Math.abs(v.currentTime - from) < 0.5
-      for (let i = 0; i < 3 && !there(); i++) { v.currentTime = from; await wait(150); await until(there, 5000) }
-      if (!there()) return []
-      const out = [], end = Date.now() + length * 1000 + 15000
-      Promise.resolve(v.play()).catch(() => {})
-      while (v.currentTime < from + length && Date.now() < end && out.length < 60) {
-        const at = v.currentTime
-        if (v.readyState >= 2 && !v.seeking && (!out.length || at - out[out.length - 1][0] >= 0.09)) out.push([at, shot(v, tall, 0.85)])
-        await wait(30)
+      want()
+      for (let i = 0; i < 3; i++) {
+        if (!await go(v, from, 0.5)) return []
+        const out = [], end = Date.now() + length * 1000 + 15000
+        play(v)
+        while (!ad() && v.currentTime < from + length && Date.now() < end && out.length < 60) {
+          const at = v.currentTime
+          if (v.readyState >= 2 && !v.seeking && (!out.length || at - out[out.length - 1][0] >= 0.09)) out.push([at, shot(v, tall, 0.85)])
+          await wait(30)
+        }
+        if (!ad()) { v.pause(); return out }
       }
-      v.pause()
-      return out
+      return []
     },
+    start,
     /** Is there something in the way that only a person can deal with? */
     asks() {
       const page = document.body ? document.body.innerText : ''
@@ -81,27 +119,14 @@
     async still(t, tall, patience = 25000, quality = 0.92) {
       const v = video(), player = document.getElementById('movie_player')
       if (!v) return ''
-      await until(() => !document.querySelector('.ad-showing'), 120000)
-      want(tall)
-      v.muted = true
-      v.pause()
-      const there = new Promise((r) => { v.addEventListener('seeked', r, { once: true }); setTimeout(r, 8000) })
-      v.currentTime = t
-      await there
-      const loaded = () => v.readyState >= 2 && !v.seeking && v.videoHeight && Math.abs(v.currentTime - t) < 1.5
-      const back = async () => { v.pause(); v.currentTime = t; await wait(100); return until(loaded, 8000) }
-      const play = () => { v.muted = true; Promise.resolve(v.play()).catch(() => {}) }
-      if (!await until(loaded, 8000)) {                                    // stuck: playing it for a moment can wake it
-        play()
-        await until(loaded, 8000)
-        if (!await back()) return ''
-      }
+      want()
+      if (!await go(v, t, 1.5)) return ''
       const sharp = () => Math.max(v.videoWidth, v.videoHeight) >= 1900
       let note = ''
       if (tall >= 1000 && !sharp()) {                                      // YouTube fetches the sharp picture only while it plays
-        play()
-        await until(sharp, patience)
-        if (!await back()) return ''
+        play(v)
+        await until(() => ad() || sharp(), patience)
+        if (!await go(v, t, 1.5)) return ''
         if (!sharp()) await until(sharp, 4000)
         if (!sharp()) {
           let has = []
@@ -110,6 +135,7 @@
         }
       }
       await wait(200)
+      if (ad() && !await go(v, t, 1.5)) return ''
       return note + shot(v, tall, note ? 0.97 : quality)
     },
   }

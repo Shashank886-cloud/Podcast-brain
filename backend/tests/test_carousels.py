@@ -271,7 +271,7 @@ def test_a_video_that_stopped_loading_keeps_its_topics(ce, monkeypatch):
     monkeypatch.setattr(carousels_pictures, "find", lambda *a, **k: {"known": "", "host": [], "guest": []})
     monkeypatch.setattr(carousels_youtube.Window, "lost", True)
     s = read(ce)
-    assert s["topics"] and s["trouble"] and "stopped loading" in s["message"]
+    assert s["topics"] and s["trouble"] and "getting stuck" in s["message"]
     monkeypatch.setattr(carousels_pictures, "find", good)
     monkeypatch.setattr(carousels_youtube.Window, "lost", False)
     s = ce.again(s["id"], background=False)["sources"][0]

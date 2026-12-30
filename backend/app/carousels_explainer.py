@@ -106,7 +106,7 @@ An explainer takes something the viewer lives through and makes them understand 
   words twice. What somebody says about some people ("in your 20s", "a lot of people") stays about them. Each item of a list needs its own proof too. An example is told as the guest's example, never made bigger.
 - block: null on most slides. On at most two or three: {{"kind": "list", "items": ["..."]}} (2 to 4 things to do or signs, at most 34 letters each), {{"kind": "compare", "left": {{"big": "5 years", "small": "of working hard"}}, "right": {{"big": "60 years",
   "small": "of a fulfilled life"}}}} (big at most 10 letters), or {{"kind": "ask", "text": "one question to ask yourself"}} (at most 45 letters, good on the last slide).
-- show: who is in the picture: "both" on slide 1, and "host" or "guest" on nearly every other one. {host} is on at least one more slide after the first. stills: look at host.jpg and guest.jpg in this folder (each picture has its id above it) and take the
+- show: who is in the picture: "both" on slide 1, and "host" or "guest" on nearly every other one. {host} is on at least one more slide after the first. On the slides that tell a story, show the one who lived it. stills: look at host.jpg and guest.jpg in this folder (each picture has its id above it) and take the
   expression that fits. Never closed eyes or a hand anywhere on the face or forehead, and a different one on every slide when there are enough.
 - pieces: a drawing INSTEAD of a picture ("show": "none"), on one or two slides, only where it explains something better than words: how something grows, shrinks, or differs before and after. 1 to 3 of the same thing with rising or falling amount (0 to 1) and a label of 1 to
   3 words each ("Now", "Later", "Much later"). change is "out", "in" or "". The things:
@@ -248,25 +248,6 @@ def _hair(cut: str, face: tuple) -> float:
     got = a.crop(box).point(lambda v: 255 if v > 10 else 0).getbbox()
     top = got[1] / H if got else max(0.0, y - 0.36 * h)
     return 0.0 if top < 0.006 else top
-
-
-@lru_cache(maxsize=256)
-def _eyes(file: str, face: tuple) -> float:
-    """How open the eyes look, only to be compared with the same person's other pictures."""
-    from . import carousels_pictures as pictures  # noqa: PLC0415
-    with Image.open(file) as im:
-        return pictures._face(im.convert("RGB"), face) or 0.0
-
-
-def _best(stills: list[dict]) -> list[dict]:
-    """For a mockup, where nobody looks at the pictures first: without those whose eyes are nearly closed or who look down (the top of the head comes up). All of them when that leaves fewer than two."""
-    if len(stills) < 3:
-        return stills
-    eyes = [_eyes(str(x["file"]), tuple(x["face"])) for x in stills]
-    tall = [(x["face"][1] - _hair(str(x["cut"]), tuple(x["face"]))) / x["face"][3] for x in stills]
-    mid = len(stills) // 2
-    good = [x for x, e, t in zip(stills, eyes, tall) if e >= 0.75 * sorted(eyes)[mid] and t <= sorted(tall)[mid] + 0.1]
-    return good if len(good) > 1 else stills
 
 
 class _Page:
@@ -463,7 +444,6 @@ def mockup(topic: dict, stills: dict, names: dict, out: Path) -> None:
     """How a recommended topic would look: slide 1 and one from the inside, small, in one picture."""
     from . import carousels_pictures as pictures  # noqa: PLC0415
     e = topic["explain"]
-    stills = {w: _best(v or []) for w, v in stills.items()}
     both = {"show": "both", "stills": {}, "lines": e["cover"]}
     there = [w for w in ("guest", "host") if stills.get(w)]
     two = {"show": there[0] if there else "none", "stills": {}, **e["inside"]}

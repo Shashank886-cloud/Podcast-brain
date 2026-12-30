@@ -237,9 +237,29 @@ def _portrait(f: dict, frames: list, dest: Path) -> None:
         im.convert("RGB").crop((int(max(0, cx - side / 2)), int(max(0, cy - side / 2)), int(min(w, cx + side / 2)), int(min(h, cy + side / 2)))).save(dest, quality=88)
 
 
-def sheet(stills: list[dict], d: Path, dest: Path) -> None:
+LOOKS = """Look at {names} in this folder: pictures of one person each, taken from a podcast, each with its id above it. They go on carousel slides, so everyone in them has to look awake and good.
+Look at every single face closely, the eyes first, then answer which ones are weak:
+- the eyes are closed or nearly closed, also from laughing
+- the head is lowered, so that one sees the eyelids and not the eyes
+- a hand, a cup or the microphone covers part of the face
+- the mouth is caught in an odd shape, or the face is soft or smeared
+Answer with one JSON block and nothing after it. Leave out the good ones:
+```json
+{{"weak": {{"g1a2b3c": "eyes closed"}}}}
+```"""
+
+
+def usable(stills: dict) -> dict:
+    """What the engine chooses from by itself: without the weak ones, unless that leaves fewer than two of somebody. The page still offers them all."""
+    out = {}
+    for who, v in stills.items():
+        good = [s for s in v or [] if not s.get("weak")]
+        out[who] = good if len(good) > 1 else v
+    return out
+
+
+def sheet(stills: list[dict], d: Path, dest: Path, cols: int = 4, w: int = 460, h: int = 340) -> None:
     """All stills of one person with their ids, for Claude to choose the expression that fits the words."""
-    cols, w, h = 4, 460, 340
     im = Image.new("RGB", (cols * w, max(1, -(-len(stills) // cols)) * h), (30, 30, 30))
     for k, s in enumerate(stills):
         with Image.open(d / s["file"]) as p:

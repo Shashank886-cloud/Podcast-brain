@@ -580,7 +580,9 @@ def check_explainable(x: dict, said: list[dict]) -> dict:
             cover = []
     if text_problem(cover) or text_problem(head) or not body or _body_problem(body):
         cover, head, body = [], [], []                   # recommended all the same, only without a mockup
-    return {"fits": True, "kind": kind, "who": "host" if x.get("who") == "host" else "guest", "lesson": lesson if kind != "how" else "", "why": why, "steps": steps if kind == "lessons" else steps[:6], "do": real(x["do"]), "cover": cover, "inside": {"lines": head, "body": body}}
+    turn = x.get("turn") if isinstance(x.get("turn"), dict) and kind != "lessons" else {}
+    turn = {k: _line(turn.get(k), 120) for k in ("surprise", "ending")}
+    return {"fits": True, "kind": kind, "turn": turn if all(turn.values()) else None, "who": "host" if x.get("who") == "host" else "guest", "lesson": lesson if kind != "how" else "", "why": why, "steps": steps if kind == "lessons" else steps[:6], "do": real(x["do"]), "cover": cover, "inside": {"lines": head, "body": body}}
 
 
 def _mock(sid: str, tid: str) -> Path:
@@ -919,7 +921,7 @@ def _explainer_text(s: dict, t: dict, direction: str, angle: dict | None) -> str
     if t.get("items") and not many:
         chain += "It was found as a list. Don't write a list: find what connects these and explain that.\n" + "\n".join(f"- {x['text']}" for x in t["items"]) + "\n"
     text = explainer.WRITE.format(
-        host=cc.host(), guest=s.get("guest") or "their name isn't known, so never write one", guest_says=s.get("guest") or "The guest", start=cc._clock(t["start"]), end=cc._clock(t["end"]), topic=t["name"], point=t["point"], chain=chain, lesson=explainer.LESSONS.format(n=many, total=many + 2, lesson=fit["lesson"]) if many
+        host=cc.host(), guest=s.get("guest") or "their name isn't known, so never write one", guest_says=s.get("guest") or "The guest", start=cc._clock(t["start"]), end=cc._clock(t["end"]), topic=t["name"], point=t["point"], chain=chain, turn=explainer.TURN.format(**fit["turn"]) if fit.get("turn") else "", lesson=explainer.LESSONS.format(n=many, total=many + 2, lesson=fit["lesson"]) if many
         else explainer.LESSON.format(lesson=fit["lesson"], who=cc.host() if fit.get("who") == "host" else s.get("guest") or "the guest") if fit.get("lesson") else "",
         angle=f"\"{' / '.join(angle['hook'])}\"" if angle else "what the editor's direction asks for", direction=prompts.DIRECTION.format(asked=direction) if direction else "",
         things="\n".join(f"    {k}: {v}" for k, v in drawing.THINGS.items()), learned=learning.for_prompt("texts", "pictures", "design", b=book()))
@@ -997,6 +999,9 @@ def check_slides(raw, s: dict, said: list[dict], items: list | None = None) -> t
     return out, bad
 
 
+CRISP = 18                               # words on one explainer slide, the heading with them: "crisp and direct"
+
+
 def check_explainer(raw, s: dict, said: list[dict], lessons: int = 0) -> tuple[list[dict], list[str]]:
     """As check_slides, for an explainer. No quote stands on it, so what each slide says has to come with the real words behind it."""
     raw, out, bad = raw if isinstance(raw, dict) else {}, [], []
@@ -1007,6 +1012,9 @@ def check_explainer(raw, s: dict, said: list[dict], lessons: int = 0) -> tuple[l
         lines, body = _clean_lines(x.get("lines"), n == 1), _body(x.get("body")) if n > 1 else []
         block, why = _block(x.get("block")) if n > 1 else (None, "")
         bad += [f"Slide {n}: {w}" for w in (text_problem(lines), _body_problem(body), why) if w]
+        words = len(" ".join([*(v["text"] for v in lines), *body]).split())
+        if words > CRISP:
+            bad.append(f"Slide {n}: {words} words look cluttered. One thought, about 12 words with the heading, at most {CRISP}.")
         proof = []
         for p in [p for p in x.get("proof") or [] if isinstance(p, dict) and _line(p.get("from"))][:5]:
             src = _line(p["from"], 600)
@@ -1016,8 +1024,6 @@ def check_explainer(raw, s: dict, said: list[dict], lessons: int = 0) -> tuple[l
                 bad.append(f"Slide {n}: the proof \"{src[:60]}\" isn't in the transcript. Copy one unbroken piece letter for letter.")
         if inside and not proof:
             bad.append(f"Slide {n}: it has no proof. Give the real words it comes from, or say something that was said.")
-        if inside and not body and not block:
-            bad.append(f"Slide {n}: only a heading explains nothing. Give it one or two sentences.")
         pieces = []
         for p in [p for p in x.get("pieces") or [] if isinstance(p, dict)][:3] if inside else []:
             no = drawing.drawable(p)
@@ -1034,8 +1040,8 @@ def check_explainer(raw, s: dict, said: list[dict], lessons: int = 0) -> tuple[l
             bad.append(f"These are {lessons} lessons: {lessons + 2} slides, and the headings between the first and the last start with their numbers, 1 to {lessons}.")
         elif str(lessons) not in re.findall(r"\d+", _words(out[0])):
             bad.append(f"The heading of slide 1 has to say the number {lessons}.")
-    elif not 6 <= len(out) <= 10:
-        bad.append(f"Give 7 to 9 slides, not {len(out)}.")
+    elif not 5 <= len(out) <= 9:
+        bad.append(f"Give 6 to 8 slides, not {len(out)}.")
     if out:
         if len(there) == 2:
             out[0]["show"] = "both"

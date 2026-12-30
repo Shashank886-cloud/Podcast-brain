@@ -20,7 +20,7 @@ from . import clip_covers as cc
 FIT = """You decide which topics of {host}'s podcast would really work as an EXPLAINER carousel. Most don't. The editor's words: "only for the topics where this would really work, not everywhere".
 
 An explainer takes something people live through and explains it: slide 1 promises a reason ("You earn more every year. Here's why you're still not wealthy."), and every slide answers the one before it: what happens to you, why it happens, what it costs you,
-what to do instead. It is in the page's own words, two or three short sentences on a slide, with no quotes.
+what to do instead. It is in the page's own words, one short thought on a slide, with no quotes.
 
 Read topics.json in this folder, then transcript.txt around the times of each topic (what is said, with times, written down by a machine that garbles some words).
 We are value givers. We teach, and we stand strongly on human values: whatever adds to those is worth making. So look at every topic in layers before you judge it, and look at it from all of these sides:
@@ -59,21 +59,24 @@ Give every topic in topics.json, by its id. For one that doesn't fit, only "fits
 - who: for a "lesson", whose story it is: "host" when {host} tells it about themselves, else "guest". Work it out from the talk: the transcript doesn't say who speaks, and the host tells stories too.
 - lesson: for a "lesson", what the viewer takes away, in one plain sentence about their own life; for "lessons", the one thought that connects them. Else "".
 - steps: 3 to 6, in the order they lead to each other (for a "lesson": the moments of the story; for "lessons": each lesson with its reason, all of the items that hold up, up to 7). text: the step in plain English. from: one unbroken piece of transcript.txt, copied letter for letter without the times, where that step is said.
+- turn: only when the video really has one, else null. The best explainers run a punchline backwards: slide 1 says something that goes against what everybody assumes, as far from the topic as it can be while still connected, and the last slide shows why it is true. "surprise"
+  is that line, "ending" the last one, which gives the first a new meaning. Example, from a story of a home close to a famous temple that was hardly visited until the person moved away: surprise "Want to see your parents more? Move away.", ending "Don't move away. Act like you did." What the
+  story shows has to make the surprise true. If it only sounds good, or the ending has to take it back, that is clickbait: null. With a turn, cover is the surprise.
 - do: what the viewer can do, in the same shape. For a "lesson" or "lessons" it may be our own advice: from is then the moment of the story it rests on.
 - cover: about the viewer's own life, never about the guest. For "lessons" it says how many there are, as a digit, the number of steps you give. slide 1, 1 to 3 lines of at most 24 letters each, broken where one pauses, with the promise of a reason. yellow for the part that carries it. Not the first line that comes to mind: say it so that nobody has heard it before, and still clear at once (a flip, a contrast, a number against a number, a small picture from daily life).
-- inside: the slide with the strongest step: lines (its heading, 1 or 2 lines of at most 24 letters) and body (one or two short sentences, together at most 24 words, with the few words that matter most between *stars*).
+- inside: the slide with the strongest step: lines (its heading, 1 or 2 lines of at most 24 letters) and body (one short sentence of at most 12 words, with the few words that matter most between *stars*).
 
 Answer with one JSON block and nothing after it:
 ```json
 {{"topics": [{{"id": "t1", "fits": false, "why": "..."}},
- {{"id": "t2", "fits": true, "kind": "how", "who": "guest", "lesson": "", "why": "...", "steps": [{{"text": "...", "from": "..."}}], "do": {{"text": "...", "from": "..."}},
+ {{"id": "t2", "fits": true, "kind": "how", "who": "guest", "lesson": "", "why": "...", "turn": null, "steps": [{{"text": "...", "from": "..."}}], "do": {{"text": "...", "from": "..."}},
    "cover": [{{"text": "You earn more every year.", "yellow": false}}, {{"text": "Here's why you're", "yellow": false}}, {{"text": "still not wealthy.", "yellow": true}}],
    "inside": {{"lines": [{{"text": "So you buy the watch.", "yellow": false}}, {{"text": "Then the car.", "yellow": false}}], "body": ["You upgrade your life and *spend everything you earn*."]}}}}]}}
 ```"""
 
 SHAPE = """{{"visual": "the chain in one sentence: what leads to what", "plain": "the truth everybody knows", "tries": ["about 10 other ways to say it"],
  "slides": [{{"lines": [{{"text": "So you buy the watch.", "yellow": false}}, {{"text": "Then the car.", "yellow": false}}],
-   "body": ["You upgrade your life and *spend everything you earn*.", "It feels like success. But money you have spent can't grow."],
+   "body": ["Money you spend *can't grow*."],
    "block": null, "show": "guest", "stills": {{"host": null, "guest": "g1a2b3c"}}, "pieces": [],
    "proof": [{{"who": "guest", "from": "copied letter for letter from transcript.txt", "english": "what it means, or empty when it is English"}}],
    "others": [{{"name": "Fear", "lines": [{{"text": "...", "yellow": false}}]}}]}}],
@@ -81,7 +84,7 @@ SHAPE = """{{"visual": "the chain in one sentence: what leads to what", "plain":
 
 WRITE = """You write one EXPLAINER carousel for {host}'s podcast. The guest: {guest}.
 
-Read rules.md in this folder first: how the show writes carousels. An explainer differs from what it says in two things: it uses full sentences, and no quote stands on the slides. Everything else holds. Then read transcript.txt: what is said, with
+Read rules.md in this folder first: how the show writes carousels. An explainer differs from what it says in two things: it explains in plain words, and no quote stands on the slides. Everything else holds. Then read transcript.txt: what is said, with
 times, written down by a machine that garbles names and some words. The topic is at {start} to {end}: read that part closely, and look through the rest for what else is said about it.
 
 The topic: {topic}
@@ -89,10 +92,13 @@ What is said about it: {point}
 {chain}Slide 1 to start from (you may make it better): {angle}
 {direction}
 An explainer takes something the viewer lives through and makes them understand it. You are the friend who watched the whole episode and explains it over tea: simple, exact, on their side.
-- 7 to 9 slides. Slide 1 promises a reason. Then every slide answers the question the one before it leaves open: what happens to you, why it happens, what it costs you, what to do instead. The last one says why to save it, tied to a moment.
+- Crisp and direct. The editor: "These lines are very long, the carousel will look cluttered." One thought on a slide, heading and body together about 12 words, never more than 18. Write it, then cut every word that can go: "Home was only 10 minutes away from the temple, but a
+  whole year could pass without a visit" becomes "10 minutes away. A year without a visit."
+- Talk straight to the viewer (rule 17 in rules.md): a contradiction, a question or a dare. Story slides too: pull the viewer in, then the moment in a few words.
+- 6 to 8 slides. Slide 1 promises a reason. Then every slide answers the question the one before it leaves open: what happens to you, why it happens, what it costs you, what to do instead. The last one says why to save it, tied to a moment.
   (A closing slide with the logo and the usernames is added after it by itself: never write one.)
-{lesson}- lines: the heading, 1 to 3 lines of at most 24 letters, never one word alone on a line. A thought that pulls you on, not a label: "So you buy the watch." and not "Spending". yellow only where a part carries it: on slide 1 always, elsewhere on at most a third of the slides.
-- body: one or two short paragraphs, together at most 32 words, in full sentences a class 8 student understands. Speak to "you". A hard word only when it is the thing being explained, and then say what it means. Put *stars* around the few words that matter
+{turn}{lesson}- lines: the heading, 1 to 3 lines of at most 24 letters, never one word alone on a line. A thought that pulls you on, not a label: "So you buy the watch." and not "Spending". yellow only where a part carries it: on slide 1 always, elsewhere on at most a third of the slides.
+- body: empty when the heading says it all, which is best on two or three slides. Else one short sentence, at most 12 words, that a class 8 student understands and that adds something the heading doesn't say. Empty when there is a block. Speak to "you". A hard word only when it is the thing being explained, and then say what it means. Put *stars* around the few words that matter
   most: once on a slide at most, 1 to 5 words, never the full stop. On slide 1 body is empty.
 - proof: for every slide between the first and the last, the real words it comes from: one or more unbroken pieces of transcript.txt, letter for letter, without the times. The slide says it in simpler words and claims nothing more than its proof does.
   Never a number, a study, a cause or a promise nobody says. When the guest says something about "a lot of people", don't write "everybody". An opinion or an estimate of the guest is written as theirs: "{guest_says} says ...". Do that only where it is needed, and not in the same
@@ -117,9 +123,13 @@ Answer with one JSON block and nothing after it:
 ```"""
 
 LESSON = """- This one is built around a LESSON: {lesson}
-  The story is only the way in; the value is what the viewer takes away. Slide 1 is about the viewer's own life, not about the guest. Then 2 to 4 slides tell the story, short and true, as what happened to {who} (check in the transcript that it is really their story): only the moments that carry the lesson. Then the
+  The story is only the way in; the value is what the viewer takes away. Slide 1 is about the viewer's own life, not about the guest. Then 2 or 3 slides tell the story, short and true, as what happened to {who} (check in the transcript that it is really their story): only the moments that carry the lesson. Then the
   turn: what the story shows. Then the viewer again: where this is in their own life, and what to do or see differently. At least half of the slides are about the viewer.
   A lesson the guest doesn't say in those words is written as what we can learn from the story, never as something {who} said or meant. What one person felt is told as theirs, and never promised to everybody: "you may feel it too", not "you will feel it". Its proof is the moment of the story it rests on. No preaching: say it the way a friend would.
+"""
+
+TURN = """- This one runs a PUNCHLINE BACKWARDS. Slide 1 is the surprise: "{surprise}". It ends on: "{ending}". (You may make both better.) Slide 1 stands alone: no "here's why", no explaining. Each slide after it takes away a bit of "that can't be true", and only the last one shows
+  what slide 1 really meant. Don't give that away before. By then the surprise has to be true: what the story shows makes it so.
 """
 
 LESSONS = """- This one holds {n} LESSONS. What connects them: {lesson}
@@ -131,11 +141,12 @@ LOOK = """Look at overview.jpg in this folder: the explainer carousel you wrote,
 this. Look at it as a stranger on a phone would, then check:
 1. Does every slide answer what the one before it leaves open? Would somebody who reads only the headings get the story?
 2. Compare every sentence with the slide's proof: does it claim more than was said, turn "a lot of people" into everybody, or say as a fact what is the guest's opinion? Is the number the same?
-3. Is any sentence hard, stiff, or empty? Does a slide use the same words twice? Say it the way a friend would.
+3. Is any slide crowded? Cut it to one thought, about 12 words with the heading, and keep the meaning. Does a slide only report what happened to somebody, without pulling the viewer in? Is any sentence hard, stiff, or empty? Does a slide use the same words twice? Say it the way a friend would.
 4. Does the expression fit the words? Closed eyes, a hand anywhere on the face or forehead, or a head or hand smeared by movement: take another still (host.jpg, guest.jpg).
 5. When it tells a story: is it told about the person who lived it, the host or the guest? does the viewer take something away for their own life, or is it only about the guest? Is our own lesson put into the guest's mouth?
 6. Slide 1 and the lesson: could one finish the line after hearing half of it, or has everybody heard it before ("work hard", "value your family")? Then say the same truth in a new way (rule 14 in rules.md), clear at once and no bigger than the proof.
-7. Does a drawing show at a glance what its slide says, and nothing nobody said?
+7. When slide 1 is a surprise: does the last slide show that it is true, and does no slide before it give the ending away?
+8. Does a drawing show at a glance what its slide says, and nothing nobody said?
 
 Change only what fails. Answer with one JSON block: {"good": true} when nothing does, else {"good": false, "slides": {"3": <the whole slide again, in the shape of slides.json, with your change>}} with only the slides you change."""
 
@@ -318,8 +329,10 @@ class _Page:
 
     def inside(self, i: int, s: dict) -> None:
         who, block, ps = self._who(s)[:1], s.get("block") or {}, (s.get("pieces") or [])[:3]
-        body, size = [b for b in s.get("body") or [] if b.strip()], 46
-        head, big = self.heading(s, 68, 50, 260, False)
+        body = [b for b in s.get("body") or [] if b.strip()]
+        few = not block and len(" ".join(body).split()) <= 14                  # few words stand bigger, and the picture takes the room
+        size = 52 if few else 46
+        head, big = self.heading(s, 90 if few and not body else 78 if few else 68, 50, 360 if few else 260, False)
 
         def rest(y: float, paint: bool) -> float:
             for k, b in enumerate(body):
@@ -339,12 +352,12 @@ class _Page:
             free = FLOOR - 130 - tall - 62
             pop = 95 if free >= 420 else 65 if free >= 330 else 0
             if block.get("kind") == "list" or i % 3 == 1:       # the picture under the words, so that not every slide looks the same
-                h = max(180, min(560, free - pop - 10))
+                h = max(180, min(700 if few else 560, free - pop - 10))
                 text(150)
                 self.photo(i, who[0], (L, FLOOR - h, cd.W - L, FLOOR), pop)
             else:
                 pop = 0 if i % 3 == 2 else pop
-                h = max(180, min(510 if not pop else 465, free - pop))
+                h = max(180, min((700 if few else 510) - (45 if pop else 0), free - pop))
                 self.photo(i, who[0], (L, 130 + pop, cd.W - L, 130 + pop + h), pop)
                 text(130 + pop + h + 62)
         elif ps:

@@ -23,10 +23,16 @@ An explainer takes something people live through and explains it: slide 1 promis
 what to do instead. It is in the page's own words, two or three short sentences on a slide, with no quotes.
 
 Read topics.json in this folder, then transcript.txt around the times of each topic (what is said, with times, written down by a machine that garbles some words).
-There are two kinds. A topic fits when everything under ONE of them is true.
+We are value givers. We teach, and we stand strongly on human values: whatever adds to those is worth making. So look at every topic in layers before you judge it, and look at it from all of these sides:
+- human: what did life teach them here, about love, parents, faith, respect, patience, honesty, being content, growing up? Something from a childhood can carry a sweet moral lesson.
+- factual: is there a fact here that people don't know, with what is behind it?
+- calculating: what does it cost or bring somebody, in money, time or years?
+Lessons are our priority: when a topic works as more than one kind, take the lesson.
+
+There are three kinds. A topic fits when everything under ONE of them is true.
 
 "how": something is explained.
-1. In the video somebody really explains WHY or HOW something happens, in at least 3 steps where each one leads to the next. An opinion, a push to act or a row of separate tips is not an explanation.
+1. In the video somebody really explains WHY or HOW something happens, or a fact with what is behind it and what it means for you, in at least 3 steps where each one leads to the next. An opinion or a push to act is not an explanation.
 2. It ends in something the viewer can do, also said in the video.
 3. A stranger has asked themselves this question, and would understand it better after 7 slides.
 4. There is enough of it: the explanation itself goes on for more than a minute or comes back later in the video, and it doesn't hang on one example, a "maybe" or a "sometimes".
@@ -39,26 +45,33 @@ the story itself can teach somebody who doesn't know the person.
 3. The viewer would take it away even if the guest's name were left out. News or praise about the guest is no lesson.
 4. It can be used: there is something to do, stop doing or see differently.
 
+A topic that was found as a list can be a "lesson" too, when one moment behind it teaches more than the items do.
+
+"lessons": several lessons in one ("5 lessons from a man who started with nothing", "5 money mindset lessons"). Only for a topic that has items.
+1. At least 3 of its items are lessons a stranger can use in their own life, each with its reason, or the experience it comes from, said in the video. A row of bare tips, words or names is better as a normal list carousel.
+2. They belong together: one thought connects them.
+
 When in doubt it doesn't fit. None of them fitting is a good answer.
 
 Give every topic in topics.json, by its id. For one that doesn't fit, only "fits": false and "why": in one short plain sentence, what is missing. For one that fits:
-- kind: "how" or "lesson".
+- kind: "how", "lesson" or "lessons".
 - why: in one short plain sentence, why it works better explained.
-- lesson: for a "lesson", what the viewer takes away, in one plain sentence about their own life. Else "".
-- steps: 3 to 6, in the order they lead to each other (for a "lesson": the moments of the story). text: the step in plain English. from: one unbroken piece of transcript.txt, copied letter for letter without the times, where that step is said.
-- do: what the viewer can do, in the same shape. For a "lesson" it may be our own advice: from is then the moment of the story it rests on.
-- cover: about the viewer's own life, never about the guest. slide 1, 1 to 3 lines of at most 24 letters each, broken where one pauses, with the promise of a reason. yellow for the part that carries it.
+- who: for a "lesson", whose story it is: "host" when {host} tells it about themselves, else "guest". Work it out from the talk: the transcript doesn't say who speaks, and the host tells stories too.
+- lesson: for a "lesson", what the viewer takes away, in one plain sentence about their own life; for "lessons", the one thought that connects them. Else "".
+- steps: 3 to 6, in the order they lead to each other (for a "lesson": the moments of the story; for "lessons": each lesson with its reason, all of the items that hold up, up to 7). text: the step in plain English. from: one unbroken piece of transcript.txt, copied letter for letter without the times, where that step is said.
+- do: what the viewer can do, in the same shape. For a "lesson" or "lessons" it may be our own advice: from is then the moment of the story it rests on.
+- cover: about the viewer's own life, never about the guest. For "lessons" it says how many there are, as a digit, the number of steps you give. slide 1, 1 to 3 lines of at most 24 letters each, broken where one pauses, with the promise of a reason. yellow for the part that carries it. Not the first line that comes to mind: say it so that nobody has heard it before, and still clear at once (a flip, a contrast, a number against a number, a small picture from daily life).
 - inside: the slide with the strongest step: lines (its heading, 1 or 2 lines of at most 24 letters) and body (one or two short sentences, together at most 24 words, with the few words that matter most between *stars*).
 
 Answer with one JSON block and nothing after it:
 ```json
 {{"topics": [{{"id": "t1", "fits": false, "why": "..."}},
- {{"id": "t2", "fits": true, "kind": "how", "lesson": "", "why": "...", "steps": [{{"text": "...", "from": "..."}}], "do": {{"text": "...", "from": "..."}},
+ {{"id": "t2", "fits": true, "kind": "how", "who": "guest", "lesson": "", "why": "...", "steps": [{{"text": "...", "from": "..."}}], "do": {{"text": "...", "from": "..."}},
    "cover": [{{"text": "You earn more every year.", "yellow": false}}, {{"text": "Here's why you're", "yellow": false}}, {{"text": "still not wealthy.", "yellow": true}}],
    "inside": {{"lines": [{{"text": "So you buy the watch.", "yellow": false}}, {{"text": "Then the car.", "yellow": false}}], "body": ["You upgrade your life and *spend everything you earn*."]}}}}]}}
 ```"""
 
-SHAPE = """{{"visual": "the chain in one sentence: what leads to what",
+SHAPE = """{{"visual": "the chain in one sentence: what leads to what", "plain": "the truth everybody knows", "tries": ["about 10 other ways to say it"],
  "slides": [{{"lines": [{{"text": "So you buy the watch.", "yellow": false}}, {{"text": "Then the car.", "yellow": false}}],
    "body": ["You upgrade your life and *spend everything you earn*.", "It feels like success. But money you have spent can't grow."],
    "block": null, "show": "guest", "stills": {{"host": null, "guest": "g1a2b3c"}}, "pieces": [],
@@ -91,6 +104,7 @@ An explainer takes something the viewer lives through and makes them understand 
 - pieces: a drawing INSTEAD of a picture ("show": "none"), on one or two slides, only where it explains something better than words: how something grows, shrinks, or differs before and after. 1 to 3 of the same thing with rising or falling amount (0 to 1) and a label of 1 to
   3 words each ("Now", "Later", "Much later"). change is "out", "in" or "". The things:
 {things}
+- Say it new (rule 14 in rules.md): put the plain truth in "plain", then about 10 really different versions of it in "tries", and build slide 1 and the turn from the best one or two. A comparison of our own needs no proof, but what it stands for does.
 - others: for each slide, 3 other headings in clearly different directions, true to the same proof.
 - directions: 5 other ways the whole explainer could be steered, each with what slide 1 would then say.
 - note: empty, or one short sentence for the editor when the video doesn't really explain this step by step.
@@ -103,9 +117,14 @@ Answer with one JSON block and nothing after it:
 ```"""
 
 LESSON = """- This one is built around a LESSON: {lesson}
-  The story is only the way in; the value is what the viewer takes away. Slide 1 is about the viewer's own life, not about the guest. Then 2 to 4 slides tell the story, short and true, as what happened to {guest}: only the moments that carry the lesson. Then the
+  The story is only the way in; the value is what the viewer takes away. Slide 1 is about the viewer's own life, not about the guest. Then 2 to 4 slides tell the story, short and true, as what happened to {who} (check in the transcript that it is really their story): only the moments that carry the lesson. Then the
   turn: what the story shows. Then the viewer again: where this is in their own life, and what to do or see differently. At least half of the slides are about the viewer.
-  A lesson the guest doesn't say in those words is written as what we can learn from the story, never as something the guest said or meant. Its proof is the moment of the story it rests on. No preaching: say it the way a friend would.
+  A lesson the guest doesn't say in those words is written as what we can learn from the story, never as something {who} said or meant. What one person felt is told as theirs, and never promised to everybody: "you may feel it too", not "you will feel it". Its proof is the moment of the story it rests on. No preaching: say it the way a friend would.
+"""
+
+LESSONS = """- This one holds {n} LESSONS. What connects them: {lesson}
+  Slide 1 says the number {n} as a digit and what they are good for in the viewer's own life. Then every lesson gets one slide of its own, in the order that builds up best: the heading is the lesson, starting with its number ("1. Pay yourself first"), and the sentences say
+  why it is true or the moment that taught it, with the name of the one who lived it (the host tells stories too: check whose it is). A lesson that is our reading is never written as something they said. The last slide says why to save it. So {total} slides, no other ones. blocks and drawings on at most two of them.
 """
 
 LOOK = """Look at overview.jpg in this folder: the explainer carousel you wrote, as it was drawn. slides.json is what it was drawn from, and transcript.txt what is said. The picture after your last slide, with only the logo and the usernames, is always the same: leave it out of
@@ -114,8 +133,9 @@ this. Look at it as a stranger on a phone would, then check:
 2. Compare every sentence with the slide's proof: does it claim more than was said, turn "a lot of people" into everybody, or say as a fact what is the guest's opinion? Is the number the same?
 3. Is any sentence hard, stiff, or empty? Does a slide use the same words twice? Say it the way a friend would.
 4. Does the expression fit the words? Closed eyes, a hand anywhere on the face or forehead, or a head or hand smeared by movement: take another still (host.jpg, guest.jpg).
-5. When it tells a story: does the viewer take something away for their own life, or is it only about the guest? Is our own lesson put into the guest's mouth?
-6. Does a drawing show at a glance what its slide says, and nothing nobody said?
+5. When it tells a story: is it told about the person who lived it, the host or the guest? does the viewer take something away for their own life, or is it only about the guest? Is our own lesson put into the guest's mouth?
+6. Slide 1 and the lesson: could one finish the line after hearing half of it, or has everybody heard it before ("work hard", "value your family")? Then say the same truth in a new way (rule 14 in rules.md), clear at once and no bigger than the proof.
+7. Does a drawing show at a glance what its slide says, and nothing nobody said?
 
 Change only what fails. Answer with one JSON block: {"good": true} when nothing does, else {"good": false, "slides": {"3": <the whole slide again, in the shape of slides.json, with your change>}} with only the slides you change."""
 

@@ -10,6 +10,7 @@ tells you about ...". It puts together 3 to 7 separate things that are really sa
   case for the guest, in a positive light, as something worth learning from. Never mocking, never against another group, and nothing the guest wouldn't happily post themselves.
 - A community, religion or caste is only used when the guest says in this video that they belong to it, or the editor's direction says so. Then write in "care", in one short sentence, what the team should check with the guest before posting. Otherwise care is "".
 - No subject is off limits, difficult ones neither. Then the hook is the guest's own experience in their words (what they went through, what they answered), never the prejudice itself.
+- Lessons are the strongest lists: "5 lessons his childhood taught him", "5 money mindset lessons". An item can be what an experience really told in the video teaches; its "from" is then the moment that shows it.
 - Every item is something really said, each a different one. Count them, and write the number in the hook as a digit. Better 3 strong items than 5 with two weak ones. Not "secrets" when everybody knows them."""
 
 TOPIC_SHAPE = """{{"topics": [{{"kind": "point or list", "care": "", "items": [{{"text": "only for a list: the item in 3 to 8 English words", "at": "m:ss", "from": "copied letter for letter from the transcript"}}], "name": "3 to 6 plain words", "point": "what is said, in one plain sentence", "start": "m:ss", "end": "m:ss", "score": 8,
@@ -24,6 +25,8 @@ often Hindi in Devanagari mixed with English, with names and some words garbled.
 
 Give every topic that is strong enough, and none that isn't: {many}. A topic is one point that helps the viewer in their own life, with enough said about it to fill the slides truthfully.
 Never the guest's career, awards or business for its own sake. But look behind every story: there is often a reason it is told, a learning, something people can take away for their own life. Then the topic is that lesson, in "point", and the story is how it is shown.
+There are layers to what people say. Look at it from the human side (what did life teach them, about parents, faith, respect, patience, being content? Something from a childhood can carry a sweet moral lesson), from the side of facts, and from the side of what it costs or
+brings. We are value givers and stand on human values, so lessons are the priority.
 
 {lists}
 

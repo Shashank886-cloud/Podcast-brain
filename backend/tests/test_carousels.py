@@ -440,7 +440,7 @@ def test_an_explainer_is_recommended_only_when_the_steps_are_really_said(ce):
     ce.fits = fits()
     a, b = read(ce, topic(), listed())["topics"]
     assert a["explain"]["fits"] and Image.open(ce.file_path(a["mockup"])).size == (1100, 675)
-    assert not b["explain"]["fits"] and "list" in b["explain"]["why"] and "mockup" not in b
+    assert b["explain"]["fits"]                                                  # a list is judged like the others: five lessons can be one
     said = ce.said
     assert not ce.check_explainable(fits(0, 1, "nobody ever said this sentence in the video at all"), said)["fits"]
     assert not ce.check_explainable(fits(0, 0, 0), said)["fits"]                  # one thing said three times is no chain
@@ -540,10 +540,34 @@ def test_after_a_cut_the_other_person_is_never_filed_under_the_first(tmp_path, m
 def test_a_story_with_a_lesson_is_recommended_and_written_around_the_lesson(ce):
     """Shashank: "we don't have to be storytellers, we have to be value givers"."""
     assert not ce.check_explainable(fits(kind="lesson", lesson=""), ce.said)["fits"]             # a story alone is not enough
-    ce.fits = fits(kind="lesson", lesson="What you do on day one decides day thirty.")
+    ce.fits = fits(kind="lesson", who="host", lesson="What you do on day one decides day thirty.")
     s = read(ce)
     assert s["topics"][0]["explain"]["lesson"].startswith("What you do")
     ce.answers.append(story())
     c = ce.make(s["id"], s["topics"][0]["id"], explained=True, background=False)["guests"][0]["carousels"][0]
     wrote = next(a for a in ce.asked if a.startswith("You write one EXPLAINER"))
-    assert c["slides"] and "built around a LESSON: What you do on day one" in wrote and "moment by moment" in wrote
+    assert c["slides"] and "built around a LESSON: What you do on day one" in wrote and "moment by moment" in wrote and f"what happened to {ce.cc.host()}" in wrote
+
+
+def test_several_lessons_make_one_explainer_with_a_slide_each(ce):
+    """"five lessons you can take away from this ... but lessons are our priority"."""
+    ce.fits = fits(8, 9, 3, kind="lessons", lesson="Money listens to habits.", cover=[{"text": "5 money lessons", "yellow": True}])
+    s = read(ce, listed())
+    e = s["topics"][0]["explain"]
+    assert e["kind"] == "lessons" and e["cover"][0]["text"] == "3 money lessons"                 # three are really there, not five
+    deck3 = story(slides=[told("3 money lessons", body=[], proof=[], show="both"), told("1. Write it down."), told("2. Buy nothing on credit.", show="host"), told("3. Take it out first."), told("Save this.", proof=[])])
+    ce.answers += [{**deck3, "slides": deck3["slides"][:3] + deck3["slides"][4:]}, deck3]
+    tid = next(t["id"] for t in s["topics"] if t["kind"] == "list")
+    c = ce.make(s["id"], tid, explained=True, background=False)["guests"][0]["carousels"][0]
+    assert c["status"] == "ready" and len(c["slides"]) == 6, c["message"]
+    assert "holds 3 LESSONS" in " ".join(ce.asked) and "start with their numbers" in " ".join(ce.asked)
+
+
+def test_a_recommended_lesson_stands_first(ce):
+    s = read(ce, topic("A"), topic("B"), topic("C"))
+    with ce._lock:
+        st = ce.load()
+        for t, e in zip(st["sources"][0]["topics"], ({"fits": False, "why": "x"}, {"fits": True, "why": "x", "lesson": "", "cover": []}, {"fits": True, "why": "x", "lesson": "Be kind.", "cover": []})):
+            t["explain"] = e
+        ce.save(st)
+    assert [t["name"] for t in ce.status()["sources"][0]["topics"]] == ["C", "B", "A"]

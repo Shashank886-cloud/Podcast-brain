@@ -25,14 +25,15 @@ A topic fits only when all of this is true:
 1. In the video somebody really explains WHY or HOW something happens, in at least 3 steps where each one leads to the next. An opinion, a push to act, a story about one person or a row of separate tips is not an explanation.
 2. It ends in something the viewer can do, also said in the video.
 3. A stranger has asked themselves this question, and would understand it better after 7 slides.
+4. There is enough of it: the explanation itself goes on for more than a minute or comes back later in the video, and it doesn't hang on one example, a "maybe" or a "sometimes".
 When in doubt it doesn't fit. None of them fitting is a good answer.
 
 Give every topic in topics.json, by its id. For one that doesn't fit, only "fits": false and "why": in one short plain sentence, what is missing. For one that fits:
 - why: in one short plain sentence, why it works better explained.
 - steps: 3 to 6, in the order they lead to each other. text: the step in plain English. from: one unbroken piece of transcript.txt, copied letter for letter without the times, where that step is said.
 - do: what the viewer can do, in the same shape.
-- cover: slide 1, 1 to 3 lines of at most 28 letters each, with the promise of a reason. yellow for the part that carries it.
-- inside: the slide with the strongest step: lines (its heading, 1 or 2 lines of at most 28 letters) and body (one or two short sentences, together at most 24 words, with the few words that matter most between *stars*).
+- cover: slide 1, 1 to 3 lines of at most 24 letters each, broken where one pauses, with the promise of a reason. yellow for the part that carries it.
+- inside: the slide with the strongest step: lines (its heading, 1 or 2 lines of at most 24 letters) and body (one or two short sentences, together at most 24 words, with the few words that matter most between *stars*).
 
 Answer with one JSON block and nothing after it:
 ```json
@@ -62,15 +63,16 @@ What is said about it: {point}
 An explainer takes something the viewer lives through and makes them understand it. You are the friend who watched the whole episode and explains it over tea: simple, exact, on their side.
 - 7 to 9 slides. Slide 1 promises a reason. Then every slide answers the question the one before it leaves open: what happens to you, why it happens, what it costs you, what to do instead. The last one says why to save it, tied to a moment.
   (A closing slide with the logo and the usernames is added after it by itself: never write one.)
-- lines: the heading, 1 to 3 lines of at most 28 letters. A thought that pulls you on, not a label: "So you buy the watch." and not "Spending". yellow only where a part carries it: on slide 1 always, elsewhere on at most a third of the slides.
+- lines: the heading, 1 to 3 lines of at most 24 letters, never one word alone on a line. A thought that pulls you on, not a label: "So you buy the watch." and not "Spending". yellow only where a part carries it: on slide 1 always, elsewhere on at most a third of the slides.
 - body: one or two short paragraphs, together at most 32 words, in full sentences a class 8 student understands. Speak to "you". A hard word only when it is the thing being explained, and then say what it means. Put *stars* around the few words that matter
   most: once on a slide at most, 1 to 5 words, never the full stop. On slide 1 body is empty.
 - proof: for every slide between the first and the last, the real words it comes from: one or more unbroken pieces of transcript.txt, letter for letter, without the times. The slide says it in simpler words and claims nothing more than its proof does.
-  Never a number, a study, a cause or a promise nobody says. When the guest says something about "a lot of people", don't write "everybody". An opinion or an estimate of the guest is written as theirs: "{guest_says} says ...".
+  Never a number, a study, a cause or a promise nobody says. When the guest says something about "a lot of people", don't write "everybody". An opinion or an estimate of the guest is written as theirs: "{guest_says} says ...". Do that only where it is needed, and not in the same
+  words twice. What somebody says about some people ("in your 20s", "a lot of people") stays about them. Each item of a list needs its own proof too. An example is told as the guest's example, never made bigger.
 - block: null on most slides. On at most two or three: {{"kind": "list", "items": ["..."]}} (2 to 4 things to do or signs, at most 34 letters each), {{"kind": "compare", "left": {{"big": "5 years", "small": "of working hard"}}, "right": {{"big": "60 years",
   "small": "of a fulfilled life"}}}} (big at most 10 letters), or {{"kind": "ask", "text": "one question to ask yourself"}} (at most 45 letters, good on the last slide).
 - show: who is in the picture: "both" on slide 1, and "host" or "guest" on nearly every other one. {host} is on at least one more slide after the first. stills: look at host.jpg and guest.jpg in this folder (each picture has its id above it) and take the
-  expression that fits. Never closed eyes or a hand over the mouth, and a different one on every slide when there are enough.
+  expression that fits. Never closed eyes or a hand anywhere on the face or forehead, and a different one on every slide when there are enough.
 - pieces: a drawing INSTEAD of a picture ("show": "none"), on one or two slides, only where it explains something better than words: how something grows, shrinks, or differs before and after. 1 to 3 of the same thing with rising or falling amount (0 to 1) and a label of 1 to
   3 words each ("Now", "Later", "Much later"). change is "out", "in" or "". The things:
 {things}
@@ -89,15 +91,16 @@ LOOK = """Look at overview.jpg in this folder: the explainer carousel you wrote,
 this. Look at it as a stranger on a phone would, then check:
 1. Does every slide answer what the one before it leaves open? Would somebody who reads only the headings get the story?
 2. Compare every sentence with the slide's proof: does it claim more than was said, turn "a lot of people" into everybody, or say as a fact what is the guest's opinion? Is the number the same?
-3. Is any sentence hard, stiff, or empty? Say it the way a friend would.
-4. Does the expression fit the words? Closed eyes, a hand over the mouth, or a head or hand smeared by movement: take another still (host.jpg, guest.jpg).
-5. Does a drawing show at a glance what its slide says?
+3. Is any sentence hard, stiff, or empty? Does a slide use the same words twice? Say it the way a friend would.
+4. Does the expression fit the words? Closed eyes, a hand anywhere on the face or forehead, or a head or hand smeared by movement: take another still (host.jpg, guest.jpg).
+5. Does a drawing show at a glance what its slide says, and nothing nobody said?
 
 Change only what fails. Answer with one JSON block: {"good": true} when nothing does, else {"good": false, "slides": {"3": <the whole slide again, in the shape of slides.json, with your change>}} with only the slides you change."""
 
 L, WIDE = 72, cd.W - 2 * 72
 PLATE, SOFT = (38, 33, 22), (196, 190, 176)
 FLOOR = 1262
+PAD = 10                                 # around the words in a yellow box
 BOXED = 27                               # letters: what is starred stands in a yellow box up to here, longer it is in yellow letters
 
 
@@ -127,39 +130,57 @@ def with_texts(block: dict | None, texts: list[str]) -> dict | None:
     return None
 
 
-def _set(t: str, size: int, weight: str, most: float = WIDE) -> list[list[tuple[str, bool, bool]]]:
-    """Words into lines: (word, starred, stuck to the one before). No word is left alone on the last line."""
-    f, words, space = cc.font("Inter", size, weight), [], True
-    for part in re.split(r"(\*[^*]+\*)", cc.curly(t)):
-        on = part.startswith("*") and len(part) > 2
-        inner = part.strip("*")
-        whole = on and len(inner) <= BOXED and f.getlength(inner) <= most - 24      # a box is never broken over two lines
-        for k, w in enumerate([" ".join(inner.split())] if whole else inner.split()):
-            words.append((w, on, bool(words) and k == 0 and not space and not inner[:1].isspace()))
-        if inner:
-            space = inner[-1:].isspace()
+def _set(t: str, size: int, weight: str, most: float = WIDE, box: bool | None = None) -> list[list[tuple[str, str, bool]]]:
+    """Words into lines: (words, "" or "box" or "ink", stuck to the one before). What is starred stands in a yellow box, and a box is never broken over two lines; when it is long,
+    or would leave the line before it half empty, it is in yellow letters instead. box: True or False decides that here. No word is left alone on the last line."""
+    f, parts = cc.font("Inter", size, weight), [p for p in re.split(r"(\*[^*]+\*)", cc.curly(t)) if p]
+    gap = f.getlength(" ")
 
-    def lay(most: float) -> list:
-        out, wide = [[]], 0.0
-        for w in words:
-            n = f.getlength(w[0]) + (24 if w[1] else 0) + (0 if w[2] or not out[-1] else f.getlength(" "))
-            if out[-1] and not w[2] and wide + n > most - (0.3 * size if w[1] else 0):      # and the full stop after it fits too
-                out.append([])
-                wide, n = 0.0, f.getlength(w[0]) + (24 if w[1] else 0)
-            out[-1].append(w)
-            wide += n
+    def width(w: tuple, first: bool) -> float:
+        return f.getlength(w[0]) + (2 * PAD if w[1] == "box" else 0) + (0 if w[2] or first else gap)
+
+    def cut(boxed: bool) -> list[tuple[str, str, bool]]:
+        out, space = [], True
+        for p in parts:
+            on, inner = p.startswith("*") and len(p) > 2, p.strip("*")
+            fits = on and boxed and (box is True or len(inner) <= BOXED) and f.getlength(inner) <= most - 2 * PAD - size
+            for k, w in enumerate([" ".join(inner.split())] if fits else inner.split()):
+                stuck = bool(out) and k == 0 and not space and not inner[:1].isspace()
+                if stuck and out[-1][1] == "box" and not any(ch.isalnum() for ch in w):
+                    out[-1] = (out[-1][0] + w, "box", out[-1][2])      # the full stop goes into the box
+                else:
+                    out.append((w, ("box" if fits or box is True else "ink") if on else "", stuck))
+            space = inner[-1:].isspace()
         return out
-    best = lay(most)
-    def alone(line: list) -> bool:
-        return len(" ".join(w for w, _, _ in line).split()) < 2
-    if len(best) > 1 and alone(best[-1]):
+
+    def lay(words: list, most: float) -> list:
+        out, wide = [[]], 0.0
+        for w, after in zip(words, [*words[1:], ("", "", False)]):
+            if out[-1] and not w[2] and wide + width(w, False) + (width(after, True) if after[2] else 0) > most:
+                out.append([])
+                wide = 0.0
+            wide += width(w, not out[-1])
+            out[-1].append(w)
+        return out
+
+    def long(line: list) -> float:
+        return sum(width(w, not k) for k, w in enumerate(line))
+    best = lay(cut(box is not False), most)
+    if box is None and any(k and ln[0][1] == "box" and long(best[k - 1]) < (0.5 if k == 1 else 0.65) * most for k, ln in enumerate(best)):
+        best = lay(cut(False), most)
+    if len(best) > 1 and _alone(best[-1]):
+        words = [w for ln in best for w in ln]
         for k in range(1, 30):
-            other = lay(most * (1 - k / 60))
+            other = lay(words, most * (1 - k / 60))
             if len(other) > len(best):
                 break
-            if not alone(other[-1]):
+            if not _alone(other[-1]):
                 return other
     return best
+
+
+def _alone(line: list) -> bool:
+    return len("".join(("" if stuck else " ") + w for w, _, stuck in line).split()) < 2
 
 
 class _Page:
@@ -167,25 +188,24 @@ class _Page:
         self.strip = cd._Strip([{**s, "key": False} for s in slides], names, "")
         self.im, self.d, self.stills, self.slides = self.strip.im, self.strip.d, stills, slides
 
-    def put(self, i: int, lines: list, x: float, y: float, size: int, weight: str, lead: float = 1.3, col=cd.WHITE, box: bool | None = None) -> float:
-        """Draws set lines and gives the y below. What is starred: in a yellow box when it is short, else yellow letters."""
+    def put(self, i: int, lines: list, x: float, y: float, size: int, weight: str, lead: float = 1.3, col=cd.WHITE) -> float:
+        """Draws set lines and gives the y below."""
         f = cc.font("Inter", size, weight)
         rise, sp = round(size * 0.74), f.getlength(" ")
-        star = " ".join(w for ln in lines for w, on, _ in ln if on)
-        box = len(star) <= BOXED if box is None else box
         for ln in lines:
             at, k = i * cd.W + x, 0
             while k < len(ln):
-                run = [ln[k]]
-                while k + len(run) < len(ln) and ln[k + len(run)][1] == ln[k][1] and not ln[k + len(run)][2]:
+                kind, run = ln[k][1], [ln[k]]
+                while k + len(run) < len(ln) and ln[k + len(run)][1] == kind and not ln[k + len(run)][2]:
                     run.append(ln[k + len(run)])
-                t, on = " ".join(w for w, _, _ in run), ln[k][1]
-                at += 0 if not k else (10 if on and box else 0) + (0 if ln[k][2] else sp)
+                t = " ".join(w for w, _, _ in run)
+                at += 0 if not k or ln[k][2] else sp
                 n = f.getlength(t)
-                if on and box:
-                    self.d.rectangle((at - 10, y - size * 0.2, at + n + 10, y + rise + size * 0.24), fill=cd.YELLOW)
-                self.d.text((at, y + rise), t, font=f, fill=cd.BLACK if on and box else cd.YELLOW if on else col, anchor="ls")
-                at += n + (12 if on and box else 0)
+                if kind == "box":
+                    self.d.rectangle((at, y - size * 0.2, at + n + 2 * PAD, y + rise + size * 0.24), fill=cd.YELLOW)
+                    at += PAD
+                self.d.text((at, y + rise), t, font=f, fill=cd.BLACK if kind == "box" else cd.YELLOW if kind else col, anchor="ls")
+                at += n + (PAD if kind == "box" else 0)
                 k += len(run)
             y += round(size * lead)
         return y
@@ -200,7 +220,8 @@ class _Page:
         fx, fy, fw, fh = (still["face"][0] * W, still["face"][1] * H, still["face"][2] * W, still["face"][3] * H)
         k = max((0.5 * h + 0.5 * pop) / fh, w / W, h / H)
         cw, ch = w / k, h / k
-        side = 0.5 - max(-0.08, min(0.08, float(still.get("turn") or 0) * 0.25))      # room on the side they look to
+        turn = float(still.get("turn") or 0)
+        side = 0.5 - max(-0.08, min(0.08, turn * 0.25)) if w > 1.3 * h else 0.5 + max(-0.1, min(0.1, turn * 0.3))      # wide: room on the side they look to. narrow: room for the back of the head
         cx = max(0, min(W - cw, fx + fw / 2 - side * cw))
         hair = fy - 0.36 * fh
         cy = max(0, min(H - ch, hair + 0.85 * pop / k if pop else hair - 0.07 * ch))
@@ -219,22 +240,22 @@ class _Page:
         show = [got[w] for w in ("guest", "host") if got[w] and s.get("show") in (w, "both")]
         return sorted(show, key=lambda x: -x["turn"])          # the one who looks to the right goes left
 
-    def heading(self, s: dict, size: int, small: int, room: float) -> tuple[list, int]:
+    def heading(self, s: dict, size: int, small: int, room: float, box: bool) -> tuple[list, int]:
         """The heading in the breaks it was given when they fit, else wrapped, as big as fits."""
         t = [x for x in starred(s["lines"]) if x.strip()]
 
         def own(z: int) -> list:
-            return [_set(x, z, "ExtraBold", 9999)[0] for x in t]
+            return [_set(x, z, "ExtraBold", 9999, box)[0] for x in t]
         for z in range(size, round(size * 0.86), -2):
             f = cc.font("Inter", z, "ExtraBold")
-            if all(f.getlength(" ".join(w for w, _, _ in ln)) <= WIDE - 14 for ln in own(z)) and len(t) * z * 1.24 <= room:
+            if all(f.getlength(" ".join(w for w, _, _ in ln)) <= WIDE - 24 and (len(t) == 1 or not _alone(ln)) for ln in own(z)) and len(t) * z * 1.24 <= room:
                 return own(z), z
         for z in range(size, round(size * 0.86), -2):        # a little smaller, when that leaves no word alone on a line
-            lines = _set(" ".join(t), z, "ExtraBold")
-            if len(lines) * z * 1.24 <= room and all(len(" ".join(w for w, _, _ in ln).split()) > 1 for ln in lines):
+            lines = _set(" ".join(t), z, "ExtraBold", box=box)
+            if len(lines) * z * 1.24 <= room and not any(map(_alone, lines)):
                 return lines, z
         while True:
-            lines = _set(" ".join(t), size, "ExtraBold")
+            lines = _set(" ".join(t), size, "ExtraBold", box=box)
             if size <= small or len(lines) * size * 1.24 <= room:
                 return lines, size
             size -= 2
@@ -248,15 +269,15 @@ class _Page:
             self.photo(0, who[0], (L, 130, cd.W - L, 640))
         if who:
             y = 715
-        lines, size = self.heading(s, 82, 54, 1150 - y)
-        self.put(0, lines, L, y, size, "ExtraBold", 1.24, box=True)
+        lines, size = self.heading(s, 82, 54, 1150 - y, True)
+        self.put(0, lines, L, y, size, "ExtraBold", 1.24)
         host, guest = self.strip.names.get("host", ""), self.strip.names.get("guest") or ""
         self.strip.caps(f"{host}  FT. {guest}".upper() if guest else host.upper(), L + 11, 1190, 31, cd.BLACK, WIDE - 90, "SemiBold", box=cd.YELLOW)
 
     def inside(self, i: int, s: dict) -> None:
         who, block, ps = self._who(s)[:1], s.get("block") or {}, (s.get("pieces") or [])[:3]
         body, size = [b for b in s.get("body") or [] if b.strip()], 46
-        head, big = self.heading(s, 68, 50, 260)
+        head, big = self.heading(s, 68, 50, 260, False)
 
         def rest(y: float, paint: bool) -> float:
             for k, b in enumerate(body):
@@ -266,7 +287,7 @@ class _Page:
             return self.block(i, block, y, paint) if block else y
 
         def text(y: float, paint: bool = True) -> float:
-            y = self.put(i, head, L, y, big, "ExtraBold", 1.22, box=False) if paint else y + len(head) * round(big * 1.22)
+            y = self.put(i, head, L, y, big, "ExtraBold", 1.22) if paint else y + len(head) * round(big * 1.22)
             return rest(y, paint)
         need = 300 if who or ps else 0
         while size > 34 and 150 + text(0, False) + need > FLOOR:
@@ -276,7 +297,7 @@ class _Page:
             free = FLOOR - 130 - tall - 62
             pop = 95 if free >= 420 else 65 if free >= 330 else 0
             if block.get("kind") == "list" or i % 3 == 1:       # the picture under the words, so that not every slide looks the same
-                h = max(180, min(440, free - pop - 10))
+                h = max(180, min(560, free - pop - 10))
                 text(150)
                 self.photo(i, who[0], (L, FLOOR - h, cd.W - L, FLOOR), pop)
             else:
@@ -313,9 +334,9 @@ class _Page:
                 y += 112
             return y - 16
         if b.get("kind") == "ask":
-            lines = _set(f"*{b['text']}*", 56, "ExtraBold", WIDE - 20)
+            lines = [[(t, "box", False)] for t in self.strip.wrap(cc.curly(b["text"]), 56, "ExtraBold", WIDE - 2 * PAD)]
             y += 34
-            return self.put(i, lines, L + 10, y, 56, "ExtraBold", 1.45, box=True) if paint else y + len(lines) * round(56 * 1.45)
+            return self.put(i, lines, L, y, 56, "ExtraBold", 1.45) if paint else y + len(lines) * round(56 * 1.45)
         y, wide = y + 28, (WIDE - 20) // 2
         size = min(76, *(next(z for z in range(76, 20, -2) if cc.font("Inter", z, "ExtraBold").getlength(b[s]["big"]) <= wide - 60 or z == 22) for s in ("left", "right")))
         sets = {s: _set(b[s]["small"], 38, "SemiBold", wide - 60) for s in ("left", "right")}
@@ -355,7 +376,8 @@ def mockup(topic: dict, stills: dict, names: dict, out: Path) -> None:
         s["stills"] = pictures.facing(s, stills)
     if there:                                             # another picture than on slide 1
         some = [x["id"] for x in stills[there[0]]]
-        two["stills"][there[0]] = next((x for x in some if x != both["stills"].get(there[0])), some[0])
+        left = [x for x in some if x != both["stills"].get(there[0])] or some
+        two["stills"][there[0]] = left[sum(map(ord, topic["id"])) % len(left)]      # and not the same one for every topic
     if len(there) < 2:
         both["show"] = two["show"]
     strip = _pages([both, two], {x["id"]: x for v in stills.values() for x in v or []}, names)

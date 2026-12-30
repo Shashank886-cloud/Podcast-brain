@@ -456,6 +456,9 @@ def test_a_topic_from_before_can_be_checked_later(ce):
     ce.fits = fits()
     s = ce.find_explainers(s["id"], background=False)["sources"][0]
     assert s["topics"][0]["explain"]["fits"] and s["topics"][0]["mockup"] and s["message"].startswith("1 topic would")
+    ce.fits = None
+    s = ce.find_explainers(s["id"], afresh=True, background=False)["sources"][0]
+    assert not s["topics"][0]["explain"]["fits"] and "mockup" not in s["topics"][0]
 
 
 def test_an_explainer_is_written_drawn_and_shows_what_was_really_said(ce):
@@ -503,5 +506,7 @@ def test_the_sentences_of_an_explainer_can_be_typed(ce):
 def test_short_starred_words_stay_in_one_box_and_nothing_leaves_the_slide():
     from app import carousels_explainer as ex
     lines = ex._set("You upgrade your life and *spend everything you earn*.", 46, "SemiBold")
-    assert any(w == "spend everything you earn" and on for ln in lines for w, on, _ in ln) and lines[-1][-1] == (".", False, True)
+    assert lines[-1][0] == ("spend everything you earn.", "box", False)
+    long = ex._set("Money put into learning or a business can compound: what it earns *starts earning too*.", 46, "SemiBold")
+    assert not any(on == "box" for ln in long for _, on, _ in ln) and any(on == "ink" for ln in long for _, on, _ in ln)      # a box would leave half a line empty
     assert ex.starred([{"text": "still not wealthy.", "yellow": True}]) == ["*still not wealthy*."]

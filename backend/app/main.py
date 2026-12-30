@@ -851,8 +851,8 @@ def carousels_make(sid: str, tid: str, body: dict = Body(...)):
 
 
 @app.post("/api/carousels/videos/{sid}/explainers")
-def carousels_find_explainers(sid: str):
-    return _covers(carousels.find_explainers, sid)
+def carousels_find_explainers(sid: str, body: dict = Body({})):
+    return _covers(carousels.find_explainers, sid, afresh=body.get("afresh") is True)
 
 
 @app.post("/api/carousels/remove/{xid}")

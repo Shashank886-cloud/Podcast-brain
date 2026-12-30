@@ -39,13 +39,13 @@ There are three kinds. A topic fits when everything under ONE of them is true.
 
 "lesson": a story teaches something. We are not storytellers, we give value: behind a story there is often a reason, a learning, something people can take away for their own life, moral, spiritual or practical. Look for it in every topic that is a story, and ask what
 the story itself can teach somebody who doesn't know the person.
-1. The story is really told: at least 3 moments that lead to each other (what it was like, what happened or what was done, what came of it).
+1. The story is really told: at least 3 moments that lead to each other (what it was like, what happened or what was done, what came of it). One short moment with a real turn counts too: what anybody would have expected, what the person did or said instead, and the reason that is heard for it. Then these three are its steps.
 2. It carries a lesson for a stranger's own life, that can be said in one plain sentence, and the story really shows it. The guest says it, or it plainly follows from what happened. Never a lesson that is glued on, that the story contradicts, or that everybody has heard
    a hundred times without the story making it felt ("work hard", "never give up").
 3. The viewer would take it away even if the guest's name were left out. News or praise about the guest is no lesson.
 4. It can be used: there is something to do, stop doing or see differently.
 
-A topic that was found as a list can be a "lesson" too, when one moment behind it teaches more than the items do.
+For a topic that was found as a list, don't judge its items first. Read in the transcript how it came up: what was asked or shown, and what did the person do with it that one wouldn't expect? That moment can be a "lesson" that teaches more than the items do.
 
 "lessons": several lessons in one ("5 lessons from a man who started with nothing", "5 money mindset lessons"). Only for a topic that has items.
 1. At least 3 of its items are lessons a stranger can use in their own life, each with its reason, or the experience it comes from, said in the video. A row of bare tips, words or names is better as a normal list carousel.

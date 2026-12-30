@@ -650,4 +650,7 @@ def test_a_stranger_reads_only_the_words(ce):
     look = next(a for a in ce.asked if a.startswith("Look at overview.jpg"))
     assert len(read_) == 1 and "You earn every month." in read_[0] and SAID[0] not in read_[0]
     assert "Slide 2: What is 10 minutes away?" in look and "Everybody knows it." in look and "Slide 99" not in look
+    knew = ex.stumbled({"first": "x", "thought": "Yes, I know.", "feels": "knew", "unclear": {}}, [])
+    assert "Yes, I know." in knew and "How can that be possible" in knew
+    assert "did not make them swipe" not in ex.stumbled({"first": "x", "feels": "surprised", "obvious": "x"}, [])
     assert ex.stumbled({"first": "", "unclear": {}}, []) == "" == ex.stumbled(None, [])

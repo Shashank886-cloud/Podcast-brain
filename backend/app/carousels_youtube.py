@@ -302,6 +302,8 @@ class Window:
                 stopping.sleep(4)
         if self.info.get("live"):
             raise YouTubeProblem("This is a live video. Wait until it has ended.")
+        self.say("Starting the video. If YouTube shows an ad first, the work goes on by itself when the ad ends.")
+        self._js("__pb.start()", 180)                    # before any jump; if it doesn't start, the first picture tries it again
 
     def transcript(self) -> list[dict]:
         """What is said, with times. Empty when YouTube has no transcript of it."""
@@ -318,7 +320,7 @@ class Window:
             if not wait:
                 self._go()
             else:
-                self.say(f"The video stopped loading: the internet connection is weak or dropping data. Trying again in {wait} seconds…")
+                self.say(f"YouTube's player got stuck. Trying again in {wait} seconds…")
                 self.__exit__()
                 stopping.sleep(wait)
                 self._start()
@@ -331,7 +333,7 @@ class Window:
         """Small pictures of the seconds around t, about ten a second."""
         got, a = [], max(0.0, t - length / 2)
         while not self.lost and not got:
-            got = (self._js(f"__pb.burst({a:.2f}, {length}, 540)", 180) or []) if self.ws else []
+            got = (self._js(f"__pb.burst({a:.2f}, {length}, 540)", 400) or []) if self.ws else []
             if not got:
                 if self.opened >= len(WAITS):
                     self.lost = True
@@ -348,7 +350,7 @@ class Window:
         """One still. A long video can stop loading halfway (seen on Windows, 2026-12-30): then _reopen."""
         got = ""
         while not self.lost:
-            got = str(self._js(f"__pb.still({float(t):.2f}, {int(tall)}, {4000 if self.low else self.patience})", 180) or "") if self.ws else ""
+            got = str(self._js(f"__pb.still({float(t):.2f}, {int(tall)}, {4000 if self.low else self.patience})", 400) or "") if self.ws else ""
             what, _, rest = got.partition(":")
             if what in ("low", "none"):
                 height, _, soft = rest.partition(",")

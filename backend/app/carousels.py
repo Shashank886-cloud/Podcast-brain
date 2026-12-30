@@ -361,7 +361,7 @@ def _read_youtube(sid: str, d: Path) -> None:
             _say(sid, "Choosing the best pictures of both, in 1080p, where they hold still…")
             got = pictures.find(frames, lambda t, f: w.still(t, f, 1080), d, height=1080, host_there=not s.get("host_absent"), burst=w.burst)
             if w.lost and not (got["host"] or got["guest"]):
-                raise CarouselProblem("The video stopped loading in the YouTube window, so there are no pictures yet. The internet connection is weak or dropping data: restart the router, or use a cable or another connection. Then press Try again, and it goes on where it stopped. The topics are kept.")
+                raise CarouselProblem("YouTube's player kept getting stuck, so there are no pictures yet. Press Try again: it goes on where it stopped, and the topics are kept. If it happens again, check that nothing on this computer is downloading.")
             return got
         _both(sid, look)
         shutil.rmtree(small, ignore_errors=True)

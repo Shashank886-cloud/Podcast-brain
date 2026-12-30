@@ -32,6 +32,19 @@ def window(tmp_path, monkeypatch):
         def guess_type(self, path):
             return "video/webm" if str(path).endswith("webm") else "text/html"
 
+        def do_GET(self):                                # with parts of the video, as YouTube gives them: without, a jump takes 25 s
+            part = self.headers.get("Range", "")
+            if not part or not self.path.endswith("webm"):
+                return super().do_GET()
+            data = (tmp_path / "v.webm").read_bytes()
+            a, _, b = part.removeprefix("bytes=").partition("-")
+            a, b = int(a), min(int(b or len(data) - 1), len(data) - 1)
+            self.send_response(206)
+            for k, v in (("Content-Type", "video/webm"), ("Accept-Ranges", "bytes"), ("Content-Range", f"bytes {a}-{b}/{len(data)}"), ("Content-Length", str(b - a + 1))):
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(data[a:b + 1])
+
         def log_message(self, *a):
             pass
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
@@ -62,10 +75,41 @@ def test_a_video_that_stops_loading_is_opened_again(window, tmp_path, monkeypatc
     with window() as w:
         w._js(STUCK)
         assert w.still(2, tmp_path / "s.jpg", 180) and not w.lost and w.opened == 0
+
+
+def test_a_video_that_stays_stuck_ends_without_a_black_picture(window, tmp_path, monkeypatch):
+    from app import carousels_youtube as yt
+    monkeypatch.setattr(yt, "WAITS", (0, 1))
+    with window() as w:
         go = w._go
         monkeypatch.setattr(w, "_go", lambda: (go(), w._js(STUCK)))
         w._js(STUCK)
         assert not w.still(3, tmp_path / "black.jpg", 180) and w.lost and not (tmp_path / "black.jpg").exists()
+
+
+PLAYER = """<script>
+// Like YouTube's player: a jump before the video has played locks it, and after the first jump an ad comes up. A pause during the ad locks it too.
+const v = document.querySelector('video'), box = document.getElementById('movie_player')
+let played = false, ads = 0
+window.locked = false
+const lock = () => { window.locked = true; Object.defineProperty(v, 'readyState', { get: () => 0 }) }
+box.getPlayerState = () => window.locked ? -1 : v.paused ? 2 : 1
+v.addEventListener('playing', () => { played = true })
+v.addEventListener('pause', () => { if (box.className) lock() })
+v.addEventListener('seeking', () => {
+  if (!played) lock()
+  else if (!ads++) { v.play(); box.className = 'ad-showing'; setTimeout(() => { box.className = ''; v.currentTime = 0 }, 1500) }
+})
+</script>"""
+
+
+def test_it_lets_the_video_start_and_an_ad_end_before_it_jumps(window, tmp_path):
+    page = tmp_path / "watch"
+    page.write_text(page.read_text() + PLAYER)
+    with window() as w:
+        assert w.still(3, tmp_path / "s.jpg", 180) and w.opened == 0
+        assert w._js("[window.locked, ads > 1, Math.round(document.querySelector('video').currentTime)]") == [False, True, 3]
+        assert len(w.burst(3, tmp_path, 1.5)) >= 8 and not w._js("window.locked")
 
 
 def test_without_1080p_it_takes_what_there_is_and_says_so(window, tmp_path, monkeypatch):

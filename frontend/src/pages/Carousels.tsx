@@ -4,6 +4,7 @@ import { Brain, CalendarHeart, Check, ChevronDown, ChevronLeft, ChevronRight, Do
 import { Link } from 'react-router-dom'
 import { get, post, send, type R } from '../api'
 import { Card, Collapse, Empty, ErrorBox, H2, Loading, PageHeader } from '../ui'
+import { BringBack } from '../Sharing'
 
 // The Carousel Engine (backend app/carousels.py). Shashank, 2026-12-30: paste a YouTube or Google Drive link, see every topic with the directions it
 // could take, pick, and only then is a carousel made. "Edit text" shows directions first; a direction of one's own ("include mindset") or typed words work too.
@@ -468,7 +469,7 @@ export function Carousel({ c, s, d, open, onOpen }: { c: R; s: R; d: R; open: bo
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h4 className="text-[15.5px] font-bold">{c.title}{c.explainer && <span className="ml-2 rounded-full bg-info-bg px-2 py-0.5 align-middle text-[12px] font-semibold text-info-fg">Explainer</span>}</h4>
-          <p className="text-[12.5px] text-muted">{c.direction ? `Your direction: ${c.direction}` : c.angle?.name} · {new Date(c.made_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}{slides.length ? ` · ${slides.length} slides` : ''}{c.video ? ` · from ${c.video}` : ''}</p>
+          <p className="text-[12.5px] text-muted">{c.direction ? `Your direction: ${c.direction}` : c.angle?.name} · {new Date(c.made_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}{slides.length ? ` · ${slides.length} slides` : ''}{c.video ? ` · from ${c.video}` : ''}{d.shared && c.made_by ? ` · made by ${c.made_by}` : ''}</p>
         </div>
         <div className="flex flex-wrap gap-1.5">
           {slides.length > 0 && <a href={`${url}/zip`} className={btn}><Download size={13} aria-hidden />Download all</a>}
@@ -477,7 +478,7 @@ export function Carousel({ c, s, d, open, onOpen }: { c: R; s: R; d: R; open: bo
             void act.run(`${url}/explain`)
           }} className={btn}><Lightbulb size={13} aria-hidden />Turn into explainer</button>}
           {slides.length > 0 && <button type="button" onClick={() => onOpen(!open)} aria-expanded={open} className={btn}>{open ? 'Close' : <><Pencil size={13} aria-hidden />Open</>}</button>}
-          {!atWork(c) && <button type="button" disabled={act.busy} aria-label={`Delete ${c.title}`} onClick={() => { if (window.confirm('Delete this carousel and its saved slides?')) void act.run(`/api/carousels/remove/${c.id}`) }} className={btn}><Trash2 size={13} aria-hidden /></button>}
+          {!atWork(c) && <button type="button" disabled={act.busy} aria-label={`Delete ${c.title}`} onClick={() => { if (window.confirm(`Delete this carousel and its saved slides?${d.shared ? ' It goes for the whole team, and can be brought back for 30 days at the bottom of this page.' : ''}`)) void act.run(`/api/carousels/remove/${c.id}`) }} className={btn}><Trash2 size={13} aria-hidden /></button>}
         </div>
       </div>
       <div className="mt-2">{atWork(c) ? <Working x={c} d={d} /> : (c.trouble || !slides.length || open) && c.message && <p className={`text-[13.5px] ${c.trouble ? 'text-bad-fg' : 'text-muted'}`}>{c.message}
@@ -511,7 +512,7 @@ export function Carousel({ c, s, d, open, onOpen }: { c: R; s: R; d: R; open: bo
             </>}
             {!atWork(c) && !x.end && (c.compile ? <PodcastPictures key={at} c={c} n={at} act={act} /> : <Pictures c={c} s={s} n={at} act={act} />)}
             {c.versions.length > 1 && !atWork(c) && <Collapse summary={`Earlier versions (${c.versions.length})`}><ul className="space-y-1.5 text-[13.5px]">{[...(c.versions as R[])].reverse().map((w) => (
-              <li key={w.n} className="flex items-center gap-2"><span className="min-w-0 flex-1">{w.why}</span>{w.n === c.shown ? <span className="text-muted">Shown now</span> : <button type="button" disabled={act.busy} onClick={() => act.run(`${url}/version`, { n: w.n })} className={btn}><RotateCcw size={13} aria-hidden />Go back to this</button>}</li>
+              <li key={w.n} className="flex items-center gap-2"><span className="min-w-0 flex-1">{w.why}{d.shared && w.by && <span className="text-muted"> · {w.by}</span>}</span>{w.n === c.shown ? <span className="text-muted">Shown now</span> : <button type="button" disabled={act.busy} onClick={() => act.run(`${url}/version`, { n: w.n })} className={btn}><RotateCcw size={13} aria-hidden />Go back to this</button>}</li>
             ))}</ul></Collapse>}
           </div>
         </div>
@@ -602,6 +603,7 @@ export default function Carousels() {
       {sources.length > 0 && <><H2>Videos and their topics</H2><Videos d={d} opened={opened} /></>}
       <H2>Saved carousels</H2>
       <Saved d={d} opened={opened}><p className="mb-3 text-[13px] text-muted">Also on this computer, one folder per guest: {d.saved}</p></Saved>
+      <BringBack />
     </div>
   )
 }

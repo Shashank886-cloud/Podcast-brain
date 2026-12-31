@@ -930,6 +930,7 @@ def paint(slides: list[dict], out: Path) -> list[Path]:
 # ------------------------------------------------------------------ the page
 
 def status() -> dict:
+    from . import shared
     st = ce.load()
     by = {s["id"]: s for s in st["sources"]}
 
@@ -942,4 +943,4 @@ def status() -> dict:
         done = [{**ce._for_page(c, {}), "podcasts": [shown(by[sid]) for sid in c["podcasts"] if sid in by]} for c in st["carousels"] if c["source"] == k["id"]]
         out.append({**{x: k.get(x) for x in ("id", "title", "brief", "look", "status", "message", "trouble", "note", "faces", "moments", "added_at")},
                     "podcasts": [{**shown(by[sid]), "trouble": k["done"].get(sid) or "", "read": sid in k["done"] and not k["done"][sid]} for sid in k["podcasts"] if sid in by], "carousels": done})
-    return {"compilations": out, "busy": bool(ce.busy()), "stopping": bool(ce._worker["at"]) and stopping.asked(ce.KIND), "host": cc.host(), "saved": str(ce.saved_dir() / SHELF), "fewest": FEWEST, "most": MOST, "podcasts": MOST_PODCASTS}
+    return {"compilations": out, "busy": bool(ce.busy()), "stopping": bool(ce._worker["at"]) and stopping.asked(ce.KIND), "host": cc.host(), "saved": str(ce.saved_dir() / SHELF), "fewest": FEWEST, "most": MOST, "podcasts": MOST_PODCASTS, "shared": shared.on()}

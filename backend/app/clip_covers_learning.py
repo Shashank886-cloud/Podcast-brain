@@ -10,7 +10,8 @@ page if you retain anything wrong".
    yet, so one odd request never becomes a habit; the team can switch it on.
 
 The team's own hand always wins: what they wrote or corrected is never changed, and what they deleted never comes back. It is all in
-Clip Covers/learned.json, on this computer only."""
+Clip Covers/learned.json, and on the team's other computers once they are connected (shared.py). Then each computer learns only from the
+choices made on it, so nothing is learned twice."""
 from __future__ import annotations
 
 import json
@@ -86,6 +87,26 @@ def load(b: Book | None = None) -> dict:
 
 
 def _save(d: dict, b: Book | None = None) -> None:
+    """After something happened here. What is off the list now goes off the other computers' lists too (shared.py)."""
+    from . import shared
+    old = load(b) if shared.connection() else None
+    _write(d, b)
+    if old:
+        page = "covers" if (b or _covers()).now is _now else "carousels"
+        for p in {p["id"] for p in old["preferences"]} - {p["id"] for p in d["preferences"]}:
+            shared.gone(f"preferences-{page}", p)
+        for x in {shared.never_id(x) for x in old["deleted"]} - {shared.never_id(x) for x in d["deleted"]}:
+            shared.gone(f"never-{page}", x)
+
+
+def _new(d: dict) -> list[dict]:
+    """The choices made on this computer that weren't looked at yet."""
+    from . import shared
+    mine = shared.me()
+    return [x for x in d["choices"] if x.get("new") and x.get("by") in (None, mine)]
+
+
+def _write(d: dict, b: Book | None = None) -> None:
     d["choices"] = d["choices"][-KEEP:]
     d["deleted"] = d["deleted"][-100:]
     tmp = _path(b).with_suffix(".tmp")
@@ -117,7 +138,7 @@ def maybe(b: Book | None = None) -> None:
     """Learn from the latest choices, in the background, once there are enough and Claude has nothing else to do."""
     if os.environ.get("PB_LEARN") == "off" or (b := b or _covers()).now["working"] or time.time() - b.now["failed_at"] < 600:
         return
-    if sum(bool(x.get("new")) for x in load(b)["choices"]) >= ENOUGH and not b.busy():
+    if len(_new(load(b))) >= ENOUGH and not b.busy():
         threading.Thread(target=learn, args=(b,), daemon=True).start()
 
 
@@ -127,7 +148,7 @@ def learn(b: Book | None = None) -> None:
         if b.now["working"]:
             return
         d = load(b)
-        new = [x for x in d["choices"] if x.get("new")][:80]
+        new = _new(d)[:80]
         if not new:
             return
         b.now.update(working=True, error="")
@@ -206,7 +227,7 @@ def page(b: Book | None = None) -> dict:
     return {"preferences": [{**p, "used": used(p), "seen": len(p["evidence"]),
                              "because": [what[e]["what"] for e in p["evidence"] if e in what][-4:]} for p in reversed(d["preferences"])],
             "choices": [{k: x[k] for k in ("id", "at", "clip", "what")} for x in reversed(d["choices"][-60:])],
-            "waiting": sum(bool(x.get("new")) for x in d["choices"]), "about": b.about, "sure": SURE,
+            "waiting": len(_new(d)), "about": b.about, "sure": SURE,
             "learned_at": d["learned_at"], "working": b.now["working"], "error": b.now["error"]}
 
 
@@ -214,7 +235,7 @@ def learn_now(b: Book | None = None) -> dict:
     b = b or _covers()
     if b.busy():
         raise cc.CoverProblem("Claude is working on a clip. Try again when it has finished.")
-    if not any(x.get("new") for x in load(b)["choices"]):
+    if not _new(load(b)):
         raise cc.CoverProblem("There is nothing new to learn from yet.")
     if not b.now["working"]:
         threading.Thread(target=learn, args=(b,), daemon=True).start()

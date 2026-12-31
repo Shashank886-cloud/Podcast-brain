@@ -1723,10 +1723,19 @@ def use_still(cid: str, n: int, who: str, still: str) -> dict:
     return status()
 
 
+def _off_the_page(was: dict, st: dict) -> None:
+    """What was just deleted goes on the team's other computers too (shared.py)."""
+    from . import shared
+    for kind, ids in was.items():
+        for xid in ids - {x["id"] for x in st[kind]}:
+            shared.gone(kind, xid)
+
+
 def remove(xid: str) -> dict:
     """A carousel, or a video with nothing made from it. A saved carousel's folder goes with it."""
     with _lock:
         st = load()
+        was = {k: {x["id"] for x in st[k]} for k in ("sources", "carousels", "compilations")}
         x = _find(st, xid)
         if x["status"] in ("working", "waiting"):
             raise CarouselProblem("It is being worked on. Press Stop first.")
@@ -1746,6 +1755,7 @@ def remove(xid: str) -> dict:
                 shutil.rmtree(saved_dir() / x["folder"], ignore_errors=True)
                 _drop_empty(saved_dir() / x["folder"].split("/")[0])
         save(st)
+        _off_the_page(was, st)
     shutil.rmtree(root() / "work" / xid, ignore_errors=True)
     return status()
 
@@ -1754,8 +1764,8 @@ def remove(xid: str) -> dict:
 
 def _for_page(c: dict, s: dict) -> dict:
     v = next((v for v in c["versions"] if v["n"] == c["shown"]), None)
-    out = {k: c.get(k) for k in ("id", "source", "title", "angle", "direction", "made_at", "status", "message", "trouble", "shown", "ways", "draft", "folder", "visual", "downloaded_at", "explainer", "weak", "compile")}
-    out["versions"] = [{k: x[k] for k in ("n", "at", "why")} for x in c["versions"]]
+    out = {k: c.get(k) for k in ("id", "source", "title", "angle", "direction", "made_at", "status", "message", "trouble", "shown", "ways", "draft", "folder", "visual", "downloaded_at", "explainer", "weak", "compile", "made_by")}
+    out["versions"] = [{**{k: x[k] for k in ("n", "at", "why")}, "by": x.get("by") or ""} for x in c["versions"]]
     out["slides"] = [{**x, "file": f"work/{c['id']}/v{v['n']}/slide_{k}.png"} for k, x in enumerate(v["slides"], 1)] if v else []
     if v and (_drawn(c["id"], v["n"]) / f"slide_{len(v['slides']) + 1}.png").exists():      # the logo and usernames: drawn, not written, so there is nothing to edit
         out["slides"].append({"file": f"work/{c['id']}/v{v['n']}/slide_{len(v['slides']) + 1}.png", "end": True, "lines": [], "show": "none", "others": []})
@@ -1789,6 +1799,7 @@ def _topic_for_page(sid: str, t: dict) -> dict:
 
 
 def status() -> dict:
+    from . import shared                                 # it is built on this file
     st = load()
     by = {s["id"]: s for s in st["sources"]}
     made: dict[str, list] = {}
@@ -1801,4 +1812,4 @@ def status() -> dict:
                 "stills": {who: [{"id": x["id"], "file": f"work/{s['id']}/{x['cut']}", "turn": x["turn"]} for x in v] for who, v in (s.get("stills") or {}).items()}} for s in st["sources"] if not s.get("hidden")]
     now = busy()
     return {"sources": sources, "guests": [{"name": g, "carousels": v} for g, v in made.items()], "busy": bool(now), "stopping": bool(_worker["at"]) and stopping.asked(KIND), "host": cc.host(),
-            "compiling": sum(x["status"] in ("working", "waiting") for x in st["compilations"] + [c for c in st["carousels"] if c.get("compile")]), "unnamed": UNNAMED, "saved": str(saved_dir()), "chrome": bool(youtube.chrome())}
+            "compiling": sum(x["status"] in ("working", "waiting") for x in st["compilations"] + [c for c in st["carousels"] if c.get("compile")]), "unnamed": UNNAMED, "shared": shared.on(), "saved": str(saved_dir()), "chrome": bool(youtube.chrome())}

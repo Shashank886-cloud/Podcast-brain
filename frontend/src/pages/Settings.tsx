@@ -4,6 +4,7 @@ import { type R } from '../api'
 import { Card, ErrorBox, H2, Loading, PageHeader } from '../ui'
 import ReelPlaybook from '../ReelPlaybook'
 import ConnectedTools from '../ConnectedTools'
+import { SharingSettings } from '../Sharing'
 
 const KIND_LABEL: Record<string, string> = {
   IM: 'Register the files (Input Manager)', TI: 'Build the transcript (Transcript Intelligence)', DISCOVERY: 'Find ideas, claims and quotes (discovery)',
@@ -36,6 +37,7 @@ export default function Settings() {
       {q.error && <ErrorBox error={q.error} what="the settings" />}
       {d && s && (
         <div className="max-w-[820px] space-y-6">
+          <SharingSettings />
           <ReelPlaybook />
           <section aria-label="Auto-run">
             <H2>Auto-run: which steps run by themselves</H2>

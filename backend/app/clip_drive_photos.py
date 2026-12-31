@@ -338,11 +338,17 @@ def belongs_to(key: str, person: str) -> dict:
     return cc.status()
 
 
+def away(v: dict) -> None:
+    _move(cc.root() / v["file"], cc.root() / "Removed Photos" / v["person"])
+
+
 def remove(key: str) -> dict:
     """Off the covers and off the page. The file is kept in Clip Covers/Removed Photos."""
+    from . import shared
     with cc._lock:
         cc.scan_photos()
         v = _free(cc.load(), key)
-        _move(cc.root() / v["file"], cc.root() / "Removed Photos" / v["person"])
+        away(v)
         cc.scan_photos()
+        shared.gone("photos", key)
     return cc.status()

@@ -5,7 +5,7 @@ Shashank, 2026-12-30: "they need carousels more urgently ... we need to build a 
 - as many topics as there are, "and it should be up to us to think that okay, this works and this don't". The topic and its directions are seen before anything is made;
 - "think creatively ... can this be steered into the direction of talking about mindset?", with what was said kept the same;
 - Edit text shows the directions it can take; the team picks one, gives its own ("include mindset"), or types;
-- the main text in English, what somebody said in Roman letters with its translation; the host and the guest on slide 1, facing each other; a drawing that comes from the topic;
+- the main text in English, the takeaway, with what happened in the podcast small under it; what somebody really said beside the slide for checking (no quotes on the slides: Shashank, 2026-12-31); the host and the guest on slide 1, facing each other; a drawing that comes from the topic;
 - everything made is kept by guest, and it learns from the team as Clip covers does.
 
 How it works, one job at a time:
@@ -771,6 +771,28 @@ def _quote(q, said: list[dict], near: tuple | None = None) -> tuple[dict | None,
     return got, ""
 
 
+HINDI = set("hai hain hoon hun ka ki ke ko mein nahi nahin toh bhi kya kyun aur yeh ye woh wo tha thi raha rahe rahi karo karna karta karte apna apne apni mujhe mera mere meri tum aap hum yaar matlab lekin agar jab tab kuch sab bahut".split())
+
+
+def _story(x) -> str:
+    """The sentence under the main text, without a label or quotation marks."""
+    t = re.sub(r"^(the )?(takeaway|story)\s*[:–—-]\s*", "", _line(x, 140), flags=re.I).strip("“”\" ")
+    return _whole(t[:1].upper() + t[1:]) if t else ""
+
+
+def story_problem(t: str, lines: list[dict]) -> str:
+    """What is wrong with it: rule 21."""
+    if not t:
+        return "it has no story. Tell in at most 16 words what really happened or was said that shows its main text."
+    if cc.DEVA.search(t) or HINDI & {w.strip(".,!?…\"'“”").lower() for w in t.split()}:
+        return f"the story \"{t[:50]}\" must be in English."
+    if len(t.split()) > 20:
+        return f"the story \"{t[:50]}\" is too long: at most 16 words."
+    if difflib.SequenceMatcher(None, _bare(t), _bare(" ".join(v["text"] for v in lines)), autojunk=False).ratio() > 0.8:
+        return f"the story \"{t[:50]}\" only repeats the main text. Tell what happened or was said."
+    return ""
+
+
 FILLERS = set("um uh uhm hmm er ah oh like you know i mean so and well just right okay ok yeah the a".split())
 
 
@@ -1033,6 +1055,11 @@ def check_slides(raw, s: dict, said: list[dict], items: list | None = None) -> t
             bad.append(f"Slide {n}: {why}")
         elif q and not q["english"] and not _english(q["words"]):
             bad.append(f"Slide {n}: the quote \"{q['words'][:50]}\" needs its meaning in English.")
+        inside = 1 < n < len(raw["slides"]) and x.get("key") is not True
+        takes = _story(x.get("story")) if inside else ""
+        wrong = story_problem(takes, lines) if inside else ""
+        if wrong:
+            bad.append(f"Slide {n}: {wrong}")
         pieces = []
         for p in [p for p in x.get("pieces") or [] if isinstance(p, dict)][:3]:
             no = drawing.drawable(p)
@@ -1046,7 +1073,7 @@ def check_slides(raw, s: dict, said: list[dict], items: list | None = None) -> t
         show = x.get("show") if x.get("show") in ("both", "host", "guest", "none") else "none"
         show = show if show == "none" or there >= ({"host", "guest"} if show == "both" else {show}) else next(iter(sorted(there)), "none") if show == "both" else "none"
         others = [{"name": _line(o.get("name"), 40), "lines": _clean_lines(o.get("lines"))} for o in x.get("others") or [] if isinstance(o, dict)]
-        out.append({"lead": _line(x.get("lead"), 40), "lines": lines, "key": x.get("key") is True, "quote": q, "show": "none" if x.get("key") is True else show,
+        out.append({"lead": _line(x.get("lead"), 40), "lines": lines, "key": x.get("key") is True, "quote": q, "story": takes, "show": "none" if x.get("key") is True else show,
                     "stills": x.get("stills") if isinstance(x.get("stills"), dict) else {}, "pieces": pieces, "others": [o for o in others if o["name"] and not text_problem(o["lines"])][:4]})
     if items:
         n = len(items)
@@ -1352,7 +1379,7 @@ def _slide(c: dict, n: int) -> dict:
     return s[n - 1]
 
 
-def type_words(cid: str, n: int, *, lines: list, quote: str | None = None, english: str | None = None, name: str = "", body: list | None = None, block: list | None = None) -> dict:
+def type_words(cid: str, n: int, *, lines: list, quote: str | None = None, english: str | None = None, name: str = "", story: str | None = None, body: list | None = None, block: list | None = None) -> dict:
     """The team's own words, or one of the texts it was shown, on one slide. Nothing else on it changes."""
     with _lock:
         c = _open(cid)
@@ -1379,8 +1406,14 @@ def type_words(cid: str, n: int, *, lines: list, quote: str | None = None, engli
                 raise CarouselProblem("Write the quote in Roman letters, and its meaning in English.")
             else:
                 y["quote"].update(words=_line(quote, 260), english=_line(english))
+        if story is not None and not told and (_line(story) or "story" in y):
+            if cc.DEVA.search(story):
+                raise CarouselProblem("Write the small text in English.")
+            y["story"] = _story(story)
         if y == x:
             return status()
+        if (x.get("story") or "") != (y.get("story") or ""):
+            _note(f"On slide {n} they changed the small text \"{x.get('story') or '(none)'}\" to \"{y.get('story') or '(none)'}\"", c)
         if new != x["lines"]:
             _note(f"On slide {n} they " + (f"picked the direction \"{_line(name, 40)}\"" if name else "typed their own words") + f": \"{_words(x)}\" became \"{_words(y)}\"", c)
         if told and (x["body"], x["block"]) != (y["body"], y["block"]):
@@ -1415,7 +1448,7 @@ def _steer(cid: str, direction: str, n: int) -> None:
     if n:
         x = v["slides"][n - 1]
         raw = cc._json(cc._ask(d, prompts.ONE.format(host=cc.host(), n=n, now=_words(x), asked=direction, learned=learning.for_prompt("texts", b=book()),
-                                                      quote=f"The quote under it stays: \"{x['quote']['words']}\" ({x['quote']['english']})" if x["quote"] else f"The sentences under it stay: \"{' '.join(x['body']).replace('*', '')}\"" if x.get("body") else "There is no quote on it.")))
+                                                      quote=f"The small text under it stays: \"{x['story']}\"" if x.get("story") else f"The quote under it stays: \"{x['quote']['words']}\" ({x['quote']['english']})" if x["quote"] else f"The sentences under it stay: \"{' '.join(x['body']).replace('*', '')}\"" if x.get("body") else "There is no quote on it.")))
         texts = [{"name": _line(o.get("name"), 40) or "Another way", "lines": _clean_lines(o.get("lines"), not c.get("explainer") or n == 1)} for o in (raw.get("texts") if isinstance(raw, dict) else None) or [] if isinstance(o, dict)]
         texts = [o for o in texts if not text_problem(o["lines"])][:6]
         note = _line(raw.get("note"), 300) if isinstance(raw, dict) else ""

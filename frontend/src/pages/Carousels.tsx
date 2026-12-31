@@ -269,17 +269,20 @@ const sentences = (s: R) => [...((s.body as string[]) || []), ...blockTexts(s.bl
 function Typed({ x, first, busy, onSave }: { x: R; first: boolean; busy: boolean; onSave: (body: R) => void }) {
   const [lines, setLines] = useState<R[]>([])
   const [q, setQ] = useState({ words: '', english: '' })
+  const [story, setStory] = useState('')
   const [body, setBody] = useState('')
   const [block, setBlock] = useState<string[]>([])
   useEffect(() => {
     setLines((x.lines as R[]).map((l) => ({ ...l })))
     setQ({ words: x.quote?.words || '', english: x.quote?.english || '' })
+    setStory(x.story || '')
     setBody(((x.body as string[]) || []).join('\n'))
     setBlock(blockTexts(x.block))
   }, [x])
+  const onSlide = x.story === undefined               // made before this rule: the quote stands on the slide
   const put = (i: number, v: R) => setLines(lines.map((l, k) => (k === i ? { ...l, ...v } : l)))
   return (
-    <form onSubmit={(e) => { e.preventDefault(); onSave({ lines: lines.filter((l) => l.text.trim()), ...(x.quote ? { quote: q.words, english: q.english } : {}), ...(x.body ? { body: body.split('\n').filter((l) => l.trim()), block } : {}) }) }}>
+    <form onSubmit={(e) => { e.preventDefault(); onSave({ lines: lines.filter((l) => l.text.trim()), ...(x.quote && onSlide ? { quote: q.words, english: q.english } : {}), ...(x.body || first || x.role === 'save' ? {} : { story: story }), ...(x.body ? { body: body.split('\n').filter((l) => l.trim()), block } : {}) }) }}>
       {lines.map((l, i) => (
         <div key={i} className="mb-1.5 flex items-center gap-2">
           <input aria-label={`Line ${i + 1}`} value={l.text} maxLength={60} onChange={(e) => put(i, { text: e.target.value })} className={`${field} min-w-0 flex-1 font-semibold`} />
@@ -287,7 +290,8 @@ function Typed({ x, first, busy, onSave }: { x: R; first: boolean; busy: boolean
         </div>
       ))}
       {lines.length < 3 && <button type="button" onClick={() => setLines([...lines, { text: '', yellow: false }])} className={btn}>Add a line</button>}
-      {x.quote && <div className="mt-3 grid gap-1.5">
+      {!x.body && !first && x.role !== 'save' && <label className="mt-3 block text-[12.5px] font-semibold">What happened, small under the bold line<input value={story} maxLength={130} onChange={(e) => setStory(e.target.value)} className={`${field} mt-1 w-full font-normal`} /></label>}
+      {x.quote && onSlide && <div className="mt-3 grid gap-1.5">
         <label className="text-[12.5px] font-semibold">What was said, in Roman letters<textarea rows={2} value={q.words} onChange={(e) => setQ({ ...q, words: e.target.value })} className={`${field} mt-1 w-full font-normal`} /></label>
         <label className="text-[12.5px] font-semibold">What it means in English<textarea rows={2} value={q.english} onChange={(e) => setQ({ ...q, english: e.target.value })} className={`${field} mt-1 w-full font-normal`} /></label>
       </div>}
@@ -313,7 +317,7 @@ function Draft({ c, act }: { c: R; act: Act }) {
         {(d.slides as R[]).map((s, i) => (
           <li key={i} className="grid gap-x-4 gap-y-0.5 text-[14px] sm:grid-cols-2">
             <p className="text-muted"><span className="mr-2 font-semibold">{i + 1}</span>{(c.slides[i]?.lines as R[] | undefined)?.map((l) => l.text).join(' ') || '(new slide)'}</p>
-            <div><p className="font-bold">{s.lead && `${s.lead} `}{(s.lines as R[]).map((l) => l.text).join(' ')}</p>{s.quote && <p className="text-[12.5px] text-muted">“{s.quote.words}”</p>}{sentences(s) && <p className="text-[13px]">{sentences(s)}</p>}</div>
+            <div><p className="font-bold">{s.lead && `${s.lead} `}{(s.lines as R[]).map((l) => l.text).join(' ')}</p>{s.story && <p className="text-[13px]">{s.story}</p>}{s.quote && <p className="text-[12.5px] text-muted">Really said: “{s.quote.words}”</p>}{sentences(s) && <p className="text-[13px]">{sentences(s)}</p>}</div>
           </li>
         ))}
       </ol>
@@ -493,8 +497,10 @@ export function Carousel({ c, s, d, open, onOpen }: { c: R; s: R; d: R; open: bo
             {c.weak && <p className="rounded-xl bg-warn-bg px-3 py-2 text-[13px] text-warn-fg">This topic may be weak as an explainer. {c.weak}</p>}
             {x.proof?.length > 0 && <div className="rounded-xl border border-line px-3 py-2" data-testid="proof"><p className="text-[12.5px] font-semibold">What was really said</p>{(x.proof as R[]).map((p) => (
               <blockquote key={p.from} className="mt-1.5 border-l-4 border-accent pl-3 text-[13.5px]">“{p.from}”{p.english && <span className="block text-muted">“{p.english}”</span>}<span className="block text-[12.5px] text-muted">{p.who === 'host' ? 'Himeesh' : s.guest || 'The guest'}</span></blockquote>))}</div>}
+            {!c.compile && x.quote && x.story !== undefined && <div className="rounded-xl border border-line px-3 py-2" data-testid="proof"><p className="text-[12.5px] font-semibold">What was really said</p>
+              <blockquote className="mt-1.5 border-l-4 border-accent pl-3 text-[13.5px]">“{x.quote.words}”{x.quote.english && <span className="block text-muted">“{x.quote.english}”</span>}<span className="block text-[12.5px] text-muted">{x.quote.who === 'host' ? 'Himeesh' : s.guest || 'The guest'}</span></blockquote></div>}
             {c.compile && x.quote && <div className="rounded-xl border border-line px-3 py-2" data-testid="proof"><p className="text-[12.5px] font-semibold">What was really said</p>
-              <blockquote className="mt-1.5 border-l-4 border-accent pl-3 text-[13.5px]">“{x.quote.from}”<span className="block text-[12.5px] text-muted">{x.name || 'The guest'} · at {clock(x.at)} in {(c.podcasts as R[]).find((p) => p.id === x.sid)?.title}</span></blockquote></div>}
+              <blockquote className="mt-1.5 border-l-4 border-accent pl-3 text-[13.5px]">“{x.quote.words}”{x.quote.english && <span className="block text-muted">“{x.quote.english}”</span>}<span className="block text-[12.5px] text-muted">{x.name || 'The guest'} · at {clock(x.at)} in {(c.podcasts as R[]).find((p) => p.id === x.sid)?.title}</span></blockquote></div>}
             {c.draft?.slides ? <Draft c={c} act={act} /> : atWork(c) ? null : x.end ? <p className="text-[13.5px] text-muted">Our logo and usernames. Every carousel ends with this slide.</p> : <>
               {edit === 'text' ? <EditText c={c} n={at} act={act} onClose={() => setEdit('')} />
                 : <button type="button" onClick={() => setEdit('text')} className={`${primary} justify-self-start`}><Pencil size={15} aria-hidden />Edit text</button>}

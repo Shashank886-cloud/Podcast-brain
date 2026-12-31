@@ -1,14 +1,14 @@
 """Draws the Carousel Engine's slides. The design Shashank approved on 2026-12-30 ("The design is good ... It's wonderful"): the show's One quote
 thumbnail in black and yellow, grown into one long strip. The yellow frame opens on the first slide and closes on the last one, one slide is all
-yellow and holds the line to remember, the main text is in English, and the words somebody really said stand under it in Roman letters with their
-translation.
+yellow and holds the line to remember, the main text is in English, and what really happened or was said stands under it, told
+and not quoted ("We don't put the dialogues there. We don't need it", 2026-12-31).
 
 His rule about the pictures: "that should change based on what is being talked about". So the drawing on the slides isn't part of the design. Claude
 picks a thing for each topic (THINGS: a head, coins, a battery, a path ...) and says on every slide how far along it is, so the thing itself tells
 the story from the first slide to the last; when no thing fits, it draws one from lines and shapes ("drawing").
 
 A slide, as carousels.py keeps it:
-    {"lines": [{"text", "yellow"}], "lead": "", "key": bool, "quote": {"who", "words", "english"} | None, "show": "both|host|guest|none",
+    {"lines": [{"text", "yellow"}], "lead": "", "key": bool, "quote": {"who", "words", "english"} | None, "story": str, "show": "both|host|guest|none",
      "stills": {"host": id, "guest": id}, "pieces": [{"thing", "amount", "change", "label"}]}
 
 After them comes one more that is always the same (Shashank, 2026-12-30: "the last slide of the carousel should be just our logo with our Instagram
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 import random
+import re
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
@@ -603,6 +604,7 @@ class _Strip:
     @staticmethod
     def wrap(t: str, size: int, weight: str, most: float) -> list[str]:
         f, out = cc.font("Inter", size, weight), [""]
+        t = re.sub(r"\b(Dr|Mr|Mrs|Ms|Prof|Rs)\.? (?=\S)", lambda m: m[0][:-1] + "\0", t)      # "Dr." never ends a line
         for w in t.split():
             if out[-1] and f.getlength(f"{out[-1]} {w}") > most:
                 out.append(w)
@@ -613,16 +615,31 @@ class _Strip:
             fits = [k for k in range(1, len(w)) if max(f.getlength(" ".join(w[:k])), f.getlength(" ".join(w[k:]))) <= most]
             k = min(fits, key=lambda k: (w[k - 1][-1] not in ".?!", abs(f.getlength(" ".join(w[:k])) - f.getlength(" ".join(w[k:])))), default=0)
             out = [" ".join(w[:k]), " ".join(w[k:])] if k else out
-        return out
+        return [x.replace("\0", " ") for x in out]
+
+    def even(self, t: str, size: int, weight: str, wide: float, most: int = 2) -> list[str]:
+        """Wrapped, without one word alone at the end, where that needs no extra line (with fewer than `most` lines it stays as it falls)."""
+        best = self.wrap(t, size, weight, wide)
+        for k in range(1, 15):
+            if len(best) < most or " " in best[-1]:
+                return best
+            other = self.wrap(t, size, weight, wide * (1 - k / 25))
+            if len(other) > len(best):
+                break
+            best = other
+        return best
 
     def words(self, i: int, s: dict) -> None:
         key, first, last = bool(s.get("key")), i == 0, i == self.n - 1
         lines = [(cc._caps_text(cc.curly(str(x["text"]))), BLACK if key else YELLOW if x.get("yellow") else WHITE) for x in s["lines"] if str(x.get("text") or "").strip()][:4]
         q = s.get("quote") if (s.get("quote") or {}).get("words") else None
+        gives = self.even(cc.curly(str(s["story"])), 40, "SemiBold", W - 2 * LEFT - 30) if s.get("story") else []
+        if "story" in s:                                  # carousels made before 2026-12-31 have none and keep their quotes
+            q = None
         said = self.wrap("“" + cc.curly(q["words"]).strip("“”\"") + "”", 38, "SemiBold", W - 2 * LEFT - 30) if q else []
         means = self.wrap("“" + cc.curly(q["english"]).strip("“”\"") + "”", 32, "Medium", W - 2 * LEFT - 90) if q and q.get("english") else []
         tag = first or last
-        below = (len(said) * 50 + len(means) * 44 + 56 if q else 0) + (62 if tag else 0) + (54 if last else 0)
+        below = (len(said) * 50 + len(means) * 44 + 56 if q else 0) + (len(gives) * 54 + 36 if gives else 0) + (62 if tag else 0) + (54 if last else 0)
         top, floor = (690 if key and s.get("pieces") else 330 if key or not (s.get("pieces") or s.get("show") in ("host", "guest", "both")) else TOP), H - 52
         number, left = str(s.get("lead") or "").strip(), LEFT
         if number.isdigit():                                  # an item of a list: its number in a box beside the words, to count along
@@ -650,6 +667,11 @@ class _Strip:
                 self.small(t, x + 28, y + 36 + len(said) * 50 + k * 44 - 3, 32, grey)
             self.small(self.names.get(q.get("who")) or "", x + 28, y + tall - 6, 27, grey)
             y += tall + 20
+        if gives:                                             # what happened or was said, where the quote used to stand
+            self.d.rectangle((i * W + LEFT, y + 4, i * W + LEFT + 7, y + len(gives) * 54), fill=BLACK if key else YELLOW)
+            for k, t in enumerate(gives):
+                self.small(t, i * W + LEFT + 28, y + 41 + k * 54, 40, BLACK if key else WHITE, "SemiBold")
+            y += len(gives) * 54 + 36
         if tag:
             guest = self.names.get("guest") or ""
             c = 31

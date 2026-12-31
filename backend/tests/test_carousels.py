@@ -25,7 +25,7 @@ def listed(items=(8, 9, 3), n=3):
 
 
 def slide(text="Your money leaves first.", **kw):
-    return {"lead": "", "lines": [{"text": text, "yellow": True}], "key": False, "quote": None, "show": "none", "stills": {}, "pieces": [{"thing": "head", "amount": 0.5, "label": "Day 1", "change": "out"}],
+    return {"lead": "", "lines": [{"text": text, "yellow": True}], "key": False, "quote": None, "story": "His father took his own part on the first day of every month.", "show": "none", "stills": {}, "pieces": [{"thing": "head", "amount": 0.5, "label": "Day 1", "change": "out"}],
             "others": [{"name": "Fear", "lines": [{"text": "Where did it go?", "yellow": True}]}], **kw}
 
 
@@ -824,3 +824,29 @@ def test_a_look_that_takes_too_long_is_given_up(monkeypatch, tmp_path):
     monkeypatch.setattr(crossep, "ask", slow)
     with pytest.raises(cc.CoverProblem, match="within 6 minutes"):
         cc._ask(tmp_path, "x", minutes=6)
+
+
+def test_what_happened_stands_under_the_takeaway(ce, tmp_path):  # noqa: F811
+    """Shashank: "We don't put the dialogues there" and, as the rule of thumb, the takeaway big on top, what happened below it."""
+    from app import carousels as c, carousels_draw as d
+    assert c._story("Takeaway: “pay yourself first”") == "Pay yourself first."
+    main = [{"text": "Your money leaves first.", "yellow": True}]
+    assert "no story" in c.story_problem("", main) and "repeats" in c.story_problem("Your money leaves first.", main)
+    assert "English" in c.story_problem("Pehle apna hissa lo aur bacho.", main) and "too long" in c.story_problem("word " * 21, main)
+    assert not c.story_problem("Take your own part before the shops do.", main)
+    q = {"who": "guest", "words": "Uska ek hissa pehle din nikaal do.", "english": "Take out one part on day one.", "from": SAID[3]}
+    drawn = []
+    for i, kw in enumerate(({"quote": q}, {"quote": None}, {"quote": q, "story": "Another line."})):
+        d.draw([slide(), slide(**{"story": "The same line.", **kw}), slide()], {}, {"host": "H", "guest": "G"}, tmp_path / str(i), "x")
+        drawn.append((tmp_path / str(i) / "slide_2.png").read_bytes())
+    assert drawn[0] == drawn[1] != drawn[2]              # the quote is never on the slide, the story is
+    old = slide(quote=q)
+    del old["story"]                                  # made before the rule: it keeps its quote
+    bare = {**old, "quote": None}
+    for name, x in (("old", old), ("bare", bare)):
+        d.draw([slide(), x, slide()], {}, {"host": "H", "guest": "G"}, tmp_path / name, "x")
+    assert (tmp_path / "old" / "slide_2.png").read_bytes() != (tmp_path / "bare" / "slide_2.png").read_bytes()
+    said = "Then one day the well known Dr. Adhia went from a big Mercedes to a small old scooter."
+    for wide in range(260, 900, 40):
+        rows = d._Strip.wrap(said, 40, "SemiBold", wide)
+        assert " ".join(rows) == said and not any(r.endswith("Dr.") for r in rows)

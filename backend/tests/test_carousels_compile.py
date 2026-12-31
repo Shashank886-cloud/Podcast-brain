@@ -316,3 +316,35 @@ def test_a_year_end_heading_may_be_a_little_longer(co):
     assert not co.check(raw, c, [{"id": "s1", "guest": "X"}])[1]
     raw["save"]["lines"] = said
     assert any("12 words" in b for b in co.check(raw, c, [{"id": "s1", "guest": "X"}])[1])
+
+
+def test_a_hand_cut_off_by_the_thumbnail_does_not_float(co, tmp_path):
+    from PIL import ImageDraw
+    im = Image.new("RGBA", (1000, 800), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.ellipse((300, 100, 500, 350), fill=(200, 150, 120, 255))            # head, body and, only joined to them low down, a raised hand
+    d.rectangle((250, 340, 550, 800), fill=(200, 150, 120, 255))
+    d.rectangle((250, 650, 900, 800), fill=(200, 150, 120, 255))
+    d.rectangle((800, 300, 900, 800), fill=(200, 150, 120, 255))
+    im.save(tmp_path / "a.png")
+    x = {"role": "save", "lead": "", "lines": [], "key": False, "pics": [], "quote": None, "name": "", "sid": ""}
+    still = {"cut": tmp_path / "a.png", "face": [0.32, 0.18, 0.16, 0.25]}
+
+    def hand(front):
+        p = co._Page([x], {}, {"host": "H", "guest": ""})
+        p.beside(0, still, 400, 325, 250, 900, front)
+        return max(p.im.convert("RGB").getpixel((850, 460))), max(p.im.convert("RGB").getpixel((400, 325)))
+    assert min(hand((0, 0, 0, 0))) > 120                                  # nothing in front: all of it stays
+    got = hand((560, 500, 1000, 900))
+    assert got[0] < 60 and got[1] > 120
+
+
+def test_who_looks_to_the_middle_comes_first(co):
+    s = {"stills": {"guest": [{"id": "a", "turn": -0.4}, {"id": "b", "turn": 0.0}, {"id": "c", "turn": 0.4}], "host": [{"id": "d", "turn": 0.4}, {"id": "e", "turn": -0.4}]}}
+    assert co._facing(s, "guest") == ["c", "b", "a"] and co._facing(s, "host") == ["e", "d"]
+
+
+def test_no_sheet_is_missed_in_the_year_end_look(co):
+    k = started(co, look="trio")
+    co.make(k["id"], [m["id"] for m in k["moments"]], background=False)
+    assert "nothing to report about that" in next(t for t in co.asked if "COMPILATION" in t)

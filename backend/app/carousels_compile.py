@@ -21,6 +21,7 @@ import shutil
 import uuid
 from pathlib import Path
 
+import cv2
 import numpy as np
 import requests
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
@@ -95,7 +96,7 @@ What the editor wants from it, in their own words:
 {direction}{now}
 - cover: slide 1. The viewer's own life first: what they get or feel, never "our podcast had great guests". Say the number {n} as a digit, and state it straight and in a way that makes people curious: "{n} things that ...", "{n} lessons that ...". A month, a year or the names may only be there when the
   wish asks for it, and then small beside what the viewer gets from it. It promises only what the moments give. Clear at once to somebody who knows nobody in these podcasts, about something nearly everybody lives with. The promise has to fit EVERY moment, not only one or two of them, and no vague pictures ("before you run faster").
-- slides: one for every moment, each exactly once, with its id. Order them so that each makes one want the next: a strong one first, the best one second or last. Two from the same podcast don't follow each other when that can be avoided.
+- slides: one for every moment, each exactly once, with its id. Order them so that each makes one want the next: a strong one first, the best one second or last. Two from the same podcast don't follow each other when that can be avoided. No two headings give advice that pulls against each other: say each so that both can be true.
   lines: the heading, which is the takeaway: what the viewer believes or does from now on. It talks straight to the viewer and makes sense when read alone. The name stands above it and the story under it, so don't repeat them. The real words don't stand on the slide: the team checks it against them. It never claims more than the words do, and never says somebody said it. A heading that tells the viewer to do something also says what it gives them ("Feeling behind? Look at an old photo of you."): an order without its reason is unclear.
   story: the small text under the heading, at most 16 words: what really happened to this person, or what they said, told and not quoted, so that people want to watch that podcast (rules 21 and 22). True to the real words and what is said around them (transcript.txt), no bigger, and never the heading in other words.
   When the wish is about a whole year or a new one, the headings make a viewer feel "maybe I can change this for myself this year". Start from a line the guest really said and turn it to the viewer. The editor's models: "You don't need a safer year. You need to stop being afraid to fall." "This year, stop paying for a life you never wanted." "Can't sit alone for 15 minutes? Change that first." Such a heading may have up to 14 words.
@@ -118,6 +119,9 @@ Answer with one JSON block and nothing after it:
 ```"""
 
 LOOKS = """- picture: which picture of the speaker goes with it. Look at the sheets in this folder ({sheets}): each picture has its id above it. Take the expression that fits the words, never closed eyes, a hand on the face or a hand sign that could look rude at a glance (one finger up with the back of the hand to the camera), and never the same picture twice or two that look nearly the same.
+"""
+
+BOTH = """  Every one of these slides shows the guest, the host and the podcast's thumbnail. You only choose the guest's picture, also where the host is the speaker: the console takes the host's picture itself, so there is no sheet of the host and nothing to report about that. The guest stands on the left: prefer pictures where they look to the right.
 """
 
 NOW = """
@@ -475,8 +479,13 @@ def _choice(s: dict, who: str, look: str) -> list[str]:
 def _facing(s: dict, who: str) -> list[str]:
     """Photos of one of the two for "trio": those that look to the middle first."""
     some = pictures.usable(s.get("stills") or {}).get(who) or []
-    side = 1 if who == "guest" else -1                   # turn is above 0 when they look to the right
-    return [x["id"] for x in sorted(some, key=lambda x: side * float(x.get("turn") or 0) < -0.05)]
+    return [x["id"] for x in sorted(some, key=lambda x: _away(x, who))]
+
+
+def _away(x: dict, who: str) -> int:
+    """0 when they look to the middle, 1 when straight ahead, 2 when out of the slide. The guest is on the left; turn is above 0 when somebody looks to the right."""
+    t = float(x.get("turn") or 0) * (1 if who == "guest" else -1)
+    return 0 if t >= cc.TURNED else 1 if t > -cc.TURNED else 2
 
 
 def _pictures(slides: list[dict], sources: list[dict], look: str, wished: dict | None = None) -> None:
@@ -492,7 +501,9 @@ def _pictures(slides: list[dict], sources: list[dict], look: str, wished: dict |
         if look == "trio":                               # guest, host, thumbnail: in this order from the left, the thumbnail in front
             mine = by[x["sid"]]
             guest, host = _facing(mine, "guest"), _facing(mine, "host") or [p for s in sources for p in _facing(s, "host")]
-            guest = [want, *guest] if want in guest and want not in used else guest
+            way = {x["id"]: _away(x, "guest") for x in (mine.get("stills") or {}).get("guest") or []}
+            if want in guest and want not in used and way[want] == way[guest[0]]:      # Claude's choice, unless it looks away and another one doesn't
+                guest = [want, *guest]
             x["pics"] = [*fresh(guest), *fresh(host), *_choice(mine, "guest", look)[:1]]
             used.update(x["pics"][:-1])
             continue
@@ -583,7 +594,7 @@ def desk(c: dict) -> tuple[dict, dict, Path]:
                 sheets[s["id"], who] = f"podcast_{i}_{who}.jpg"
                 pictures.sheet(some, ce._work(s["id"]), d / f"podcast_{i}_{who}.jpg")
     (d / "moments.json").write_text(json.dumps([{"id": m["id"], "podcast": _name(by[m["sid"]]), "who": _whose(m, by[m["sid"]]) or "the guest", "learning": m["learning"], "words": m["quote"]["words"], "english": m["quote"]["english"], "from": m["quote"]["from"],
-                                                 **({"pictures": sheets[m["sid"], m["quote"]["who"]]} if (m["sid"], m["quote"]["who"]) in sheets else {})} for m in c["picked"]], ensure_ascii=False, indent=1), encoding="utf-8")
+                                                 **({"pictures": sheets[m["sid"], face]} if (m["sid"], face := "guest" if c["look"] == "trio" else m["quote"]["who"]) in sheets else {})} for m in c["picked"]], ensure_ascii=False, indent=1), encoding="utf-8")
 
     def around(m: dict) -> str:                          # what is said just before and after it, for whoever rewrites one slide
         return f"# {_name(by[m['sid']])}: {m['learning']}\n" + ce._text([t for t in ce._transcript(m["sid"]) if m["at"] - 60 <= t["start"] <= m["at"] + 90])
@@ -607,7 +618,7 @@ def ask_slides(c: dict, d: Path, direction: str, *, again: bool = False) -> dict
     sheets = sorted(f.name for f in d.glob("podcast_*.jpg"))
     n, sources = len(c["picked"]), _sources(c)
     text = WRITE.format(host=cc.host(), podcasts=len(c["podcasts"]), wish=c["brief"], n=n, direction=prompts.DIRECTION.format(asked=direction) if direction else "", now=NOW if again else "",
-                        looks=LOOKS.format(sheets=", ".join(sheets)) if sheets else "", learned=learning.for_prompt("texts", "pictures", b=ce.book()))
+                        looks=LOOKS.format(sheets=", ".join(sheets)) + (BOTH if c["look"] == "trio" else "") if sheets else "", learned=learning.for_prompt("texts", "pictures", b=ce.book()))
     raw = cc._json(cc._ask(d, text))
     slides, bad = check(raw, c, sources)
     for _ in range(2):
@@ -721,8 +732,9 @@ class _Page(explainer._Page):
         self.im.paste(im, (i * cd.W + x0 + 5, y0 + 5))
         self.d.rectangle((i * cd.W + x0, y0, i * cd.W + x1 - 1, y1 - 1), outline=cd.YELLOW, width=5)
 
-    def beside(self, i: int, p: dict, cx: int, cy: float, tall: float, floor: int) -> None:
-        """Somebody cut out, the head with its hair this tall, faded into the black at the bottom, with a soft shadow."""
+    def beside(self, i: int, p: dict, cx: int, cy: float, tall: float, floor: int, front: tuple) -> None:
+        """Somebody cut out, the head with its hair this tall, faded into the black at the bottom, with a soft shadow. front: what will
+        lie before them. A hand or a microphone that only hangs together with them behind it would float in the air, so it goes."""
         with Image.open(p["cut"]) as im:
             im = im.convert("RGBA")
         fx, fy, fw, fh = p["face"]
@@ -739,6 +751,17 @@ class _Page(explainer._Page):
             a *= np.clip(np.arange(w) / 60, 0, 1)[None]
         if x + w < cd.W:
             a *= np.clip((w - np.arange(w)) / 60, 0, 1)[None]
+        seen = (a > 40).astype("uint8")
+        fx0, fy0, fx1, fy1 = (max(0, round(v)) for v in (front[0] - x, front[1] - y, front[2] - x, front[3] - y))
+        seen[fy0:fy1, fx0:fx1] = 0
+        n, parts = cv2.connectedComponents(seen)
+        if n > 2:
+            box = parts[max(0, round(fy * h)):max(1, round((fy + fh) * h)), max(0, round(fx * w)):max(1, round((fx + fw) * w))]
+            head = np.bincount(box[box > 0].ravel(), minlength=n).argmax()
+            loose = cv2.dilate(((parts > 0) & (parts != head)).astype("uint8"), np.ones((9, 9), "uint8")) > 0      # with its soft edge
+            loose &= cv2.dilate((parts == head).astype("uint8"), np.ones((3, 3), "uint8")) == 0
+            loose[fy0:fy1, fx0:fx1] = False
+            a[loose] = 0
         im.putalpha(Image.fromarray(a.astype("uint8")))
         own = Image.new("RGBA", (cd.W, cd.H), (0, 0, 0, 0))
         own.paste(im, (x, y))
@@ -759,7 +782,7 @@ class _Page(explainer._Page):
         else:
             sides = [225, cd.W - 225]
         for p, cx in zip(people, sides):
-            self.beside(i, p, cx, y + 18 - tall / 2, tall, y1 + 20)
+            self.beside(i, p, cx, y + 18 - tall / 2, tall, y1 + 20, (x, y, x + w, y1))
         shade = Image.new("L", (cd.W, cd.H), 0)
         ImageDraw.Draw(shade).rectangle((x - 6, y - 2, x + w + 6, y1 + 8), fill=215)
         self.im.paste(Image.new("RGB", (cd.W, cd.H), (0, 0, 0)), (i * cd.W, 0), shade.filter(ImageFilter.GaussianBlur(18)))

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 import random
+import re
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
@@ -603,6 +604,7 @@ class _Strip:
     @staticmethod
     def wrap(t: str, size: int, weight: str, most: float) -> list[str]:
         f, out = cc.font("Inter", size, weight), [""]
+        t = re.sub(r"\b(Dr|Mr|Mrs|Ms|Prof|Rs)\.? (?=\S)", lambda m: m[0][:-1] + "\0", t)      # "Dr." never ends a line
         for w in t.split():
             if out[-1] and f.getlength(f"{out[-1]} {w}") > most:
                 out.append(w)
@@ -613,7 +615,7 @@ class _Strip:
             fits = [k for k in range(1, len(w)) if max(f.getlength(" ".join(w[:k])), f.getlength(" ".join(w[k:]))) <= most]
             k = min(fits, key=lambda k: (w[k - 1][-1] not in ".?!", abs(f.getlength(" ".join(w[:k])) - f.getlength(" ".join(w[k:])))), default=0)
             out = [" ".join(w[:k]), " ".join(w[k:])] if k else out
-        return out
+        return [x.replace("\0", " ") for x in out]
 
     def even(self, t: str, size: int, weight: str, wide: float, most: int = 2) -> list[str]:
         """Wrapped, without one word alone at the end, where that needs no extra line (with fewer than `most` lines it stays as it falls)."""

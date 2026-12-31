@@ -846,3 +846,7 @@ def test_what_happened_stands_under_the_takeaway(ce, tmp_path):  # noqa: F811
     for name, x in (("old", old), ("bare", bare)):
         d.draw([slide(), x, slide()], {}, {"host": "H", "guest": "G"}, tmp_path / name, "x")
     assert (tmp_path / "old" / "slide_2.png").read_bytes() != (tmp_path / "bare" / "slide_2.png").read_bytes()
+    said = "Then one day the well known Dr. Adhia went from a big Mercedes to a small old scooter."
+    for wide in range(260, 900, 40):
+        rows = d._Strip.wrap(said, 40, "SemiBold", wide)
+        assert " ".join(rows) == said and not any(r.endswith("Dr.") for r in rows)

@@ -109,7 +109,7 @@ function Add() {
           <Choice label="What it is" value={size} onPick={setSize} options={[['clip', 'Clip'], ['whole', 'Whole podcast']]} />
         </div>
         <p className="mt-2 text-[13px] text-muted">
-          {size === 'clip' ? 'One careful read, a handful of topics.' : 'Read in parts so nothing in the middle is missed, then all topics are compared and the strongest come first. This story longer.'}
+          {size === 'clip' ? 'One careful read, a handful of topics.' : 'Read in parts so nothing in the middle is missed, then all topics are compared and the strongest come first. This takes longer.'}
           {kind === 'drive' && ' Pictures come straight from the video, so they are the sharpest.'}
         </p>
         <label htmlFor="link" className="sr-only">Link</label>
@@ -243,7 +243,7 @@ function Video({ s, d, onNamed }: { s: R; d: R; onNamed: (name: string) => void 
 
 // ---------------------------------------------------------------- one carousel
 
-/** Shows ways to go, story a direction of one's own. */
+/** Shows ways to go, takes a direction of one's own. */
 function Ways({ ways, busy, onGo, label }: { ways: R[]; busy: boolean; onGo: (direction: string) => void; label: string }) {
   const [own, setOwn] = useState('')
   return (
@@ -500,7 +500,7 @@ export function Carousel({ c, s, d, open, onOpen }: { c: R; s: R; d: R; open: bo
             {!c.compile && x.quote && x.story !== undefined && <div className="rounded-xl border border-line px-3 py-2" data-testid="proof"><p className="text-[12.5px] font-semibold">What was really said</p>
               <blockquote className="mt-1.5 border-l-4 border-accent pl-3 text-[13.5px]">“{x.quote.words}”{x.quote.english && <span className="block text-muted">“{x.quote.english}”</span>}<span className="block text-[12.5px] text-muted">{x.quote.who === 'host' ? 'Himeesh' : s.guest || 'The guest'}</span></blockquote></div>}
             {c.compile && x.quote && <div className="rounded-xl border border-line px-3 py-2" data-testid="proof"><p className="text-[12.5px] font-semibold">What was really said</p>
-              <blockquote className="mt-1.5 border-l-4 border-accent pl-3 text-[13.5px]">“{x.quote.from}”<span className="block text-[12.5px] text-muted">{x.name || 'The guest'} · at {clock(x.at)} in {(c.podcasts as R[]).find((p) => p.id === x.sid)?.title}</span></blockquote></div>}
+              <blockquote className="mt-1.5 border-l-4 border-accent pl-3 text-[13.5px]">“{x.quote.words}”{x.quote.english && <span className="block text-muted">“{x.quote.english}”</span>}<span className="block text-[12.5px] text-muted">{x.name || 'The guest'} · at {clock(x.at)} in {(c.podcasts as R[]).find((p) => p.id === x.sid)?.title}</span></blockquote></div>}
             {c.draft?.slides ? <Draft c={c} act={act} /> : atWork(c) ? null : x.end ? <p className="text-[13.5px] text-muted">Our logo and usernames. Every carousel ends with this slide.</p> : <>
               {edit === 'text' ? <EditText c={c} n={at} act={act} onClose={() => setEdit('')} />
                 : <button type="button" onClick={() => setEdit('text')} className={`${primary} justify-self-start`}><Pencil size={15} aria-hidden />Edit text</button>}

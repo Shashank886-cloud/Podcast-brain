@@ -319,6 +319,7 @@ def test_a_year_end_heading_may_be_a_little_longer(co):
 
 
 def test_a_hand_cut_off_by_the_thumbnail_does_not_float(co, tmp_path):
+    import numpy as np
     from PIL import ImageDraw
     im = Image.new("RGBA", (1000, 800), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
@@ -327,6 +328,8 @@ def test_a_hand_cut_off_by_the_thumbnail_does_not_float(co, tmp_path):
     d.rectangle((250, 650, 900, 800), fill=(200, 150, 120, 255))
     d.rectangle((800, 300, 900, 800), fill=(200, 150, 120, 255))
     d.rectangle((540, 360, 810, 420), fill=(200, 150, 120, 70))           # and a faint leftover between them
+    d.rectangle((510, 200, 560, 204), fill=(200, 150, 120, 120))          # thin glasses, faint, a piece of them on its own
+    d.rectangle((540, 200, 560, 230), fill=(200, 150, 120, 255))
     im.save(tmp_path / "a.png")
     x = {"role": "save", "lead": "", "lines": [], "key": False, "pics": [], "quote": None, "name": "", "sid": ""}
     still = {"cut": tmp_path / "a.png", "face": [0.32, 0.18, 0.16, 0.25]}
@@ -334,6 +337,8 @@ def test_a_hand_cut_off_by_the_thumbnail_does_not_float(co, tmp_path):
     def hand(front):
         p = co._Page([x], {}, {"host": "H", "guest": ""})
         p.beside(0, still, 400, 325, 250, 900, front)
+        rim = np.asarray(p.im.convert("RGB").crop((500, 250, 580, 370))).max(axis=2)
+        assert (rim > 120).sum() > 300 and ((rim > 60) & (rim < 125)).sum() > 60
         return max(p.im.convert("RGB").getpixel((850, 460))), max(p.im.convert("RGB").getpixel((400, 325)))
     assert min(hand((0, 0, 0, 0))) > 120                                  # nothing in front: all of it stays
     got = hand((560, 500, 1000, 900))

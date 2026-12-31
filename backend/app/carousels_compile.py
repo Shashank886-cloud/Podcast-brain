@@ -759,9 +759,12 @@ class _Page(explainer._Page):
         box = parts[max(0, round(fy * h)):max(1, round((fy + fh) * h)), max(0, round(fx * w)):max(1, round((fx + fw) * w))]
         if n > 2 and box.any():
             head = np.bincount(box[box > 0].ravel(), minlength=n).argmax()
-            to_head, to_loose = (cv2.distanceTransform((~m).astype("uint8"), cv2.DIST_L2, 5) for m in (parts == head, (parts > 0) & (parts != head)))
+            big = np.bincount(parts.ravel(), minlength=n) > 0.02 * box.size      # a hand or a microphone, not a piece of the glasses
+            big[[0, head]] = False
+            to_head, to_loose = (cv2.distanceTransform((~m).astype("uint8"), cv2.DIST_L2, 5) if m.any() else np.full(m.shape, 1e6) for m in (parts == head, big[parts]))
             loose = (to_loose < to_head) | (whole <= 150) & (to_head > 14) & (to_loose < 60)      # with its soft edge, and what is faint between it and the body
             loose[fy0:fy1, fx0:fx1] = False
+            loose[max(0, round((fy - fh / 2) * h)):max(0, round((fy + fh) * h)), max(0, round((fx - fw / 2) * w)):max(0, round((fx + fw * 1.5) * w))] = False      # never at the head: thin glasses are faint too
             a[loose] = 0
         im.putalpha(Image.fromarray(a.astype("uint8")))
         own = Image.new("RGBA", (cd.W, cd.H), (0, 0, 0, 0))

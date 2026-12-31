@@ -34,6 +34,7 @@ import ClipCoversLearned from './pages/ClipCoversLearned'
 import { episodeName } from './pages/Home'
 import { ModeSwitch, useExpert } from './mode'
 import UpdateNotice from './UpdateNotice'
+import { SharingWatch } from './Sharing'
 
 function Logo() {
   return (
@@ -170,6 +171,7 @@ function Shell() {
         <div className="no-print mx-auto mb-4 flex max-w-[1200px] justify-end"><ModeSwitch /></div>
         <div className="mx-auto max-w-[1200px]">
           <UpdateNotice />
+          <SharingWatch />
           <EpContext.Provider value={ep || ''}>
             <Outlet />
           </EpContext.Provider>

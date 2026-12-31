@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import actions, change_request, derive, drive, search, store
 from . import episodes as new_episode
-from . import updates
+from . import shared, updates
 from . import activity, carousel_images, carousels, carousels_compile, clip_covers, clip_covers_earlier, clip_covers_texts, crossep, episode_delete, guest_words, media, production_replace, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
 from .engine import auto as engine_auto, orchestration as engine_orch, production as engine_prod, settings as engine_settings
 from .engine import dryrun as engine_dryrun, merge as engine_merge, plan as engine_plan, runner as engine_runner
@@ -25,6 +25,7 @@ crossep.recover()
 clip_covers.recover()
 carousels.recover()
 updates.start()
+shared.start()
 from .config import ROOT, workspace_root
 
 app = FastAPI(title="Podcast Brain Operator Console", docs_url="/api/docs", openapi_url="/api/openapi.json")
@@ -56,6 +57,27 @@ def updates_install():
         return updates.install()
     except updates.UpdateProblem as e:
         raise HTTPException(409, str(e))
+
+
+# ---- one shared Podcast Brain for the team's computers (app/shared.py)
+@app.get("/api/shared")
+def shared_status():
+    return shared.status()
+
+
+@app.post("/api/shared/connect")
+def shared_connect(body: dict = Body(...)):
+    return _covers(shared.connect, str(body.get("folder") or ""), str(body.get("name") or ""))
+
+
+@app.post("/api/shared/disconnect")
+def shared_disconnect():
+    return shared.disconnect()
+
+
+@app.post("/api/shared/back")
+def shared_back(body: dict = Body(...)):
+    return _covers(shared.bring_back, str(body.get("kind") or ""), str(body.get("id") or ""))
 
 
 @app.get("/api/episodes")

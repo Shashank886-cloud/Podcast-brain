@@ -28,3 +28,9 @@ Menu item **Carousel Engine** (`frontend/src/pages/Carousels.tsx`): a YouTube or
 Learning (`clip_covers_learning.Book`) and Stop (`stopping.py`, one per kind) are shared with Clip covers, each with its own record.
 Rules that hold: a quote or list item that isn't in the transcript never gets through (`check_topics`, `check_slides`); nothing is made before a person picked a topic and a direction; a new direction is shown as text before anything is drawn.
 Tests: `test_carousels.py` (canned Claude) and `test_carousels_youtube.py` (a real Chrome on a stand-in page).
+
+## One shared Podcast Brain (`app/shared.py`)
+The team's computers share carousels, what was learned, named guests' photos and finished thumbnails through a private Google Drive folder ("Podcast Brain shared", Google Drive for desktop). Off until Connect in Settings. Design: `docs/superpowers/specs/2026-12-31-shared-podcast-brain-design.md`. Tests: `test_shared.py` (three made-up computers). When you add to it:
+- a new field on a carousel, video or compilation is shared by itself, unless it is in `LOCAL`; a new FILE in `work/<id>/` is shared only when `files()` names it and `ok` allows it;
+- take something off a list only through a Delete that calls `shared.gone`; without that it comes back;
+- change what a record looks like only together with `FORMAT`, and update all computers before they meet.

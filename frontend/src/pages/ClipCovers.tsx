@@ -4,6 +4,7 @@ import { Archive, Brain, Check, Download, FolderOpen, FolderSearch, ImagePlus, P
 import { Link } from 'react-router-dom'
 import { get, post, type R } from '../api'
 import { Card, Collapse, Empty, ErrorBox, H2, Loading, PageHeader } from '../ui'
+import { TeamThumbnails } from '../Sharing'
 
 // Reel covers and YouTube thumbnails for the show's clips (backend app/clip_covers.py). Shashank, 2026-12-15: give the
 // bot a clip, it reads what is said, works out the mood, and makes covers with Himeesh's and the guest's real expressions to
@@ -1172,6 +1173,7 @@ export default function ClipCovers() {
       <div className="mb-4 grid items-start gap-4 lg:grid-cols-2"><DriveLink d={d} /><PhotoDrive d={d} /></div>
       <PeoplePhotos d={d} />
       <Earlier d={d} />
+      <TeamThumbnails />
       {clips.length === 0 && !loaded.length && <Empty title="No clips yet." next="Put clips in the clips folder, then press Check for new clips." />}
       <div className="grid gap-4"><LoadedBack clips={loaded} d={d} />{clips.map((c) => <Clip key={c.id} c={c} d={d} />)}</div>
     </div>

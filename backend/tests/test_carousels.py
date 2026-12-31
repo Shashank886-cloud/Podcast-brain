@@ -45,7 +45,7 @@ def ce(tmp_path, monkeypatch):
     carousels.stranger = {"first": "You earn and it goes.", "obvious": "", "unclear": {}}
     answers, asked = [], []
 
-    def ask(folder, text):
+    def ask(folder, text, minutes=60):
         asked.append(text)
         if text.startswith("Look at overview.jpg"):
             return '{"good": true}'
@@ -781,6 +781,11 @@ def test_whoever_tells_it_comes_back_when_a_drawing_goes(ce):
     new = ce._redesigned(slides, {"2": [{"thing": "plant", "amount": 1}]}, s, True)
     assert [x["show"] for x in new] == ["both", "none", "host", "host", "host"]          # by its proof, then by the slide beside it
     assert len(use) < 2 or new[2]["stills"]["host"] != use[0]                             # and not in the picture that slide 5 has
+    for x, k in zip(slides, (0, 1, 0, 0, 0)):                                            # all in use: anything but the cover's
+        x["stills"] = {"host": use[k % len(use)]}
+    slides[1]["show"] = slides[4]["show"] = "host"
+    slides[4]["stills"] = {"host": use[-1]}
+    assert len(use) != 2 or ce._redesigned(slides, {}, s, True)[2]["stills"]["host"] != use[0]
 
 
 def test_a_drawing_shows_no_figure_that_nobody_said(ce):
@@ -808,3 +813,14 @@ def test_nothing_shows_through_a_closed_outline(ce):
     from app import carousels_draw as d
     middle = lambda **k: (lambda im, pad: im.getpixel((im.width // 2, pad + 59 * 3))[3])(*(lambda p: (d._drawing(p, 1, "", {"shapes": [{"kind": "shape", "points": [[10, 10], [90, 10], [90, 110], [10, 110]]}], **k}), p.done())[1])(d._Pen(300)))  # noqa: E731
     assert middle() == 255 and middle(clear=True) == 0
+
+
+def test_a_look_that_takes_too_long_is_given_up(monkeypatch, tmp_path):
+    import subprocess
+    from app import clip_covers as cc, crossep
+
+    def slow(folder, text, *, limit_s, **_):
+        raise subprocess.TimeoutExpired("claude", limit_s)
+    monkeypatch.setattr(crossep, "ask", slow)
+    with pytest.raises(cc.CoverProblem, match="within 6 minutes"):
+        cc._ask(tmp_path, "x", minutes=6)

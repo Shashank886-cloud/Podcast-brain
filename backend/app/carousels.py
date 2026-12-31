@@ -1145,6 +1145,9 @@ def _stranger(s: dict, slides: list[dict]) -> str:
         shutil.rmtree(d, ignore_errors=True)
 
 
+LOOK_MINUTES = 6                         # the slides are drawn by then, so nobody waits long for a look at them (one once took 17 minutes)
+
+
 def _second_look(cid: str, s: dict, d: Path, got: dict) -> None:
     """Claude sees its slides as they were drawn, once, and puts right what doesn't work."""
     _say(cid, "Claude is looking at the finished slides…")
@@ -1152,7 +1155,7 @@ def _second_look(cid: str, s: dict, d: Path, got: dict) -> None:
     shutil.copy(_drawn(cid, v["n"]) / "overview.jpg", d / "overview.jpg")
     (d / "slides.json").write_text(json.dumps([{k: x for k, x in sl.items() if k != "others"} for sl in v["slides"]], ensure_ascii=False, indent=1), encoding="utf-8")
     c = get(cid)
-    raw = cc._json(cc._ask(d, explainer.LOOK + _stranger(s, v["slides"]) if c.get("explainer") else prompts.LOOK))
+    raw = cc._json(cc._ask(d, explainer.LOOK + _stranger(s, v["slides"]) if c.get("explainer") else prompts.LOOK, minutes=LOOK_MINUTES))
     fixes = raw.get("slides") if isinstance(raw, dict) and not raw.get("good") and isinstance(raw.get("slides"), dict) else {}
     if not fixes:
         return
@@ -1449,8 +1452,8 @@ def _redesigned(slides: list[dict], pieces: dict, s: dict, told: bool) -> list[d
             elif was == "none" and there:                # whoever says it, else whoever is on the slides beside it; in a picture no other slide has
                 say = [p.get("who") for p in x.get("proof") or []] + [slides[k]["show"] for k in (n - 2, n)]
                 who = x["show"] = next((w for w in say if w in there), there[0])
-                shown = {(y.get("stills") or {}).get(who) for y in new if y is not x and y["show"] in (who, "both")}
-                x["stills"] = {who: next((p["id"] for p in use[who] if p["id"] not in shown), use[who][0]["id"])}
+                shown = [((y.get("stills") or {}).get(who), 0 if k == 1 else abs(k - n)) for k, y in enumerate(new, 1) if y is not x and y["show"] in (who, "both")]
+                x["stills"] = {who: max(use[who], key=lambda p: min((far for i, far in shown if i == p["id"]), default=99))["id"]}     # when all are used: the one furthest away, last of all the cover's
             if x["show"] != was:
                 x["stills"] = pictures.facing(x, use)
     return new
@@ -1581,7 +1584,7 @@ def _look_at_designs(cid: str, d: Path, options: list[dict], drawn, tmp: Path, k
     (d / "designs.json").write_text(json.dumps({k: {"name": options[k - 1]["name"], "slides": options[k - 1]["slides"]} for k in own}, ensure_ascii=False), encoding="utf-8")
     _say(cid, "Claude is looking at its own drawings…")
     try:
-        raw = cc._json(cc._ask(d, prompts.DESIGN_LOOK.format(files=", ".join(f"design-{k}.jpg ({options[k - 1]['name']})" for k in own))))
+        raw = cc._json(cc._ask(d, prompts.DESIGN_LOOK.format(files=", ".join(f"design-{k}.jpg ({options[k - 1]['name']})" for k in own)), minutes=LOOK_MINUTES))
     except cc.CoverProblem:                              # they are checked and can be drawn: the look is a bonus
         return
     for k, fixes in (raw.get("fix") if isinstance(raw, dict) and isinstance(raw.get("fix"), dict) else {}).items():

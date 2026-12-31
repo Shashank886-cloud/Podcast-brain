@@ -74,7 +74,18 @@ Answer with one JSON block and nothing after it, in the same shape:
 """ + TOPIC_SHAPE + """
 ```"""
 
-SLIDE_SHAPE = """{{"visual": "what the drawing is and how it changes from the first slide to the last, in one sentence",
+PICTURE = """The picture is a NEW IDEA made for this topic, not a pick from a shelf. The editor, about a carousel called "Put a price on your dream" that got a glass filling up: "You have adjusted yourself to a set of pieces ... you also have to think creatively. What is
+  the best representation of a dream? A cloud that stems from someone's head, and a rupee sign in it. That would make much more sense."
+  Learn the WAY OF THINKING from this, not the cloud: a cloud was right because that topic was a dream. Anger, money, parents or sleep each get their own picture. So, before you look at the list of things:
+  1. Take the one or two words the topic turns on (dream + price; parents + distance; habit + years). What does everybody already see when they hear each of them? A dream is a cloud over a head, a price is a tag, waiting is a queue. Join them in one picture.
+  2. Think of about 6 really different ideas, each in another way: literal (the thing itself), a metaphor (a debt is a stone on somebody's back), a symbol everybody knows, a scene from daily life (a phone on the dinner table), a visual oxymoron: two things that contradict
+     each other in one picture (a locked cage with its door open, a full wallet with a hole, a tiny man with a huge shadow).
+  3. Throw out what a stranger wouldn't get in a second, what needs explaining, and what would fit any other topic just as well. Of the rest, take the one people would point at. It has to be able to CHANGE with the story from slide to slide.
+  Draw it with "drawing" (your own lines and shapes, bold and simple like a road sign: few thick shapes, filled ones for what matters, nothing thinner than width 3; as tall and wide as the sheet allows; a house needs its roof and door, a mountain its snow, a temple its dome), or with "thought", only when the topic itself is a dream or something that goes on inside a head (almost every topic is about what somebody wants: that alone is no reason for a cloud). The other things in the list are
+  ready-made and universal. They are good, and right when one of them says THIS topic better than any idea of yours, or when none of yours can be drawn simply and be recognised. An idea of your own that nobody recognises is worse than a ready-made thing."""
+
+SLIDE_SHAPE = """{{"ideas": ["about 6 pictures you thought of, a few words each"],
+ "visual": "what the drawing is and how it changes from the first slide to the last, in one sentence",
  "slides": [{{"lead": "", "lines": [{{"text": "You work hard.", "yellow": false}}, {{"text": "So why aren't you rich?", "yellow": true}}], "key": false,
    "quote": {{"who": "guest", "words": "in Roman letters: Hindi or English as said, any other language translated to Hindi", "english": "its meaning, or empty when it is English", "from": "copied letter for letter from transcript.txt"}},
    "show": "both", "stills": {{"host": "h1a2b3c", "guest": "g1a2b3c"}},
@@ -89,9 +100,9 @@ SLIDES = """- 6 to 8 slides, usually 7. Slide 1 stops people. The last one says 
 - show: who is on the slide: "both", "host", "guest" or "none". Slide 1 shows both. {host} is on at least one more slide. Show the one whose quote it is.
 - stills: which picture of each person shown. Look at host.jpg and guest.jpg in this folder (each picture has its id above it) and take the expression that fits the words. Never one with closed eyes or a hand over the
   mouth, and a different one on every slide when there are enough. On a slide with both, one looks right and the other looks left, so they face each other.
-- pieces: the drawing. Choose ONE thing that shows this topic at a glance to somebody who doesn't think about it, and let it change from slide to slide, so the drawing alone tells the story: worse and worse until the turn, better
-  and better after it. One piece on a slide is best. Two or three only for a comparison or a row in time. The key slide shows the turn, often as two pieces side by side (before and after). amount is 0 to 1. change is "out", "in" or "".
-  label: 1 to 3 words under it ("Day 30"), or "". Don't take the coins or the head again just because the example has them. The things:
+- pieces: the drawing. {picture}
+  ONE picture goes through the whole carousel and changes from slide to slide, so the drawing alone tells the story: worse and worse until the turn, better and better after it. The same drawing stays recognisable: change one thing in it at a time. One piece on a slide is best. Two or three only for a comparison or a row in time. The key slide shows the turn, often as two pieces side by side (before and after). amount is 0 to 1. change is "out", "in" or "".
+  label: 1 to 3 words under it ("Day 30"), or "" when the picture says it. Don't take the head because the example has it. The things:
 {things}
 - others: for each slide, 3 other main texts in clearly different directions (name says which), the same rules, true to the same quote.
 - directions: 5 other ways the whole carousel could be steered, each with the hook slide 1 would then have."""
@@ -142,13 +153,14 @@ in "pieces". overview.jpg is how they look. transcript.txt is what was said.
 
 The design is the drawing: one thing that shows the topic at a glance and changes from slide to slide, so that the drawing alone tells the story. The words, the people, the quotes and the black and yellow look stay exactly as they are.
 {direction}
-Give {many}, the one that suits this carousel best first. For each:
+Give {many}, the one that suits this carousel best first. {mix}For each:
 - name: 1 to 3 words the editor knows it by ("Staircase", "Empty glass").
 - why: one plain sentence, at most 20 words, why this picture suits what THIS carousel says: what the thing stands for, and what its change shows. Not "it is powerful" or "it looks good".
 - visual: what the drawing is and how it changes from the first slide to the last, in one sentence.
 - slides: the pieces for the slides, by slide number. {where}
-Think of what the slides really claim before you choose: does something grow, run out, get heavy, open, break, come closer? Take the thing that does the same. A stranger must get it in a second, without a clever link. It has to agree with the words on every single slide,
-and never show something nobody said. A design that fits only half of the slides is no design. Take a different thing for each one{other}.
+Think of what the slides really claim and what everybody already sees when they hear its main words before you choose: does something grow, run out, get heavy, open, break, come closer? Take the thing that does the same. A stranger must get it in a second, without a clever link. It has to agree with the words on every single slide,
+and never show something nobody said. A design that fits only half of the slides is no design. Take a different thing for each one{other}. The change from one slide to the next has to be big enough to see, nothing in it comes and goes without a reason, and no word stands on a slide twice.
+Your own "drawing" is bold and simple like a road sign and fills its sheet: few thick shapes, with the one part that makes it unmistakable (a house its door, a mountain its snow, a temple its dome).
 
 A piece is {{"thing": ..., "amount": 0 to 1, "change": "out", "in" or "", "label": "1 to 3 words under it, or empty"}}. One piece on a slide is best. Two or three only for a comparison or a row in time; the all yellow slide ("key") often shows before and after with two. Letters inside a "drawing" need room on both sides: about 5 letters of size 18 fill half of the sheet. The things:
 {things}
@@ -171,12 +183,13 @@ The editor says what they want, in their own words, maybe in Hinglish. Every des
 DESIGN_LOOK = """You drew these designs for a carousel yourself, from lines and shapes: {files}. Look at each picture as a stranger on a phone would. designs.json has their pieces, by design and slide number. Check every slide:
 1. Can one tell at once what the drawing is?
 2. Do letters or lines run over an edge, over each other, or out of the thing they belong in?
-3. Does it agree with the words on that slide, and does it change in the right direction?
+3. Does it agree with the words on that slide, and does it change in the right direction? Does a part of it come and go without a reason?
+4. Does it show a figure nobody said, or the same word twice?
 
 Change only what fails. Answer with one JSON block: {{"good": true}} when nothing does, else {{"good": false, "fix": {{"1": {{"7": [<all pieces of slide 7 of design 1 again, with your change>]}}}}}}."""
 
 LOOK = """Look at overview.jpg in this folder: the carousel you wrote, as it was drawn. slides.json is what it was drawn from, and transcript.txt what is said. The picture after your last slide, with only the logo and the usernames, is always the same: leave it out of this. Look at it as a stranger on a phone would, then check:
-1. Does the drawing on each slide say at a glance what the words say? Does it change in the right direction?
+1. Does the drawing on each slide say at a glance what the words say? Can a stranger tell in a second what it is? Do letters or lines run over an edge or each other? Does it change in the right direction? A drawing of your own that isn't recognised gets simpler, bolder shapes on every slide it is on; if that doesn't save it, take a ready-made thing on all of them.
 2. Does the expression fit the words? Closed eyes, a hand over the mouth, somebody cut in half, or a head or hand smeared by movement: take another still (host.jpg, guest.jpg).
 3. On slide 1, do the two look at each other?
 4. Compare every quote with its "from": the same words in Roman letters, nothing added, the right person. Punjabi or any other regional language has to stand there in simple Hindi, or in English, with the same meaning. Is the English what it means? Does it end as a whole thought? If it breaks off halfway, take the words that finish it, or another real line.

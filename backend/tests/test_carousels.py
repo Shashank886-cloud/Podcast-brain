@@ -732,9 +732,79 @@ def test_claude_looks_at_what_it_drew_itself(ce):
     c = made(ce)
     own = designs("drawing")
     for ps in own["designs"][0]["slides"].values():
-        ps[0]["shapes"] = [{"kind": "text", "text": "50 CR", "points": [[50, 60]], "size": 60}]
-    better = [{"thing": "drawing", "amount": 1, "shapes": [{"kind": "text", "text": "50 CR", "points": [[50, 60]], "size": 14}]}]
+        ps[0]["shapes"] = [{"kind": "text", "text": "20 CR", "points": [[50, 60]], "size": 60}]
+    better = [{"thing": "drawing", "amount": 1, "shapes": [{"kind": "text", "text": "20 CR", "points": [[50, 60]], "size": 14}]}]
     ce.answers += [own, {"good": False, "fix": {"1": {"4": better, "9": better}, "7": {"1": better}}}]
     ce.design(c["id"], background=False)
     got = ce.get(c["id"])["designs"]["options"][0]["slides"]
     assert "design-1.jpg" in ce.asked[-1] and got["4"] == better and got["3"][0]["shapes"][0]["size"] == 60 and len(got) == 5
+
+
+def test_a_thought_rises_from_the_head_of_whoever_is_there(ce, tmp_path):
+    from app import carousels_draw as d
+    read(ce)
+    s = ce.load()["sources"][0]
+    cloud = lambda **k: [{"thing": "thought", "amount": 0, "text": "₹", **k}]  # noqa: E731
+    slides = [slide(show="both", stills={"host": "h0", "guest": "g1"}, pieces=cloud()), slide(show="guest", stills={"guest": "g1"}, pieces=cloud()), slide(show="host", stills={"host": "h0"}, pieces=cloud()),
+              slide(key=True, pieces=cloud(amount=1)), slide(show="none", pieces=cloud())]
+    d.draw(slides, ce._stills(s), {"host": "H", "guest": "G"}, tmp_path)
+
+    def yellow(n, box):
+        return sum(1 for p in Image.open(tmp_path / f"slide_{n}.png").convert("RGB").crop(box).get_flattened_data() if abs(p[0] - 240) + abs(p[1] - 192) + abs(p[2] - 47) < 30)
+    assert yellow(2, (560, 130, 1040, 440)) > 3000 > yellow(2, (560, 520, 1040, 760))         # beside the head, not down where the other drawings stand
+    assert yellow(3, (40, 130, 520, 440)) > 3000 and yellow(1, (380, 110, 700, 330)) > 2000
+    assert d.drawable({"thing": "thought", "text": "far too long"}) and d.drawable({"thing": "thought"}) and not d.drawable({"thing": "thought", "text": "50 CR"})
+
+
+def test_the_first_design_starts_from_a_new_picture(ce):
+    made(ce)
+    text = next(t for t in ce.asked if t.startswith("You write one Instagram carousel"))
+    assert "NEW IDEA made for this topic" in text and "visual oxymoron" in text and "a glass filled to amount" in text         # and the ready-made things stay
+    assert "newest other carousels" not in text
+
+
+def test_a_picture_does_not_come_back_in_the_next_carousel(ce):
+    s = read(ce)
+    ce.answers.append(deck("You work hard."))
+    ce.make(s["id"], s["topics"][0]["id"], background=False)
+    first = ce.load()["carousels"][0]
+    assert "a head" in ce._used_pictures("another") and ce._used_pictures(first["id"]) == ""         # its own picture may stay
+
+
+def test_whoever_tells_it_comes_back_when_a_drawing_goes(ce):
+    explained(ce)
+    s = ce.load()["sources"][0]
+    use = [p["id"] for p in s["stills"]["host"]]
+    slides = [{"lines": [], "key": False, "show": w, "stills": {}, "pieces": p, "proof": f} for w, p, f in
+              (("both", [], []), ("guest", [], []), ("none", [{"thing": "coins"}], [{"who": "host"}]), ("none", [{"thing": "coins"}], []), ("host", [], []))]
+    slides[4]["stills"] = {"host": use[0]}
+    new = ce._redesigned(slides, {"2": [{"thing": "plant", "amount": 1}]}, s, True)
+    assert [x["show"] for x in new] == ["both", "none", "host", "host", "host"]          # by its proof, then by the slide beside it
+    assert len(use) < 2 or new[2]["stills"]["host"] != use[0]                             # and not in the picture that slide 5 has
+
+
+def test_a_drawing_shows_no_figure_that_nobody_said(ce):
+    known = ce._figures("He wants 5,000 crore. Uske paas 50 hazaar the")
+    draw = lambda t: [{"thing": "drawing", "shapes": [{"kind": "text", "text": t, "points": [[50, 50]]}]}]  # noqa: E731
+    assert "10000" in ce._made_up(draw("10,000"), known) and "nobody" in ce._made_up([{"thing": "steps", "label": "Rs 700"}], known)
+    assert not any(ce._made_up(draw(t), known) for t in ("5000 CR", "50,000", "Day 30", "10 min", "?"))
+    s, d = read(ce), deck()
+    d["slides"][1]["pieces"] = draw("10,000")
+    assert any("nobody says 10000" in b for b in ce.check_slides(d, ce.get(s["id"]), [{"text": "x"}])[1])
+
+
+def test_own_directions_and_recommended_designs_stand_side_by_side(ce):
+    c = made(ce)
+    ce.answers += [designs("plant", "steps"), designs("glass"), designs("battery")]
+    ce.design(c["id"], background=False)
+    ce.design(c["id"], "a glass of water", background=False)
+    got = ce.status()["guests"][0]["carousels"][0]["designs"]["options"]
+    assert [(o["name"], o["direction"]) for o in got] == [("Glass", "a glass of water"), ("Plant", ""), ("Steps", "")] and all(ce.file_path(f) for o in got for f in o["files"])
+    ce.design(c["id"], background=False)
+    assert [o["name"] for o in ce.status()["guests"][0]["carousels"][0]["designs"]["options"]] == ["Battery", "Glass"]
+
+
+def test_nothing_shows_through_a_closed_outline(ce):
+    from app import carousels_draw as d
+    middle = lambda **k: (lambda im, pad: im.getpixel((im.width // 2, pad + 59 * 3))[3])(*(lambda p: (d._drawing(p, 1, "", {"shapes": [{"kind": "shape", "points": [[10, 10], [90, 10], [90, 110], [10, 110]]}], **k}), p.done())[1])(d._Pen(300)))  # noqa: E731
+    assert middle() == 255 and middle(clear=True) == 0

@@ -360,6 +360,19 @@ function EditDesign({ c, act, onClose }: { c: R; act: Act; onClose: () => void }
   const [own, setOwn] = useState('')
   const g = c.designs as R | undefined
   const url = `/api/carousels/${c.id}/design`
+  const options = ((g?.options ?? []) as R[]).map((o, i): R => ({ ...o, i }))
+  const list = (some: R[], best: boolean) => (
+    <ul className="grid gap-2.5">{some.map((o, k) => (
+      <li key={o.files[0]}><button type="button" disabled={act.busy || o.used} aria-pressed={o.used} onClick={() => act.run(url, { use: o.i })} className={`w-full rounded-xl border p-3 text-left disabled:cursor-default ${o.used ? 'border-accent' : 'border-line hover:border-accent disabled:opacity-50'}`}>
+        <span className="flex flex-wrap items-center gap-2"><span className="text-[15px] font-bold">{o.name}</span>
+          {best && k === 0 && <span className="rounded-full bg-info-bg px-2 py-0.5 text-[12px] font-semibold text-info-fg">Suits it best</span>}
+          {o.used && <span className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-muted"><Check size={13} aria-hidden />On your slides now</span>}</span>
+        <span className="mt-0.5 block text-[13px] text-muted">{o.why}</span>
+        <span className="mt-2 grid grid-cols-3 gap-1.5">{(o.files as string[]).map((f) => <img key={f} src={fileUrl(f)} alt="" className="w-full rounded-md" />)}</span>
+      </button></li>
+    ))}</ul>
+  )
+  const asked = options.filter((o) => o.direction), found = options.filter((o) => !o.direction)
   return (
     <div className="rounded-2xl border border-line p-4" data-testid="edit-design">
       <div className="mb-1 flex items-center justify-between gap-2">
@@ -368,18 +381,10 @@ function EditDesign({ c, act, onClose }: { c: R; act: Act; onClose: () => void }
       </div>
       <p className="mb-3 text-[13px] text-muted">Only the drawing changes. The words, people and quotes stay.</p>
       {g && <>
-        {g.direction && <p className="mb-2 text-[13px]"><span className="font-semibold">Your direction:</span> {g.direction}</p>}
         {g.note && <p className="mb-2 rounded-xl bg-warn-bg px-3 py-2 text-[13px] text-warn-fg">{g.note}</p>}
         {g.now?.why && <p className="mb-3 text-[13px]"><span className="font-semibold">The design it has now{g.now.best ? ' still suits it best' : ''}:</span> {g.now.why}</p>}
-        <ul className="grid gap-2.5">{(g.options as R[]).map((o, i) => (
-          <li key={o.files[0]}><button type="button" disabled={act.busy || o.used} aria-pressed={o.used} onClick={() => act.run(url, { use: i })} className={`w-full rounded-xl border p-3 text-left disabled:cursor-default ${o.used ? 'border-accent' : 'border-line hover:border-accent disabled:opacity-50'}`}>
-            <span className="flex flex-wrap items-center gap-2"><span className="text-[15px] font-bold">{o.name}</span>
-              {i === 0 && !g.direction && !g.now?.best && <span className="rounded-full bg-info-bg px-2 py-0.5 text-[12px] font-semibold text-info-fg">Suits it best</span>}
-              {o.used && <span className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-muted"><Check size={13} aria-hidden />On your slides now</span>}</span>
-            <span className="mt-0.5 block text-[13px] text-muted">{o.why}</span>
-            <span className="mt-2 grid grid-cols-3 gap-1.5">{(o.files as string[]).map((f) => <img key={f} src={fileUrl(f)} alt="" className="w-full rounded-md" />)}</span>
-          </button></li>
-        ))}</ul>
+        {asked.length > 0 && <><p className="mb-2 text-[13px]"><span className="font-semibold">Your direction:</span> {asked[0].direction}</p>{list(asked, false)}</>}
+        {found.length > 0 && <>{asked.length > 0 && <p className="mb-2 mt-4 text-[13px] font-semibold">Recommended</p>}{list(found, !g.now?.best)}</>}
       </>}
       <form className="mt-3 flex gap-1.5" onSubmit={(e) => { e.preventDefault(); void act.run(url, { direction: own }) }}>
         <input aria-label="A direction for the design" value={own} maxLength={500} onChange={(e) => setOwn(e.target.value)} placeholder="Your own design direction: show it as a mountain" className={`${field} min-w-0 flex-1`} />

@@ -764,7 +764,6 @@ class _Page(explainer._Page):
             to_head, to_loose = (cv2.distanceTransform((~m).astype("uint8"), cv2.DIST_L2, 5) if m.any() else np.full(m.shape, 1e6) for m in (parts == head, big[parts]))
             loose = (to_loose < to_head) | (whole <= 150) & (to_head > 14) & (to_loose < 60)      # with its soft edge, and what is faint between it and the body
             loose[fy0:fy1, fx0:fx1] = False
-            loose[max(0, round((fy - fh / 2) * h)):max(0, round((fy + fh) * h)), max(0, round((fx - fw / 2) * w)):max(0, round((fx + fw * 1.5) * w))] = False      # never at the head: thin glasses are faint too
             a[loose] = 0
         im.putalpha(Image.fromarray(a.astype("uint8")))
         own = Image.new("RGBA", (cd.W, cd.H), (0, 0, 0, 0))

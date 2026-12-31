@@ -122,6 +122,20 @@ def test_thumbnails_need_no_pictures_from_the_video(co, monkeypatch):
     assert c["status"] == "ready" and len(c["slides"][0]["pics"]) == 2 and all(p.startswith("f") for x in c["slides"][:-1] for p in x["pics"])
 
 
+def test_thumbnails_stay_thumbnails_when_there_are_photos_too(co):
+    read(co.ce, guest="Dr. X")
+    k = started(co, (LINK, B), look="thumb")
+    c = co.make(k["id"], [m["id"] for m in k["moments"]], background=False)["compilations"][0]["carousels"][0]
+    assert all(p.startswith("f") for x in c["slides"][:5] for p in x["pics"])      # slide 1 and all four moments
+
+
+def test_no_thumbnail_slips_in_among_guest_photos(co):
+    co.found = [moment(i) for i in (2, 3, 4, 5)]
+    k = started(co)
+    c = co.make(k["id"], [m["id"] for m in k["moments"]], background=False)["compilations"][0]["carousels"][0]
+    assert not any(p.startswith("f") for x in c["slides"][:-1] for p in x["pics"])      # two photos each, five places
+
+
 def test_a_podcast_without_a_thumbnail_asks_for_a_picture(co, monkeypatch):
     monkeypatch.setattr(co, "fetch_thumbnail", lambda vid: None if vid[0] == "B" else jpg())
     k = started(co, look="thumb")

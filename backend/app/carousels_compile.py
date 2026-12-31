@@ -443,24 +443,27 @@ def _choice(s: dict, who: str, look: str) -> list[str]:
     flat = s.get("flat") or []
     stills = [x["id"] for x in (pictures.usable(s.get("stills") or {}).get(who) or [])]
     own, thumb = [x["id"] for x in flat if x["kind"] == "own"], [x["id"] for x in flat if x["kind"] == "thumb"]
-    return own + (thumb + stills if look == "thumb" else stills + thumb)
+    return own + (thumb + stills if look == "thumb" else stills or thumb)      # rather a photo twice than a thumbnail among the photos
 
 
 def _pictures(slides: list[dict], sources: list[dict], look: str, wished: dict | None = None) -> None:
-    """Puts the pictures on slides that have none yet. No picture twice, as long as there are others."""
+    """Puts the pictures on slides that have none yet. No photo twice, as long as there are others. A thumbnail is always the podcast's thumbnail, however often it comes."""
     by, used = {s["id"]: s for s in sources}, set()
+
+    def fresh(can: list[str]) -> list[str]:
+        return [can[0] if look == "thumb" else next((p for p in can if p not in used), can[0])] if can else []
     for x in slides:
         if x["role"] != "moment" or x["pics"]:
             continue
         can = _choice(by[x["sid"]], x["quote"]["who"] if x["quote"] else "guest", look)
         want = (wished or {}).get(x["mid"])
-        x["pics"] = [want] if want in can and want not in used and look == "guest" else [next((p for p in can if p not in used), can[0])] if can else []
+        x["pics"] = [want] if want in can and want not in used and look == "guest" else fresh(can)
         used.update(x["pics"])
     order = list(dict.fromkeys(x["sid"] for x in slides if x["role"] == "moment"))
     host = [p["id"] for s in sources for p in pictures.usable(s.get("stills") or {}).get("host") or [] if p["id"] not in used]
     for x in slides:
         if x["role"] == "cover" and not x["pics"]:
-            each = [next((p for p in can if p not in used), can[0]) for can in (_choice(by[sid], "guest", look) for sid in order) if can]
+            each = [p for sid in order for p in fresh(_choice(by[sid], "guest", look))]
             x["pics"] = ([*each[:len(each) // 2], host[0], *each[len(each) // 2:]] if look == "guest" and host else each)[:9]
         if x["role"] == "save" and not x["pics"]:
             x["pics"] = host[-1:]
@@ -677,13 +680,28 @@ class _Page(explainer._Page):
         self.put(0, lines, L, y, size, "ExtraBold", 1.24)
         self.strip.caps(f"THE {self.strip.names['host']} PODCAST".upper(), L + 11, 1190, 31, cd.BLACK, WIDE - 90, "SemiBold", box=cd.YELLOW)
 
+    def told(self, t: str | None, size: int, weight: str) -> list[str]:
+        """A quote in lines, none of them with one word alone at the end."""
+        if not t:
+            return []
+        t, wide = "“" + cc.curly(t).strip("“”\"") + "”", WIDE - 30
+        best = self.strip.wrap(t, size, weight, wide)
+        for k in range(1, 9):
+            if len(best) < 3 or " " in best[-1]:
+                return best
+            other = self.strip.wrap(t, size, weight, wide * (1 - k / 25))
+            if len(other) > len(best):
+                break
+            best = other
+        return best
+
     def moment(self, i: int, s: dict) -> None:
         """The picture, its number and whose it is, the learning, and the real words."""
         head, big = self.heading(s, 74, 50, 280, False)
         q = s["quote"] or {}
         size = 36
-        said = self.strip.wrap("“" + cc.curly(q["words"]).strip("“”\"") + "”", size, "SemiBold", WIDE - 30) if q.get("words") else []
-        means = self.strip.wrap("“" + cc.curly(q["english"]).strip("“”\"") + "”", 31, "Medium", WIDE - 30) if q.get("english") else []
+        said = self.told(q.get("words"), size, "SemiBold")
+        means = self.told(q.get("english"), 31, "Medium")
         quote = len(said) * 48 + len(means) * 43 + 34 if said else 0
         text = 84 + len(head) * round(big * 1.22) + (26 + quote if quote else 0)
         ps, free = self.on(s)[:1], FLOOR - TOP - text - 46

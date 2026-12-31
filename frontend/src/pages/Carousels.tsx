@@ -565,7 +565,7 @@ function Compile({ d }: { d: R }) {
         <CalendarHeart size={22} aria-hidden className="shrink-0 text-accent" />
         <div className="min-w-[220px] flex-1"><p className="text-[15.5px] font-bold">Best learnings of the month</p><p className="text-[13px] text-muted">One carousel from all of the month's podcasts. You only add the links.</p></div>
         <Link to="/carousels/compilations?new=month" className={primary}><Sparkles size={15} aria-hidden />Make this month's</Link>
-        <Link to="/carousels/compilations" className={btn}><Layers size={14} aria-hidden />{d.compiling ? 'Compilations: working…' : 'All compilations'}</Link>
+        <Link to="/carousels/compilations" className={btn}><Layers size={14} aria-hidden />{d.compiling ? 'Compilation carousels: working…' : 'Compilation carousels'}</Link>
       </div>
     </Card>
   )

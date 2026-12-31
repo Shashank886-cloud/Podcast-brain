@@ -179,16 +179,16 @@ export default function CarouselCompilations() {
   const [adding, setAdding] = useState(asked.has('new'))
   const q = useQuery({ queryKey: [...KEY, 'compilations'], queryFn: () => get<R>('/api/carousels/compilations'), refetchInterval: (x) => (x.state.data?.busy ? 2000 : false) })
   if (q.isLoading) return <Loading what="Reading the compilations" />
-  if (q.error) return <ErrorBox error={q.error} what="the compilations" />
+  if (q.error) return <ErrorBox error={q.error} what="the compilation carousels" />
   const d = q.data as R
   const all = d.compilations as R[]
   return (
     <div>
-      <PageHeader title="Compilations" sub="One carousel from several podcasts. Add the links, say what you want, tick the moments you like, and get finished Instagram slides." />
+      <PageHeader title="Compilation carousels" sub="One carousel from several podcasts. Add the links, say what you want, tick the moments you like, and get finished Instagram slides." />
       <div className="mb-4 flex flex-wrap gap-2"><Link to="/carousels" className={btn}><ArrowLeft size={14} aria-hidden />Carousel Engine</Link>
         {all.length > 0 && !adding && <button type="button" onClick={() => setAdding(true)} className={btn}><Plus size={14} aria-hidden />New compilation</button>}</div>
       {(adding || !all.length) && <New most={d.podcasts} onDone={() => setAdding(false)} />}
-      {all.length > 0 ? <><H2>Your compilations</H2><p className="mb-3 text-[13px] text-muted">Finished slides are also on this computer: {d.saved}</p>{all.map((k, i) => <Compilation key={k.id} k={k} d={d} first={i === 0} />)}</> : <Empty title="No compilations yet." next="Everything you make from several podcasts is kept here." />}
+      {all.length > 0 ? <><H2>Made so far</H2><p className="mb-3 text-[13px] text-muted">Finished slides are also on this computer: {d.saved}</p>{all.map((k, i) => <Compilation key={k.id} k={k} d={d} first={i === 0} />)}</> : <Empty title="No compilations yet." next="Everything you make from several podcasts is kept here." />}
     </div>
   )
 }

@@ -655,3 +655,86 @@ def test_a_stranger_reads_only_the_words(ce):
     assert "swipe" not in ex.stumbled({"first": "x", "feels": "curious", "obvious": "x"}, [])               # facts are stated straight, no surprise needed
     assert "did not make them swipe" not in ex.stumbled({"first": "x", "feels": "surprised", "obvious": "x"}, [])
     assert ex.stumbled({"first": "", "unclear": {}}, []) == "" == ex.stumbled(None, [])
+
+
+def designs(*things, n=5, **kw):
+    one = lambda t: {"name": t.title(), "why": f"The {t} grows with every step.", "visual": t, "slides": {str(k): [{"thing": t, "amount": k / n, "label": f"Day {k}"}] for k in range(1, n + 1)}}  # noqa: E731
+    return {"now": "The head shows the thought.", "now_best": False, "designs": [one(t) for t in things], "note": "", **kw}
+
+
+def test_edit_design_offers_designs_and_changes_only_the_drawing(ce):
+    c = made(ce)
+    ce.answers.append(designs("plant", "steps", "glass", "battery"))
+    now = ce.design(c["id"], background=False)["guests"][0]["carousels"][0]
+    got = now["designs"]
+    assert [o["name"] for o in got["options"]] == ["Plant", "Steps", "Glass", "Battery"] and all(len(o["files"]) == 3 and ce.file_path(o["files"][0]) for o in got["options"])
+    assert got["now"]["why"] and len(now["versions"]) == 1 and now["slides"][0]["pieces"][0]["thing"] == "head"     # only shown so far
+    now = ce.use_design(c["id"], 1)["guests"][0]["carousels"][0]
+    assert all(x["pieces"][0]["thing"] == "steps" for x in now["slides"][:-1]) and now["designs"]["options"][1]["used"] and not now["designs"]["now"]
+    same = lambda x: [(s["lines"], s.get("quote"), s["show"], s.get("stills")) for s in x["slides"]]  # noqa: E731
+    assert same(now) == same(c) and now["versions"][-1]["why"] == "Design: Steps"
+    assert ce.go_to(c["id"], 1)["guests"][0]["carousels"][0]["slides"][0]["pieces"][0]["thing"] == "head"
+    from app import clip_covers_learning as learning
+    assert "Changed the design from head to Steps" in " ".join(x["what"] for x in learning.load(ce.book())["choices"])
+
+
+def test_a_design_direction_reaches_claude_and_a_bad_design_is_put_right(ce):
+    c = made(ce)
+    broken = designs("steps", "plant")
+    broken["designs"][0]["slides"].pop("3")
+    broken["designs"][1]["slides"]["2"] = [{"thing": "rocket", "amount": 1}]
+    ce.answers += [broken, designs("steps", note="The colours stay as they are.")]
+    now = ce.design(c["id"], "show it as a mountain, in blue", background=False)["guests"][0]["carousels"][0]["designs"]
+    assert "show it as a mountain, in blue" in ce.asked[-2] and "3 has none" in ce.asked[-1] and "rocket" in ce.asked[-1]
+    assert [o["name"] for o in now["options"]] == ["Steps"] and now["note"] == "The colours stay as they are."
+
+
+def test_the_same_drawing_is_not_a_new_design(ce):
+    c = made(ce)
+    ce.answers += [designs("head", "plant", "plant")] * 2
+    assert [o["name"] for o in ce.design(c["id"], background=False)["guests"][0]["carousels"][0]["designs"]["options"]] == ["Plant"]
+
+
+def test_no_design_leaves_everything_as_it_was(ce):
+    c = made(ce)
+    ce.answers += [{"designs": []}] * 2
+    now = ce.design(c["id"], background=False)["guests"][0]["carousels"][0]
+    assert now["status"] == "ready" and now["trouble"] and "no design" in now["message"] and "designs" not in now
+    with pytest.raises(ce.CarouselProblem, match="isn't there"):
+        ce.use_design(c["id"], 0)
+
+
+def test_new_words_everywhere_make_the_old_designs_go(ce):
+    c = made(ce)
+    ce.answers.append(designs("plant"))
+    ce.design(c["id"], background=False)
+    ce.type_words(c["id"], 2, lines=[{"text": "Gone by day 20.", "yellow": True}])
+    assert ce.status()["guests"][0]["carousels"][0]["designs"]                     # one slide's words: they still fit
+    other = deck("Your mind spends first.")
+    for k, x in enumerate(other["slides"][1:]):
+        x["lines"][0]["text"] = f"Other words {k}."
+    ce.answers.append(other)
+    ce.steer(c["id"], "mindset", background=False)
+    assert "designs" not in ce.use_draft(c["id"])["guests"][0]["carousels"][0]
+
+
+def test_a_design_on_an_explainer_takes_the_place_of_a_person_and_gives_it_back(ce):
+    explained(ce)
+    slides = [{"lines": [], "key": False, "show": w, "stills": {}, "pieces": p} for w, p in (("both", []), ("none", [{"thing": "coins"}]), ("guest", []), ("host", []), ("guest", []))]
+    new = ce._redesigned(slides, {"3": [{"thing": "plant", "amount": 1}]}, ce.load()["sources"][0], True)
+    assert [x["show"] for x in new] == ["both", "guest", "none", "host", "guest"] and new[1]["stills"]["guest"]
+    raw = {"designs": [{"name": "Plant", "why": "It grows.", "slides": {"3": [{"thing": "plant", "amount": 1}]}}]}
+    assert len(ce.check_designs(raw, slides, True, False)[0]) == 1
+    assert not ce.check_designs({"designs": [{**raw["designs"][0], "slides": {}}]}, slides, True, False)[0]
+
+
+def test_claude_looks_at_what_it_drew_itself(ce):
+    c = made(ce)
+    own = designs("drawing")
+    for ps in own["designs"][0]["slides"].values():
+        ps[0]["shapes"] = [{"kind": "text", "text": "50 CR", "points": [[50, 60]], "size": 60}]
+    better = [{"thing": "drawing", "amount": 1, "shapes": [{"kind": "text", "text": "50 CR", "points": [[50, 60]], "size": 14}]}]
+    ce.answers += [own, {"good": False, "fix": {"1": {"4": better, "9": better}, "7": {"1": better}}}]
+    ce.design(c["id"], background=False)
+    got = ce.get(c["id"])["designs"]["options"][0]["slides"]
+    assert "design-1.jpg" in ce.asked[-1] and got["4"] == better and got["3"][0]["shapes"][0]["size"] == 60 and len(got) == 5

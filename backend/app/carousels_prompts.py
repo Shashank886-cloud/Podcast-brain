@@ -137,6 +137,44 @@ Answer with one JSON block and nothing after it:
 {{"texts": [{{"name": "2 or 3 words: what this one does", "lines": [{{"text": "...", "yellow": true}}]}}], "note": "empty, or one short sentence when the direction can't be followed truthfully"}}
 ```"""
 
+DESIGN = """You choose the drawing for an Instagram carousel of {host}'s podcast. The carousel exists. Its editor wants to see other designs for it. Read rules.md in this folder first, then now.json: the slides as they are, with the drawing they have now
+in "pieces". overview.jpg is how they look. transcript.txt is what was said.
+
+The design is the drawing: one thing that shows the topic at a glance and changes from slide to slide, so that the drawing alone tells the story. The words, the people, the quotes and the black and yellow look stay exactly as they are.
+{direction}
+Give {many}, the one that suits this carousel best first. For each:
+- name: 1 to 3 words the editor knows it by ("Staircase", "Empty glass").
+- why: one plain sentence, at most 20 words, why this picture suits what THIS carousel says: what the thing stands for, and what its change shows. Not "it is powerful" or "it looks good".
+- visual: what the drawing is and how it changes from the first slide to the last, in one sentence.
+- slides: the pieces for the slides, by slide number. {where}
+Think of what the slides really claim before you choose: does something grow, run out, get heavy, open, break, come closer? Take the thing that does the same. A stranger must get it in a second, without a clever link. It has to agree with the words on every single slide,
+and never show something nobody said. A design that fits only half of the slides is no design. Take a different thing for each one{other}.
+
+A piece is {{"thing": ..., "amount": 0 to 1, "change": "out", "in" or "", "label": "1 to 3 words under it, or empty"}}. One piece on a slide is best. Two or three only for a comparison or a row in time; the all yellow slide ("key") often shows before and after with two. Letters inside a "drawing" need room on both sides: about 5 letters of size 18 fill half of the sheet. The things:
+{things}
+
+- now: why the drawing it has now suits the carousel, or where it falls short, in one honest sentence. now_best: true when it still suits better than all of yours.
+- note: empty, or one short sentence for the editor when something they ask for isn't possible: the colours, the letters, the people and the places of things on a slide are the same in every carousel and can't be changed here.
+{learned}
+Answer with one JSON block and nothing after it:
+```json
+{{"now": "...", "now_best": false, "designs": [{{"name": "Staircase", "why": "...", "visual": "...", "slides": {{"1": [{{"thing": "steps", "amount": 0.1, "change": "", "label": "Today"}}], "2": [...]}}}}], "note": ""}}
+```"""
+
+DESIGN_ASKED = """
+The editor says what they want, in their own words, maybe in Hinglish. Every design you give follows it. When none of the things is what they ask for, draw it with "drawing":
+<direction>
+{asked}
+</direction>
+"""
+
+DESIGN_LOOK = """You drew these designs for a carousel yourself, from lines and shapes: {files}. Look at each picture as a stranger on a phone would. designs.json has their pieces, by design and slide number. Check every slide:
+1. Can one tell at once what the drawing is?
+2. Do letters or lines run over an edge, over each other, or out of the thing they belong in?
+3. Does it agree with the words on that slide, and does it change in the right direction?
+
+Change only what fails. Answer with one JSON block: {{"good": true}} when nothing does, else {{"good": false, "fix": {{"1": {{"7": [<all pieces of slide 7 of design 1 again, with your change>]}}}}}}."""
+
 LOOK = """Look at overview.jpg in this folder: the carousel you wrote, as it was drawn. slides.json is what it was drawn from, and transcript.txt what is said. The picture after your last slide, with only the logo and the usernames, is always the same: leave it out of this. Look at it as a stranger on a phone would, then check:
 1. Does the drawing on each slide say at a glance what the words say? Does it change in the right direction?
 2. Does the expression fit the words? Closed eyes, a hand over the mouth, somebody cut in half, or a head or hand smeared by movement: take another still (host.jpg, guest.jpg).

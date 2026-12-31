@@ -1,7 +1,8 @@
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, CheckCircle2, CircleAlert, Film, Layers, Plus, Users } from 'lucide-react'
-import { useEpisodes, useTodo, type EpisodeSummary } from '../api'
+import { get, useEpisodes, useTodo, type EpisodeSummary, type R } from '../api'
 import { useExpert } from '../mode'
 import { Card, Empty, ErrorBox, IdChip, Loading, Status } from '../ui'
 import { plain } from '../labels'
@@ -145,13 +146,15 @@ export default function Home() {
   const eps = useEpisodes()
   const expert = useExpert()
   const first = eps.data?.[0]
+  const me = useQuery({ queryKey: ['health'], queryFn: () => get<R>('/api/health') })
+  const name = String(me.data?.editor || '').trim().split(/\s+/)[0]
   const [notice, setNotice] = useState<{ msg: string; ep: string } | null>(null)
   return (
     <div>
       <section className="relative mb-8 overflow-hidden rounded-3xl border border-line bg-surface px-8 py-8">
         <div className="pointer-events-none absolute -right-6 top-0 h-full w-[44%] opacity-90"><Wave /></div>
         <div className="relative max-w-[560px]">
-          <div className="text-[14px] text-muted">{greeting()}, Shashank</div>
+          <div className="text-[14px] text-muted">{greeting()}{name && `, ${name}`}</div>
           <h1 className="mt-1 font-display text-[34px] font-extrabold leading-tight tracking-tight">What are we creating today?</h1>
           <p className="mt-1.5 text-[14.5px] text-muted">{expert ? 'Every number on these screens comes straight from the workspace and the toolkit.' : 'Open an episode to see what needs you, in plain words.'}</p>
           <div className="mt-6 grid gap-3">

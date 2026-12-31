@@ -19,7 +19,7 @@ function month(): string {
 const PRESETS: { key: string; name: string; brief: () => string; look: string }[] = [
   { key: 'month', name: 'Best learnings of the month', brief: () => `The best learnings from our podcasts in ${month()}`, look: 'guest' },
   { key: 'topic', name: 'One topic, many guests', brief: () => 'What each of these guests says about money', look: 'guest' },
-  { key: 'year', name: 'Best of the year', brief: () => `The best learning from each of our podcasts in ${new Date().getFullYear()}`, look: 'thumb' },
+  { key: 'year', name: 'Best of the year', brief: () => `The best learning from each of our podcasts in ${new Date().getFullYear()}`, look: 'trio' },
 ]
 
 function New({ most, onDone }: { most: number; onDone: () => void }) {
@@ -62,8 +62,8 @@ function New({ most, onDone }: { most: number; onDone: () => void }) {
         <div className="mt-1.5 flex flex-wrap gap-1.5">{PRESETS.map((p) => <button key={p.key} type="button" onClick={() => { setBrief(p.brief()); setLook(p.look) }} className="rounded-full border border-line px-3 py-1 text-[13px] font-semibold hover:border-accent">{p.name}</button>)}</div>
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <span className="text-[13.5px] font-semibold">Pictures</span>
-          <Choice label="Pictures" value={look} onPick={setLook} options={[['guest', 'Guest photos'], ['thumb', 'Episode thumbnails']]} />
-          <span className="text-[13px] text-muted">{look === 'guest' ? 'Taken from the videos.' : 'From YouTube. For a Google Drive video you add the thumbnail yourself.'} You can change each one later.</span>
+          <Choice label="Pictures" value={look} onPick={setLook} options={[['guest', 'Guest photos'], ['thumb', 'Episode thumbnails'], ['trio', 'Guest, Himeesh and thumbnail']]} />
+          <span className="text-[13px] text-muted">{look === 'guest' ? 'Taken from the videos.' : look === 'trio' ? 'The guest on the left, Himeesh on the right, the thumbnail between them. For a Google Drive video you add the thumbnail yourself.' : 'From YouTube. For a Google Drive video you add the thumbnail yourself.'} You can change each one later.</span>
         </div>
         <button type="submit" disabled={act.busy || (full.length < 2 && !folder)} className={`${primary} mt-4`}><Search size={15} aria-hidden />Find the best moments</button>
         <Problem text={act.err} />
@@ -76,7 +76,7 @@ function Podcast({ k, p, busy }: { k: R; p: R; busy: boolean }) {
   const act = useAct()
   const [name, setName] = useState<string | null>(null)
   const url = `/api/carousels/compilations/${k.id}/podcasts/${p.id}`
-  const pic = (p.pictures as R[]).find((q) => (k.look === 'thumb' ? q.kind === 'thumb' || q.kind === 'own' : q.kind === 'guest')) || (p.pictures as R[])[0]
+  const pic = (p.pictures as R[]).find((q) => (k.look !== 'guest' ? q.kind === 'thumb' || q.kind === 'own' : q.kind === 'guest')) || (p.pictures as R[])[0]
   return (
     <li className="flex flex-wrap items-center gap-3 rounded-xl border border-line px-3 py-2" data-testid="podcast">
       <span className="grid h-12 w-20 shrink-0 place-items-center overflow-hidden rounded-lg bg-none-bg text-muted">{pic ? <img src={fileUrl(pic.file, true)} alt="" className="h-full w-full object-cover" /> : <UserRound size={18} aria-hidden />}</span>
@@ -88,7 +88,7 @@ function Podcast({ k, p, busy }: { k: R; p: R; busy: boolean }) {
         {p.trouble && <p className="text-[13px] text-bad-fg">{p.trouble}</p>}
         <Problem text={act.err} />
       </div>
-      {!busy && p.read && k.look === 'thumb' && <OwnPicture label={pic ? 'Another picture' : 'Add a picture'} busy={act.busy} onPick={(f) => f && act.run(`${url}/picture`, f)} />}
+      {!busy && p.read && k.look !== 'guest' && <OwnPicture label={pic ? 'Another picture' : 'Add a picture'} busy={act.busy} onPick={(f) => f && act.run(`${url}/picture`, f)} />}
       {!busy && k.podcasts.length > 2 && <button type="button" disabled={act.busy} aria-label={`Leave out ${p.guest || p.title}`} onClick={() => act.run(`${url}/remove`)} className={btn}><X size={13} aria-hidden /></button>}
     </li>
   )
@@ -148,7 +148,7 @@ function Compilation({ k, d, first }: { k: R; d: R; first: boolean }) {
     <section className="mb-3" data-testid="compilation" aria-label={k.title || k.brief}>
       <h3><button type="button" aria-expanded={show} onClick={() => setShow(!show)} className={`flex w-full items-center gap-3 rounded-2xl border bg-surface px-5 py-4 text-left hover:border-accent ${show ? 'border-accent' : 'border-line'}`}>
         <Layers size={18} aria-hidden className="shrink-0 text-accent" />
-        <span className="min-w-0 flex-1"><span className="block text-[17px] font-bold">{k.title || k.brief}</span><span className="block text-[13px] text-muted">{count(k.podcasts.length, 'podcast')} · {count(made.length, 'carousel')} · {k.look === 'thumb' ? 'episode thumbnails' : 'guest photos'}</span></span>
+        <span className="min-w-0 flex-1"><span className="block text-[17px] font-bold">{k.title || k.brief}</span><span className="block text-[13px] text-muted">{count(k.podcasts.length, 'podcast')} · {count(made.length, 'carousel')} · {k.look === 'thumb' ? 'episode thumbnails' : k.look === 'trio' ? 'guest, Himeesh and thumbnail' : 'guest photos'}</span></span>
         {live && <span className="flex shrink-0 items-center gap-1.5 text-[13px] font-semibold text-info-fg"><span aria-hidden className="h-2.5 w-2.5 rounded-full bg-wait pb-pulse" />Working…</span>}
         <ChevronDown size={20} aria-hidden className={`shrink-0 text-muted transition-transform ${show ? 'rotate-180' : ''}`} />
       </button></h3>

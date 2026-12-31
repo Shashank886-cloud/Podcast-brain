@@ -1238,7 +1238,7 @@ def _shown(c: dict) -> dict:
 
 def _stills(s: dict) -> dict:
     d = _work(s["id"])
-    return {x["id"]: {**x, "cut": d / x["cut"], "file": d / x["file"]} for who in ("host", "guest") for x in s["stills"].get(who) or []}
+    return {x["id"]: {**x, "who": who, "cut": d / x["cut"], "file": d / x["file"]} for who in ("host", "guest") for x in s["stills"].get(who) or []}
 
 
 def _paint(cid: str, slides: list[dict], n: int) -> None:

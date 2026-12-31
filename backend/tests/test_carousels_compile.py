@@ -282,3 +282,75 @@ def test_a_guest_without_words_is_not_on_slide_1(co):
         if m["sid"] == sid:
             co.said_by(k["id"], m["id"], "host")
     assert on_it() == before - 1
+
+
+def test_the_year_end_look_has_both_people_and_the_thumbnail(co):
+    k = started(co, look="trio")
+    c = co.make(k["id"], [m["id"] for m in k["moments"]], background=False)["compilations"][0]["carousels"][0]
+    assert c["status"] == "ready", c["message"]
+    whole = co.ce.load()
+    who = {x["id"]: w for s in whole["sources"] for w, some in s["stills"].items() for x in some}
+    for x in c["slides"][1:5]:
+        assert [who.get(p, "flat") for p in x["pics"]] == ["guest", "host", "flat"]      # from the left, the thumbnail in front
+        assert x["pics"][2] in {f["id"] for s in whole["sources"] if s["id"] == x["sid"] for f in s["flat"]}
+    assert all(p.startswith("f") for p in c["slides"][0]["pics"]) and len(c["slides"][0]["pics"]) == 2
+    stills = co._all(whole["sources"])
+    assert {stills[p]["who"] for p in c["slides"][1]["pics"][:2]} == {"guest", "host"}
+
+
+def test_ten_thumbnails_on_slide_1_stay_on_slide_1(co, tmp_path):
+    f = tmp_path / "t.jpg"
+    f.write_bytes(jpg())
+    x = {"role": "cover", "lead": "", "lines": lines("10 lines"), "key": False, "pics": list("abcdefghij"), "quote": None, "name": "", "sid": ""}
+    p = co._Page([x, {**x, "role": "save", "pics": []}], {i: {"id": i, "file": f} for i in x["pics"]}, {"host": "H", "guest": ""})
+    before = p.im.crop((co.cd.W, 0, 2 * co.cd.W, co.cd.H)).tobytes()
+    p.cover(x)
+    assert p.im.crop((co.cd.W, 0, 2 * co.cd.W, co.cd.H)).tobytes() == before
+    assert p.im.convert("RGB").getpixel((540, co.TOP + 80)) == p.im.convert("RGB").getpixel((540, co.TOP + 90))      # a picture is there
+
+
+def test_a_year_end_heading_may_be_a_little_longer(co):
+    c = {"picked": [{"id": "m1", "sid": "s1", "at": 1, "quote": {"who": "guest", "words": "x", "english": "x"}}]}
+    said = [{"text": t, "yellow": i == 2} for i, t in enumerate(("You don't need a safer", "year. You need to stop", "being afraid to fall."))]
+    raw = {"cover": {"lines": lines("1 line for you")}, "slides": [{"id": "m1", "lines": said, "story": "His family is rich. He refused to go home."}], "save": {"lines": lines("Save this.")}}
+    assert not co.check(raw, c, [{"id": "s1", "guest": "X"}])[1]
+    raw["save"]["lines"] = said
+    assert any("12 words" in b for b in co.check(raw, c, [{"id": "s1", "guest": "X"}])[1])
+
+
+def test_a_hand_cut_off_by_the_thumbnail_does_not_float(co, tmp_path):
+    import numpy as np
+    from PIL import ImageDraw
+    im = Image.new("RGBA", (1000, 800), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.ellipse((300, 100, 500, 350), fill=(200, 150, 120, 255))            # head, body and, only joined to them low down, a raised hand
+    d.rectangle((250, 340, 550, 800), fill=(200, 150, 120, 255))
+    d.rectangle((250, 650, 900, 800), fill=(200, 150, 120, 255))
+    d.rectangle((800, 300, 900, 800), fill=(200, 150, 120, 255))
+    d.rectangle((540, 360, 810, 420), fill=(200, 150, 120, 70))           # and a faint leftover between them
+    d.rectangle((510, 200, 560, 204), fill=(200, 150, 120, 120))          # thin glasses, faint, a piece of them on its own
+    d.rectangle((548, 200, 560, 230), fill=(200, 150, 120, 255))
+    im.save(tmp_path / "a.png")
+    x = {"role": "save", "lead": "", "lines": [], "key": False, "pics": [], "quote": None, "name": "", "sid": ""}
+    still = {"cut": tmp_path / "a.png", "face": [0.32, 0.18, 0.16, 0.25]}
+
+    def hand(front):
+        p = co._Page([x], {}, {"host": "H", "guest": ""})
+        p.beside(0, still, 400, 325, 250, 900, front)
+        rim = np.asarray(p.im.convert("RGB").crop((500, 250, 580, 370))).max(axis=2)
+        assert (rim > 120).sum() > 200 and ((rim > 60) & (rim < 125)).sum() > 60
+        return max(p.im.convert("RGB").getpixel((850, 460))), max(p.im.convert("RGB").getpixel((400, 325)))
+    assert min(hand((0, 0, 0, 0))) > 120                                  # nothing in front: all of it stays
+    got = hand((560, 500, 1000, 900))
+    assert got[0] < 60 and got[1] > 120
+
+
+def test_who_looks_to_the_middle_comes_first(co):
+    s = {"stills": {"guest": [{"id": "a", "turn": -0.4}, {"id": "b", "turn": 0.0}, {"id": "c", "turn": 0.4}], "host": [{"id": "d", "turn": 0.4}, {"id": "e", "turn": -0.4}]}}
+    assert co._facing(s, "guest") == ["c", "b", "a"] and co._facing(s, "host") == ["e", "d"]
+
+
+def test_no_sheet_is_missed_in_the_year_end_look(co):
+    k = started(co, look="trio")
+    co.make(k["id"], [m["id"] for m in k["moments"]], background=False)
+    assert "nothing to report about that" in next(t for t in co.asked if "COMPILATION" in t)

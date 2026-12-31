@@ -46,7 +46,7 @@ export function Working({ x, d }: { x: R; d: R }) {
 
 export function Choice({ label, value, options, onPick }: { label: string; value: string; options: [string, string][]; onPick: (v: string) => void }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-xl border border-line bg-canvas p-0.5">
+    <div role="radiogroup" aria-label={label} className="inline-flex flex-wrap rounded-xl border border-line bg-canvas p-0.5">
       {options.map(([k, l]) => (
         <button key={k} type="button" role="radio" aria-checked={value === k} onClick={() => onPick(k)}
           className={`rounded-lg px-3.5 py-1.5 text-[13px] font-semibold ${value === k ? 'bg-accent text-white shadow-sm' : 'text-muted hover:text-ink'}`}>{l}</button>
@@ -431,6 +431,8 @@ function PodcastPictures({ c, n, act }: { c: R; n: number; act: Act }) {
   }
   const face = (on: boolean) => `h-20 w-28 overflow-hidden rounded-xl border-2 bg-[#222] disabled:opacity-60 ${on ? 'border-accent' : 'border-line hover:border-accent'}`
   const file = (id: string) => (of(id)?.pictures as R[] | undefined)?.find((q) => q.id === id)?.file || ''
+  const kind = (id: string) => String((of(id)?.pictures as R[] | undefined)?.find((q) => q.id === id)?.kind || '').replace('own', 'thumb')
+  const trio = Boolean(x.sid) && pics.length > 1          // guest, host and thumbnail each keep their place, so only pictures of the same one are offered
   const names: Record<string, string> = { thumb: 'The thumbnail', own: 'Your own picture', host: 'A picture of Himeesh', guest: 'A picture of the guest' }
   return (
     <Collapse summary="Change the picture">
@@ -439,8 +441,8 @@ function PodcastPictures({ c, n, act }: { c: R; n: number; act: Act }) {
       {some.map((p) => (
         <div key={p.id} className="mb-3"><p className="mb-1 text-[12.5px] font-semibold">{p.guest || p.title}</p>
           <div className="flex flex-wrap gap-2">
-            {(p.pictures as R[]).map((q) => <button key={q.id} type="button" disabled={act.busy} aria-pressed={pics.includes(q.id)} aria-label={names[q.kind]} onClick={() => act.run(url, { picture: q.id, instead: old })} className={face(pics.includes(q.id))}><img src={fileUrl(q.file, true)} alt="" loading="lazy" className="h-full w-full object-cover" /></button>)}
-            <OwnPicture label="Your own" busy={act.busy} onPick={(f) => own(p, f)} />
+            {(p.pictures as R[]).filter((q) => !trio || kind(q.id) === kind(old)).map((q) => <button key={q.id} type="button" disabled={act.busy} aria-pressed={pics.includes(q.id)} aria-label={names[q.kind]} onClick={() => act.run(url, { picture: q.id, instead: old })} className={face(pics.includes(q.id))}><img src={fileUrl(q.file, true)} alt="" loading="lazy" className="h-full w-full object-cover" /></button>)}
+            {(!trio || kind(old) === 'thumb') && <OwnPicture label="Your own" busy={act.busy} onPick={(f) => own(p, f)} />}
           </div></div>
       ))}
     </Collapse>

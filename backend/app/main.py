@@ -41,7 +41,7 @@ def _ep(ep: str) -> str:
 @app.get("/api/health")
 def health():
     ws = workspace_root()
-    return {"ok": ws.is_dir(), "workspace": str(ws)}
+    return {"ok": ws.is_dir(), "workspace": str(ws), "editor": actions.EDITOR}
 
 
 @app.get("/api/updates")

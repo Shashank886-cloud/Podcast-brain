@@ -24,6 +24,17 @@ export async function post<T>(url: string, body?: unknown): Promise<T> {
   return res.json()
 }
 
+/** A file as it is, for the uploads that read the request's body. */
+export async function send<T>(url: string, file: File): Promise<T> {
+  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file })
+  if (!res.ok) {
+    let detail = ''
+    try { detail = (await res.json()).detail } catch { /* not JSON */ }
+    throw new Error(detail || `${res.status} ${res.statusText}`)
+  }
+  return res.json()
+}
+
 export async function put<T>(url: string, body: unknown): Promise<T> {
   const res = await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   if (!res.ok) {

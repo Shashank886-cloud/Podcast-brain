@@ -13,6 +13,8 @@ How it works, one job at a time:
 2. make: Claude writes the slides for one topic in one direction, the console checks them (check_slides), draws them (carousels_draw.py), and Claude looks at the result once.
 3. Every change after that is a new version, so going back is always possible. The version shown is also saved in Carousel Engine/Saved Carousels/<guest>/<carousel>/.
 4. explainers (carousels_explainer.py): a second kind of carousel, only recommended for a topic that is really explained step by step in the video.
+5. compilations (carousels_compile.py): one carousel from several podcasts. They use the queue, the versions and Edit text from here ("compile" on the carousel), and a video
+   added only for one is "hidden": read, but without topics and not listed on this page.
 
 Nothing here writes to an episode. Everything lives in Podcast Brain/Carousel Engine/. A video from Drive is deleted again once it has been read; the original stays on Drive."""
 from __future__ import annotations
@@ -88,7 +90,7 @@ def load() -> dict:
             st = json.loads(cc._when_free(lambda: p.read_text(encoding="utf-8")))
         except ValueError:                                # unreadable: put aside, never written over
             cc._when_free(lambda: p.replace(p.with_name(f"carousels-unreadable-{uuid.uuid4().hex[:6]}.json")))
-    return {"sources": [], "carousels": [], **st}
+    return {"sources": [], "carousels": [], "compilations": [], **st}
 
 
 def save(st: dict) -> None:
@@ -97,8 +99,12 @@ def save(st: dict) -> None:
     cc._when_free(lambda: tmp.replace(_path()))
 
 
+def _everything(st: dict) -> list[dict]:
+    return st["sources"] + st["carousels"] + st["compilations"]
+
+
 def _find(st: dict, xid: str) -> dict:
-    x = next((x for x in st["sources"] + st["carousels"] if x["id"] == xid), None)
+    x = next((x for x in _everything(st) if x["id"] == xid), None)
     if not x:
         raise CarouselProblem("That isn't on the page any more.")
     return x
@@ -115,6 +121,11 @@ def _update(xid: str, **kw) -> dict:
         x.update(kw)
         save(st)
         return x
+
+
+def _compile():
+    from . import carousels_compile                      # it is built on this file
+    return carousels_compile
 
 
 def _transcript(sid: str) -> list[dict]:
@@ -149,7 +160,7 @@ def running() -> bool:
 
 
 def busy() -> dict | None:
-    return next((x for x in (lambda s: s["sources"] + s["carousels"])(load()) if x["status"] in ("working", "waiting")), None)
+    return next((x for x in _everything(load()) if x["status"] in ("working", "waiting")), None)
 
 
 def _enter(xid: str, message: str, job, *, background: bool = True) -> None:
@@ -204,7 +215,7 @@ def _failed(xid: str, why: str) -> None:
         x = get(xid)
     except CarouselProblem:                              # deleted meanwhile
         return
-    has = x.get("topics") or x.get("versions")
+    has = x.get("topics") or x.get("versions") or x.get("moments")
     _update(xid, status="ready" if has else "failed", message=("That wasn't finished. " if has else "") + why, trouble=True)
 
 
@@ -213,7 +224,7 @@ def _back(xid: str, why: str) -> None:
         x = get(xid)
     except CarouselProblem:
         return
-    has = x.get("topics") or x.get("versions")
+    has = x.get("topics") or x.get("versions") or x.get("moments")
     _update(xid, status="ready" if has else "failed", message=why + (" Everything is as it was." if has else " Press Try again to start over."), trouble=False)
 
 
@@ -231,7 +242,7 @@ def stop() -> dict:
 def recover() -> None:
     """At start-up: what this console was doing when it closed stopped with it."""
     if _path().exists():
-        for x in load()["sources"] + load()["carousels"]:
+        for x in _everything(load()):
             if x["status"] in ("working", "waiting"):
                 _back(x["id"], "It stopped when Podcast Brain was closed.")
 
@@ -268,6 +279,12 @@ def add(link: str, *, kind: str = "youtube", size: str = "clip", guest: str = ""
     with _lock:
         st = load()
         for vid, name in todo:
+            known = next((s for s in st["sources"] if s.get("hidden") and (s["kind"], s["video"]) == (kind, vid)), None)
+            if known:                                    # read before for a compilation: what is said is there already
+                known.update(hidden=False, words_only=False, size=size, direction=_line(direction, 300), added_at=cc.now(), **({"guest": guest, "guest_typed": True} if guest else {}))
+                st["sources"].remove(known)
+                new.append(known)
+                continue
             if any((s["kind"], s["video"], s["size"]) == (kind, vid, size) for s in st["sources"]):
                 continue
             new.append({"id": "s" + uuid.uuid4().hex[:8], "kind": kind, "video": vid, "size": size, "title": Path(name).stem if name else "", "guest": guest, "guest_typed": bool(guest),
@@ -340,7 +357,7 @@ def _both(sid: str, look) -> None:
     """The topics (Claude) and the pictures (this computer) at the same time: neither needs the other."""
     with concurrent.futures.ThreadPoolExecutor(1, **stopping.helpers()) as ex:
         s = get(sid)
-        found = None if s.get("topics") else ex.submit(_topics, sid, s.get("direction") or "")
+        found = None if s.get("topics") or s.get("hidden") else ex.submit(_topics, sid, s.get("direction") or "")
         try:
             if look and not _seen(s):
                 _drop_pictures(sid)
@@ -363,7 +380,7 @@ def _keep_words(sid: str, d: Path, said: list[dict]) -> None:
 
 def _read_youtube(sid: str, d: Path) -> None:
     s = get(sid)
-    if _seen(s) and _transcript(sid):
+    if (_seen(s) or s.get("words_only")) and _transcript(sid):
         return _both(sid, None)
     with youtube.Window(s["video"], root() / "work" / "YouTube window", lambda text: _say(sid, text)) as w:
         _update(sid, title=w.info.get("title") or "YouTube video", channel=w.info.get("channel") or "", seconds=float(w.info.get("seconds") or 0))
@@ -382,13 +399,13 @@ def _read_youtube(sid: str, d: Path) -> None:
             if w.lost and not (got["host"] or got["guest"]):
                 raise CarouselProblem("YouTube's player kept getting stuck, so there are no pictures yet. Press Try again: it goes on where it stopped, and the topics are kept. If it happens again, check that nothing on this computer is downloading.")
             return got
-        _both(sid, look)
+        _both(sid, None if s.get("words_only") else look)
         shutil.rmtree(small, ignore_errors=True)
 
 
 def _read_drive(sid: str, d: Path) -> None:
     s = get(sid)
-    if _seen(s) and _transcript(sid):
+    if (_seen(s) or s.get("words_only")) and _transcript(sid):
         return _both(sid, None)
     video = next(iter(d.glob("video.*")), None) or _download(sid, s["video"], d)
     _update(sid, seconds=cc.seconds_of(video))
@@ -413,7 +430,7 @@ def _read_drive(sid: str, d: Path) -> None:
         got = pictures.find(frames, lambda t, f: faces._grab(video, t, f), d, height=faces._height(video), host_there=not s.get("host_absent"), burst=pictures.burst_of(video))
         shutil.rmtree(small, ignore_errors=True)
         return got
-    _both(sid, look)
+    _both(sid, None if s.get("words_only") else look)
     video.unlink(missing_ok=True)                        # the original is on Drive
 
 
@@ -932,6 +949,8 @@ def make_again(cid: str, *, background: bool = True) -> dict:
 
 def _desk(c: dict) -> tuple[dict, dict, Path]:
     """The folder Claude works in for one carousel: the rules, what is said, the stills."""
+    if c.get("compile"):
+        return _compile().desk(c)
     _look_at_pictures(c["source"])
     s = get(c["source"])
     d, use = _folder(c["id"]), pictures.usable(s["stills"])
@@ -968,6 +987,8 @@ def _explainer_text(s: dict, t: dict, direction: str, angle: dict | None) -> str
 
 
 def _ask_slides(c: dict, s: dict, t: dict, d: Path, head: str, direction: str, angle: dict | None) -> dict:
+    if c.get("compile"):
+        return _compile().ask_slides(c, d, direction, again=bool(head))
     said, items = _transcript(s["id"]), t.get("items") or []
     text = head + _explainer_text(s, t, direction, angle) if c.get("explainer") else head + prompts.WRITE.format(
         host=cc.host(), guest=s.get("guest") or "their name isn't known, so never write one", start=cc._clock(t["start"]), end=cc._clock(t["end"]), topic=t["name"], point=t["point"],
@@ -1100,6 +1121,8 @@ def _english(text: str) -> bool:
 
 def _make(cid: str) -> None:
     c = get(cid)
+    if c.get("compile"):
+        return _compile().write(cid)
     s, t, d = _desk(c)
     _update(cid, trouble=False, draft=None)
     if c.get("explainer"):
@@ -1179,6 +1202,8 @@ def _stills(s: dict) -> dict:
 
 def _paint(cid: str, slides: list[dict], n: int) -> None:
     c = get(cid)
+    if c.get("compile"):
+        return _compile().paint(slides, _drawn(cid, n))
     s = get(c["source"])
     stills = _stills(s)
     names = _names(s)
@@ -1620,7 +1645,11 @@ def remove(xid: str) -> dict:
         x = _find(st, xid)
         if x["status"] in ("working", "waiting"):
             raise CarouselProblem("It is being worked on. Press Stop first.")
-        if x in st["sources"]:
+        if x in st["compilations"]:
+            _compile().forget(st, x)
+        elif x in st["sources"]:
+            if any(xid in k["podcasts"] for k in st["compilations"]):
+                raise CarouselProblem("This video is used in a compilation. Delete the compilation first.")
             if any(c["source"] == xid for c in st["carousels"]):
                 raise CarouselProblem("There are carousels made from this video. Delete those first.")
             st["sources"].remove(x)
@@ -1640,7 +1669,7 @@ def remove(xid: str) -> dict:
 
 def _for_page(c: dict, s: dict) -> dict:
     v = next((v for v in c["versions"] if v["n"] == c["shown"]), None)
-    out = {k: c.get(k) for k in ("id", "source", "title", "angle", "direction", "made_at", "status", "message", "trouble", "shown", "ways", "draft", "folder", "visual", "downloaded_at", "explainer", "weak")}
+    out = {k: c.get(k) for k in ("id", "source", "title", "angle", "direction", "made_at", "status", "message", "trouble", "shown", "ways", "draft", "folder", "visual", "downloaded_at", "explainer", "weak", "compile")}
     out["versions"] = [{k: x[k] for k in ("n", "at", "why")} for x in c["versions"]]
     out["slides"] = [{**x, "file": f"work/{c['id']}/v{v['n']}/slide_{k}.png"} for k, x in enumerate(v["slides"], 1)] if v else []
     if v and (_drawn(c["id"], v["n"]) / f"slide_{len(v['slides']) + 1}.png").exists():      # the logo and usernames: drawn, not written, so there is nothing to edit
@@ -1679,10 +1708,12 @@ def status() -> dict:
     by = {s["id"]: s for s in st["sources"]}
     made: dict[str, list] = {}
     for c in st["carousels"]:
+        if c.get("compile"):                             # on their own page
+            continue
         s = by.get(c["source"]) or {}
         made.setdefault(s.get("guest") or UNNAMED, []).append(_for_page(c, s))
     sources = [{**{k: v for k, v in s.items() if k not in ("stills", "was", "todo")}, "topics": [_topic_for_page(s["id"], t) for t in sorted(s.get("topics") or [], key=_first)], "carousels": sum(c["source"] == s["id"] and bool(c.get("versions")) for c in st["carousels"]),
-                "stills": {who: [{"id": x["id"], "file": f"work/{s['id']}/{x['cut']}", "turn": x["turn"]} for x in v] for who, v in (s.get("stills") or {}).items()}} for s in st["sources"]]
+                "stills": {who: [{"id": x["id"], "file": f"work/{s['id']}/{x['cut']}", "turn": x["turn"]} for x in v] for who, v in (s.get("stills") or {}).items()}} for s in st["sources"] if not s.get("hidden")]
     now = busy()
     return {"sources": sources, "guests": [{"name": g, "carousels": v} for g, v in made.items()], "busy": bool(now), "stopping": bool(_worker["at"]) and stopping.asked(KIND), "host": cc.host(),
-            "unnamed": UNNAMED, "saved": str(saved_dir()), "chrome": bool(youtube.chrome())}
+            "compiling": sum(x["status"] in ("working", "waiting") for x in st["compilations"] + [c for c in st["carousels"] if c.get("compile")]), "unnamed": UNNAMED, "saved": str(saved_dir()), "chrome": bool(youtube.chrome())}

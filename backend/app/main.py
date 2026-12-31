@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from . import actions, change_request, derive, drive, search, store
 from . import episodes as new_episode
 from . import updates
-from . import activity, carousel_images, carousels, clip_covers, clip_covers_earlier, clip_covers_texts, crossep, episode_delete, guest_words, media, production_replace, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
+from . import activity, carousel_images, carousels, carousels_compile, clip_covers, clip_covers_earlier, clip_covers_texts, crossep, episode_delete, guest_words, media, production_replace, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
 from .engine import auto as engine_auto, orchestration as engine_orch, production as engine_prod, settings as engine_settings
 from .engine import dryrun as engine_dryrun, merge as engine_merge, plan as engine_plan, runner as engine_runner
 
@@ -891,6 +891,54 @@ def carousels_learned_edit(pid: str, body: dict = Body(...)):
     from . import clip_covers_learning
     return _covers(clip_covers_learning.edit, pid, text=None if body.get("text") is None else str(body["text"]), on=body.get("on") if isinstance(body.get("on"), bool) else None,
                    remove=body.get("remove") is True, b=carousels.book())
+
+
+# ---- one carousel from several podcasts (app/carousels_compile.py)
+@app.get("/api/carousels/compilations")
+def compilations_status():
+    return carousels_compile.status()
+
+
+@app.post("/api/carousels/compilations")
+def compilations_add(body: dict = Body(...)):
+    return _covers(carousels_compile.add, body.get("links") if isinstance(body.get("links"), list) else [], brief=str(body.get("brief") or ""), look=str(body.get("look") or "guest"))
+
+
+@app.post("/api/carousels/compilations/{kid}/again")
+def compilations_again(kid: str, body: dict = Body({})):
+    return _covers(carousels_compile.again, kid, str(body["brief"]) if "brief" in body else None)
+
+
+@app.post("/api/carousels/compilations/{kid}/host")
+def compilations_host(kid: str, body: dict = Body(...)):
+    face = body.get("face")
+    return _covers(carousels_compile.this_is_host, kid, face if isinstance(face, int) else None)
+
+
+@app.post("/api/carousels/compilations/{kid}/podcasts/{sid}/guest")
+def compilations_guest(kid: str, sid: str, body: dict = Body(...)):
+    return _covers(carousels_compile.set_guest, kid, sid, str(body.get("name") or ""))
+
+
+@app.post("/api/carousels/compilations/{kid}/podcasts/{sid}/remove")
+def compilations_leave_out(kid: str, sid: str):
+    return _covers(carousels_compile.leave_out, kid, sid)
+
+
+@app.post("/api/carousels/compilations/{kid}/podcasts/{sid}/picture")
+async def compilations_upload(kid: str, sid: str, request: Request):
+    data = await _picture(request)
+    return await run_in_threadpool(_covers, carousels_compile.upload, kid, sid, data)
+
+
+@app.post("/api/carousels/compilations/{kid}/make")
+def compilations_make(kid: str, body: dict = Body(...)):
+    return _covers(carousels_compile.make, kid, body.get("moments") if isinstance(body.get("moments"), list) else [])
+
+
+@app.post("/api/carousels/{cid}/slides/{n}/podcast-picture")
+def compilations_picture(cid: str, n: int, body: dict = Body(...)):
+    return _covers(carousels_compile.use_picture, cid, n, str(body.get("picture") or ""), str(body.get("instead") or ""))
 
 
 @app.post("/api/carousels/{cid}/again")

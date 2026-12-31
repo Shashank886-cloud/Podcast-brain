@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useState } from 'react'
-import { Brain, Check, ChevronLeft, ChevronRight, Download, ExternalLink, Lightbulb, Pencil, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserRound, Wand2, X } from 'lucide-react'
+import { Brain, Check, ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, Lightbulb, Pencil, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserRound, Wand2, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { get, post, type R } from '../api'
 import { Card, Collapse, Empty, ErrorBox, H2, Loading, PageHeader } from '../ui'
@@ -184,7 +184,7 @@ function Topic({ s, t }: { s: R; t: R }) {
   )
 }
 
-function Video({ s, d }: { s: R; d: R }) {
+function Video({ s, d, onNamed }: { s: R; d: R; onNamed: (name: string) => void }) {
   const act = useAct()
   const [more, setMore] = useState('')
   const [name, setName] = useState<string | null>(null)
@@ -203,7 +203,7 @@ function Video({ s, d }: { s: R; d: R }) {
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {name === null ? <button type="button" disabled={atWork(s)} onClick={() => setName(s.guest || '')} className={btn}><UserRound size={13} aria-hidden />{s.guest || 'Add the guest’s name'}</button>
-              : <form className="flex gap-1.5" onSubmit={async (e) => { e.preventDefault(); if (await act.run(`${url}/guest`, { name })) setName(null) }}>
+              : <form className="flex gap-1.5" onSubmit={async (e) => { e.preventDefault(); if (await act.run(`${url}/guest`, { name })) { onNamed(name.trim()); setName(null) } }}>
                 <input autoFocus aria-label="Guest's name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} className={`${field} py-1`} />
                 <button type="submit" disabled={act.busy || !name.trim()} className={btn}>Save</button></form>}
             {topics.length > 0 && !atWork(s) && <button type="button" disabled={act.busy} onClick={() => act.run(`${url}/again`, { pictures: true })} className={btn}><RefreshCw size={13} aria-hidden />Take new pictures</button>}
@@ -430,20 +430,59 @@ function Carousel({ c, s, d, open, onOpen }: { c: R; s: R; d: R; open: boolean; 
   )
 }
 
-function Saved({ d, children }: { d: R; children?: ReactNode }) {
+const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
+
+// Shashank, 2026-12-31: "There will be a lot of scrolling ... The button should name the guest ... If I click the button, it opens." So every guest is one closed
+// button. It opens by itself only while something of theirs is being made, or when there is a question to answer.
+function Guest({ name, about, live, open, onOpen, children }: { name: string; about: string; live: string; open: boolean; onOpen: (v: boolean) => void; children: ReactNode }) {
+  useEffect(() => { if (live) onOpen(true) }, [live]) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <section className="mb-3" aria-label={name} data-testid="guest">
+      <h3>
+        <button type="button" aria-expanded={open} onClick={() => onOpen(!open)} className={`flex w-full items-center gap-3 rounded-2xl border bg-surface px-5 py-4 text-left hover:border-accent ${open ? 'border-accent' : 'border-line'}`}>
+          <UserRound size={18} aria-hidden className="shrink-0 text-accent" />
+          <span className="min-w-0 flex-1"><span className="block text-[17px] font-bold">{name}</span><span className="block text-[13px] text-muted">{about}</span></span>
+          {live && <span className="flex shrink-0 items-center gap-1.5 text-[13px] font-semibold text-info-fg"><span aria-hidden className="h-2.5 w-2.5 rounded-full bg-wait pb-pulse" />{live}</span>}
+          <ChevronDown size={20} aria-hidden className={`shrink-0 text-muted transition-transform ${open ? 'rotate-180' : ''}`} />
+        </button>
+      </h3>
+      {open && <div className="mb-6 mt-3">{children}</div>}
+    </section>
+  )
+}
+
+const liveOf = (xs: R[]) => (xs.some(atWork) ? 'Working…' : xs.some((x) => x.status === 'asking') ? 'Needs an answer' : '')
+
+type Opened = { is: (key: string) => boolean; set: (key: string, v: boolean) => void }
+
+function Videos({ d, opened }: { d: R; opened: Opened }) {
+  const by = new Map<string, R[]>()
+  for (const s of d.sources as R[]) { const g = s.guest || d.unnamed; by.set(g, [...(by.get(g) || []), s]) }
+  return <>{[...by].map(([g, videos]) => {
+    const topics = videos.reduce((n, s) => n + (s.topics as R[]).filter((t) => !t.dropped).length, 0)
+    return (
+      <Guest key={g} name={g} about={`${count(videos.length, 'video')} · ${count(topics, 'topic')}`} live={liveOf(videos)} open={opened.is(`videos ${g}`)} onOpen={(v) => opened.set(`videos ${g}`, v)}>
+        {videos.map((s) => <Video key={s.id} s={s} d={d} onNamed={(name) => opened.set(`videos ${name}`, true)} />)}
+      </Guest>
+    )
+  })}</>
+}
+
+function Saved({ d, opened, children }: { d: R; opened: Opened; children?: ReactNode }) {
   const [open, setOpen] = useState('')
   const by = Object.fromEntries((d.sources as R[]).map((s) => [s.id, s]))
   const guests = d.guests as R[]
   if (!guests.length) return <Empty title="No carousels yet." next="Pick a topic above and press Make this carousel. Everything you make is kept here, by guest." />
   return <>{children}{guests.map((g) => (
-    <section key={g.name} className="mb-6" aria-label={g.name} data-testid="guest">
-      <h3 className="mb-2 flex items-baseline gap-2 text-[17px] font-bold">{g.name}<span className="text-[13px] font-semibold text-muted">{g.carousels.length} carousel{g.carousels.length === 1 ? '' : 's'}</span></h3>
+    <Guest key={g.name} name={g.name} about={count(g.carousels.length, 'carousel')} live={liveOf(g.carousels)} open={opened.is(`saved ${g.name}`)} onOpen={(v) => opened.set(`saved ${g.name}`, v)}>
       <div className="grid gap-3">{(g.carousels as R[]).map((c) => <Carousel key={c.id} c={c} s={by[c.source] || {}} d={d} open={open === c.id} onOpen={(v) => setOpen(v ? c.id : '')} />)}</div>
-    </section>
+    </Guest>
   ))}</>
 }
 
 export default function Carousels() {
+  const [which, setWhich] = useState<Record<string, boolean>>({})
+  const opened: Opened = { is: (k) => !!which[k], set: (k, v) => setWhich((w) => ({ ...w, [k]: v })) }
   const q = useQuery({ queryKey: KEY, queryFn: () => get<R>('/api/carousels'), refetchInterval: (x) => (x.state.data?.busy ? 2000 : false) })
   if (q.isLoading) return <Loading what="Reading the carousels" />
   if (q.error) return <ErrorBox error={q.error} what="the carousels" />
@@ -455,9 +494,9 @@ export default function Carousels() {
       <div className="mb-4"><Link to="/carousels/learned" className={btn}><Brain size={14} aria-hidden />What it has learned</Link></div>
       <Setup />
       <Add />
-      {sources.length > 0 && <><H2>Videos and their topics</H2>{sources.map((s) => <Video key={s.id} s={s} d={d} />)}</>}
+      {sources.length > 0 && <><H2>Videos and their topics</H2><Videos d={d} opened={opened} /></>}
       <H2>Saved carousels</H2>
-      <Saved d={d}><p className="mb-3 text-[13px] text-muted">Also on this computer, one folder per guest: {d.saved}</p></Saved>
+      <Saved d={d} opened={opened}><p className="mb-3 text-[13px] text-muted">Also on this computer, one folder per guest: {d.saved}</p></Saved>
     </div>
   )
 }

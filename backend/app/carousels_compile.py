@@ -2,7 +2,7 @@
 
 Shashank, 2026-12-31: "a section for a compilation where I choose it, and with the number of podcasts you give me spaces to put the links"; "I give you a YouTube link, or a drive link that
 contains all the podcast. And you pull the best learnings. I should be able to tell you what I want"; "every month we post the best of the learnings we got"; for the year-end one "the images used
-in the podcast will not be the guest, but the thumbnails". And: "Don't you think it would be a bit complicated for the team to run?" So there are only three steps:
+in the podcast will not be the guest, but the thumbnails", and later "do both": the guest on the left, the host on the right and the thumbnail between them ("trio"). And: "Don't you think it would be a bit complicated for the team to run?" So there are only three steps:
 1. add: the links, one box for what they want, and guest photos or episode thumbnails.
 2. read: every podcast is read (one that is on the Carousel Engine page already isn't read again), Claude lists its strongest moments for that wish and picks the ones that belong together. The team
    ticks the ones it wants: nothing is designed before that.
@@ -21,8 +21,9 @@ import shutil
 import uuid
 from pathlib import Path
 
+import numpy as np
 import requests
-from PIL import Image, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 from . import carousels as ce
 from . import carousels_draw as cd
@@ -37,6 +38,7 @@ from . import stopping
 
 SHELF = "Compilations"                   # the folder in Saved Carousels
 MOST_PODCASTS = 12
+LOOKING = ("guest", "thumb", "trio")      # what the slides show: photos, thumbnails, or both people with the thumbnail between them
 FEWEST, MOST = 3, 10                     # moments in one carousel; Instagram takes 20 slides
 WISH = "The best learnings from these podcasts"
 
@@ -96,6 +98,8 @@ What the editor wants from it, in their own words:
 - slides: one for every moment, each exactly once, with its id. Order them so that each makes one want the next: a strong one first, the best one second or last. Two from the same podcast don't follow each other when that can be avoided.
   lines: the heading, which is the takeaway: what the viewer believes or does from now on. It talks straight to the viewer and makes sense when read alone. The name stands above it and the story under it, so don't repeat them. The real words don't stand on the slide: the team checks it against them. It never claims more than the words do, and never says somebody said it. A heading that tells the viewer to do something also says what it gives them ("Feeling behind? Look at an old photo of you."): an order without its reason is unclear.
   story: the small text under the heading, at most 16 words: what really happened to this person, or what they said, told and not quoted, so that people want to watch that podcast (rules 21 and 22). True to the real words and what is said around them (transcript.txt), no bigger, and never the heading in other words.
+  When the wish is about a whole year or a new one, the headings make a viewer feel "maybe I can change this for myself this year". Start from a line the guest really said and turn it to the viewer. The editor's models: "You don't need a safer year. You need to stop being afraid to fall." "This year, stop paying for a life you never wanted." "Can't sit alone for 15 minutes? Change that first." Such a heading may have up to 14 words.
+  And slide 1 is then no "best of" but goes the same way. The editor's model: "2027 won't change you. One of these 10 lines might."
 - save: the last slide: why to save it, tied to a moment in the viewer's life.
 - lines everywhere: 1 to 3 lines of at most 24 letters each with its spaces, together at most 10 words, broken where one pauses, never one word alone on a line. Simple English a class 8 student knows. yellow: true for the part that carries it, on the cover always, elsewhere where it helps. No number at the
   start of a heading: it is drawn beside the name.
@@ -160,8 +164,8 @@ def _links(links: list) -> list[dict]:
 
 
 def add(links: list, *, brief: str = "", look: str = "guest", background: bool = True) -> dict:
-    if look not in ("guest", "thumb"):
-        raise ce.CarouselProblem("Choose guest photos or episode thumbnails.")
+    if look not in LOOKING:
+        raise ce.CarouselProblem("Choose guest photos, episode thumbnails, or both.")
     got = _links(links)
     if len(got) < 2:
         raise ce.CarouselProblem("A compilation needs at least two different podcasts. For one podcast, use the Carousel Engine page.")
@@ -463,7 +467,16 @@ def _choice(s: dict, who: str, look: str) -> list[str]:
     flat = s.get("flat") or []
     stills = [x["id"] for x in (pictures.usable(s.get("stills") or {}).get(who) or [])]
     own, thumb = [x["id"] for x in flat if x["kind"] == "own"], [x["id"] for x in flat if x["kind"] == "thumb"]
+    if look == "trio":
+        return own + thumb
     return own + (thumb + stills if look == "thumb" else stills or thumb)      # rather a photo twice than a thumbnail among the photos
+
+
+def _facing(s: dict, who: str) -> list[str]:
+    """Photos of one of the two for "trio": those that look to the middle first."""
+    some = pictures.usable(s.get("stills") or {}).get(who) or []
+    side = 1 if who == "guest" else -1                   # turn is above 0 when they look to the right
+    return [x["id"] for x in sorted(some, key=lambda x: side * float(x.get("turn") or 0) < -0.05)]
 
 
 def _pictures(slides: list[dict], sources: list[dict], look: str, wished: dict | None = None) -> None:
@@ -475,8 +488,15 @@ def _pictures(slides: list[dict], sources: list[dict], look: str, wished: dict |
     for x in slides:
         if x["role"] != "moment" or x["pics"]:
             continue
-        can = _choice(by[x["sid"]], x["quote"]["who"] if x["quote"] else "guest", look)
         want = (wished or {}).get(x["mid"])
+        if look == "trio":                               # guest, host, thumbnail: in this order from the left, the thumbnail in front
+            mine = by[x["sid"]]
+            guest, host = _facing(mine, "guest"), _facing(mine, "host") or [p for s in sources for p in _facing(s, "host")]
+            guest = [want, *guest] if want in guest and want not in used else guest
+            x["pics"] = [*fresh(guest), *fresh(host), *_choice(mine, "guest", look)[:1]]
+            used.update(x["pics"][:-1])
+            continue
+        can = _choice(by[x["sid"]], x["quote"]["who"] if x["quote"] else "guest", look)
         x["pics"] = [want] if want in can and want not in used and look == "guest" else fresh(can)
         used.update(x["pics"])
     order = list(dict.fromkeys(x["sid"] for x in slides if x["role"] == "moment"))
@@ -484,9 +504,9 @@ def _pictures(slides: list[dict], sources: list[dict], look: str, wished: dict |
     host = [p for p in host if p not in used] or host    # rather one twice than slide 1 without the host
     for x in slides:
         if x["role"] == "cover" and not x["pics"]:
-            speak = [sid for sid in order if look == "thumb" or any(y["sid"] == sid and (not y["quote"] or y["quote"]["who"] == "guest") for y in slides)]      # no face of a guest who says nothing in it
-            each = [p for sid in speak for p in fresh(_choice(by[sid], "guest", look))]
-            x["pics"] = ([*each[:len(each) // 2], host[0], *each[len(each) // 2:]] if look == "guest" and host else each)[:9]
+            speak = [sid for sid in order if look != "guest" or any(y["sid"] == sid and (not y["quote"] or y["quote"]["who"] == "guest") for y in slides)]      # no face of a guest who says nothing in it
+            each = [p for sid in speak for p in (_choice(by[sid], "guest", look)[:1] if look != "guest" else fresh(_choice(by[sid], "guest", look)))]
+            x["pics"] = ([*each[:len(each) // 2], host[0], *each[len(each) // 2:]] if look == "guest" and host else each)[:9 if look == "guest" else 10]
         if x["role"] == "save" and not x["pics"]:
             x["pics"] = host[-1:]
 
@@ -524,7 +544,7 @@ def make(kid: str, picked: list, *, background: bool = True) -> dict:
             raise ce.CarouselProblem(f"Tick {FEWEST} to {MOST} moments. {len(mine)} {'is' if len(mine) == 1 else 'are'} ticked now.")
         st = ce.load()
         sources = {s["id"]: s for s in st["sources"]}
-        bare = next((sources[m["sid"]] for m in mine if k["look"] == "thumb" and not (sources[m["sid"]].get("flat") or [])), None)
+        bare = next((sources[m["sid"]] for m in mine if k["look"] != "guest" and not (sources[m["sid"]].get("flat") or [])), None)
         if bare:
             raise ce.CarouselProblem(f"There is no thumbnail for {_name(bare)} yet. Press Add a picture beside it first.")
         chosen = {m["id"] for m in mine}
@@ -559,7 +579,7 @@ def desk(c: dict) -> tuple[dict, dict, Path]:
     for i, s in enumerate(sources, 1):
         for who in ("guest", "host"):
             some = pictures.usable(s.get("stills") or {}).get(who)
-            if c["look"] == "guest" and some and any(m["sid"] == s["id"] and m["quote"]["who"] == who for m in c["picked"]):
+            if some and any(m["sid"] == s["id"] and (m["quote"]["who"] == who if c["look"] == "guest" else c["look"] == "trio" and who == "guest") for m in c["picked"]):
                 sheets[s["id"], who] = f"podcast_{i}_{who}.jpg"
                 pictures.sheet(some, ce._work(s["id"]), d / f"podcast_{i}_{who}.jpg")
     (d / "moments.json").write_text(json.dumps([{"id": m["id"], "podcast": _name(by[m["sid"]]), "who": _whose(m, by[m["sid"]]) or "the guest", "learning": m["learning"], "words": m["quote"]["words"], "english": m["quote"]["english"], "from": m["quote"]["from"],
@@ -614,8 +634,8 @@ def check(raw, c: dict, sources: list[dict]) -> tuple[list[dict], list[str]]:
 
     def slide(role: str, x, where: str, m: dict | None = None) -> dict:
         x = x if isinstance(x, dict) else {}
-        lines = ce._clean_lines(x.get("lines"), role != "moment")
-        wrong = ce.text_problem(lines) or ("it has more than 12 words." if len(" ".join(v["text"] for v in lines).split()) > 12 else "")
+        lines, most = ce._clean_lines(x.get("lines"), role != "moment"), 15 if role == "moment" else 12      # the year-end lines the editor liked have up to 14
+        wrong = ce.text_problem(lines) or (f"it has more than {most} words." if len(" ".join(v["text"] for v in lines).split()) > most else "")
         if wrong:
             bad.append(f"{where}: {wrong}")
         takes = ce._story(x.get("story")) if m else ""
@@ -683,7 +703,7 @@ L, WIDE, TOP, FLOOR = explainer.L, explainer.WIDE, 130, 1235
 class _Page(explainer._Page):
     guests: dict[str, str] = {}
 
-    def picture(self, i: int, p: dict, box: tuple, pop: int = 0) -> None:
+    def picture(self, i: int, p: dict, box: tuple, pop: int = 0, clip: int = 0) -> None:
         """A still with the face well inside the frame, or a flat picture filling it."""
         if p.get("face"):
             self.photo(i, p, box, pop)
@@ -693,8 +713,57 @@ class _Page(explainer._Page):
         with Image.open(p["file"]) as im:
             im = im.convert("RGB")
             whole = abs(im.width / im.height / (w / h) - 1) < 0.03
-            self.im.paste(im.resize((w, h), Image.Resampling.LANCZOS) if whole else ImageOps.fit(im, (w, h), Image.Resampling.LANCZOS), (i * cd.W + x0 + 5, y0 + 5))
+            im = im.resize((w, h), Image.Resampling.LANCZOS) if whole else ImageOps.fit(im, (w, h), Image.Resampling.LANCZOS)
+        if clip:                                         # what would lie on the frame of the slide or on the next one is cut off
+            a, b = max(x0 + 5, clip), min(x0 + 5 + w, cd.W)
+            im = im.crop((a - x0 - 5, 0, b - x0 - 5, h))
+            x0, x1 = a - 5, min(b + 5, cd.W)
+        self.im.paste(im, (i * cd.W + x0 + 5, y0 + 5))
         self.d.rectangle((i * cd.W + x0, y0, i * cd.W + x1 - 1, y1 - 1), outline=cd.YELLOW, width=5)
+
+    def beside(self, i: int, p: dict, cx: int, cy: float, tall: float, floor: int) -> None:
+        """Somebody cut out, the head with its hair this tall, faded into the black at the bottom, with a soft shadow."""
+        with Image.open(p["cut"]) as im:
+            im = im.convert("RGBA")
+        fx, fy, fw, fh = p["face"]
+        hair = explainer._hair(str(p["cut"]), tuple(p["face"]))
+        k = min(tall / ((fy + fh - hair) * im.height), 2.2)
+        im = im.resize((round(im.width * k), round(im.height * k)), Image.Resampling.LANCZOS)
+        x, y = round(cx - (fx + fw / 2) * im.width), round(cy - (fy + fh + hair) / 2 * im.height)
+        a = np.asarray(im.getchannel("A")).astype(float)
+        h, w = a.shape
+        a *= np.clip((min(floor, y + h) - (np.arange(h) + y)) / 110, 0, 1)[:, None] ** 1.1
+        if not hair:                                     # the camera cut the hair off: faded, not a straight edge
+            a *= np.clip(np.arange(h) / 60, 0, 1)[:, None]
+        if x > 0:
+            a *= np.clip(np.arange(w) / 60, 0, 1)[None]
+        if x + w < cd.W:
+            a *= np.clip((w - np.arange(w)) / 60, 0, 1)[None]
+        im.putalpha(Image.fromarray(a.astype("uint8")))
+        own = Image.new("RGBA", (cd.W, cd.H), (0, 0, 0, 0))
+        own.paste(im, (x, y))
+        shade = Image.new("RGBA", own.size, (0, 0, 0, 0))
+        shade.putalpha(own.getchannel("A").filter(ImageFilter.GaussianBlur(16)).point(lambda v: int(v * 0.75)))
+        for layer in (shade, own):
+            self.im.paste(layer, (i * cd.W, 0), layer)
+
+    def trio(self, i: int, ps: list[dict], y0: int, y1: int) -> None:
+        """The guest on the left, the host on the right, the podcast's thumbnail in front of them. Shashank on the sample, 2026-12-31: "this is good. I like it"."""
+        people, flat = [p for p in ps if p.get("face")][:2], [p for p in ps if not p.get("face")][-1]
+        tall = round(min(325, (y1 - y0) * 0.53))
+        h = round(y1 - y0 - tall + 16)
+        w = round(h * 16 / 9)
+        x, y = (cd.W - w) // 2, y1 - h
+        if len(people) == 1:
+            sides = [cd.W - 225 if people[0].get("who") == "host" else 225]
+        else:
+            sides = [225, cd.W - 225]
+        for p, cx in zip(people, sides):
+            self.beside(i, p, cx, y + 18 - tall / 2, tall, y1 + 20)
+        shade = Image.new("L", (cd.W, cd.H), 0)
+        ImageDraw.Draw(shade).rectangle((x - 6, y - 2, x + w + 6, y1 + 8), fill=215)
+        self.im.paste(Image.new("RGB", (cd.W, cd.H), (0, 0, 0)), (i * cd.W, 0), shade.filter(ImageFilter.GaussianBlur(18)))
+        self.picture(i, flat, (x, y, x + w, y1))
 
     def on(self, s: dict) -> list[dict]:
         return [self.stills[p] for p in s["pics"] if p in self.stills]
@@ -704,6 +773,16 @@ class _Page(explainer._Page):
         if not ps:
             return y
         n, gap, flat = len(ps), 12, not any(p.get("face") for p in ps)
+        if flat and n == 10:                             # the year-end cover: 3, 4 and 3, the row of 4 running over the edges
+            w, h = 296, 167
+            for r, k in enumerate((0, 3, 7)):
+                row = ps[k:k + (3, 4, 3)[r]]
+                x = (cd.W - len(row) * w - gap * (len(row) - 1)) // 2
+                for p in row:
+                    self.picture(0, p, (x, y, x + w, y + h), clip=12)
+                    x += w + gap
+                y += h + gap
+            return y - gap
         cols = 1 if n == 1 else 2 if n == 2 or n == 4 or flat and n < 5 else 3
         rows = -(-n // cols)
         w = (WIDE - gap * (cols - 1)) // cols
@@ -741,12 +820,20 @@ class _Page(explainer._Page):
         size = 36
         said = self.told(shown.get("words"), size, "SemiBold")
         means = self.told(shown.get("english"), 31, "Medium")
-        gives = self.strip.even(cc.curly(s["story"]), 40, "SemiBold", WIDE - 30) if s.get("story") else []
-        quote = len(said) * 48 + len(means) * 43 + 34 if said else len(gives) * 54 + 8 if gives else 0
+        here = self.on(s)
+        flat = bool(here) and not here[-1].get("face")
+        z, row = (50, 64) if flat else (40, 54)          # beside a thumbnail there is room for bigger letters
+        gives = self.strip.even(cc.curly(s["story"]), z, "SemiBold", WIDE - 30) if s.get("story") else []
+        quote = len(said) * 48 + len(means) * 43 + 34 if said else len(gives) * row + 8 if gives else 0
         text = 84 + len(head) * round(big * 1.22) + (26 + quote if quote else 0)
         ps, free = self.on(s)[:1], FLOOR - TOP - text - 46
         y = TOP
-        if ps:
+        if len(here) > 1 and flat:
+            h = min(round(WIDE * 9 / 16), free)
+            y += max(0, min(60, free - h))
+            self.trio(i, here, y - 18, y + h)
+            y += h + 46
+        elif ps:
             flat = not ps[0].get("face")
             h = max(200, min(round(WIDE * 9 / 16), free) if flat else min(600, free))
             w = min(WIDE, round(h * 16 / 9)) if flat else WIDE
@@ -762,7 +849,7 @@ class _Page(explainer._Page):
         self.d.text((x + 30, y + 31), str(i), font=cc.font("Inter", 40, "ExtraBold"), fill=cd.BLACK, anchor="mm")
         if s["name"]:
             name = s["name"]
-            if ps and not ps[0].get("face") and q.get("who") == "host" and self.guests.get(s["sid"]):
+            if ps and (flat or not ps[0].get("face")) and q.get("who") == "host" and self.guests.get(s["sid"]):
                 name += f" with {self.guests[s['sid']]}"     # the podcast's own picture may show only the guest
             self.strip.caps(cc._caps_text(cc.curly(name)), x + 80, y + 16, 29, cd.YELLOW, WIDE - 90, "SemiBold")
         y = self.put(i, head, L, y + 84, big, "ExtraBold", 1.22)
@@ -770,7 +857,7 @@ class _Page(explainer._Page):
             y += 26
             self.d.rectangle((x, y, x + 7, y + quote - 8), fill=cd.YELLOW)
             for k, t in enumerate(gives):
-                self.strip.small(t, x + 28, y + 38 + k * 54, 40, cd.WHITE, "SemiBold")
+                self.strip.small(t, x + 28, y + round(z * 0.95) + k * row, z, cd.WHITE, "SemiBold")
             for k, t in enumerate(said):
                 self.strip.small(t, x + 28, y + 36 + k * 48, size, cd.WHITE, "SemiBold")
             for k, t in enumerate(means):

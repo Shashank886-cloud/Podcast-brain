@@ -46,7 +46,7 @@ export function Working({ x, d }: { x: R; d: R }) {
 
 export function Choice({ label, value, options, onPick }: { label: string; value: string; options: [string, string][]; onPick: (v: string) => void }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-xl border border-line bg-canvas p-0.5">
+    <div role="radiogroup" aria-label={label} className="inline-flex flex-wrap rounded-xl border border-line bg-canvas p-0.5">
       {options.map(([k, l]) => (
         <button key={k} type="button" role="radio" aria-checked={value === k} onClick={() => onPick(k)}
           className={`rounded-lg px-3.5 py-1.5 text-[13px] font-semibold ${value === k ? 'bg-accent text-white shadow-sm' : 'text-muted hover:text-ink'}`}>{l}</button>

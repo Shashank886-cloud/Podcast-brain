@@ -53,7 +53,7 @@ function New({ most, onDone }: { most: number; onDone: () => void }) {
           <li key={i} className="flex flex-wrap items-center gap-2">
             <span aria-hidden className="w-5 text-right text-[13px] font-semibold text-muted">{i + 1}</span>
             <input aria-label={`Link of podcast ${i + 1}`} value={r.link} onChange={(e) => put(i, { link: e.target.value })} placeholder="YouTube or Google Drive link" className={`${field} min-w-[240px] flex-[3]`} />
-            <input aria-label={`Guest of podcast ${i + 1}`} value={r.guest} maxLength={60} onChange={(e) => put(i, { guest: e.target.value })} placeholder="Guest's name, if you like" className={`${field} min-w-[160px] flex-1`} />
+            <input aria-label={`Guest of podcast ${i + 1}`} value={r.guest} maxLength={60} onChange={(e) => put(i, { guest: e.target.value })} placeholder="Guest (optional)" className={`${field} min-w-[160px] flex-1`} />
           </li>
         ))}</ol>
         <p className="mt-1.5 pl-7 text-[12.5px] text-muted">A Google Drive folder counts as one link: every video in it is used.</p>

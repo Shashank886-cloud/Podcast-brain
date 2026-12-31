@@ -478,10 +478,12 @@ def _pictures(slides: list[dict], sources: list[dict], look: str, wished: dict |
         x["pics"] = [want] if want in can and want not in used and look == "guest" else fresh(can)
         used.update(x["pics"])
     order = list(dict.fromkeys(x["sid"] for x in slides if x["role"] == "moment"))
-    host = [p["id"] for s in sources for p in pictures.usable(s.get("stills") or {}).get("host") or [] if p["id"] not in used]
+    host = [p["id"] for s in sources for p in pictures.usable(s.get("stills") or {}).get("host") or []]
+    host = [p for p in host if p not in used] or host    # rather one twice than slide 1 without the host
     for x in slides:
         if x["role"] == "cover" and not x["pics"]:
-            each = [p for sid in order for p in fresh(_choice(by[sid], "guest", look))]
+            speak = [sid for sid in order if look == "thumb" or any(y["sid"] == sid and (not y["quote"] or y["quote"]["who"] == "guest") for y in slides)]      # no face of a guest who says nothing in it
+            each = [p for sid in speak for p in fresh(_choice(by[sid], "guest", look))]
             x["pics"] = ([*each[:len(each) // 2], host[0], *each[len(each) // 2:]] if look == "guest" and host else each)[:9]
         if x["role"] == "save" and not x["pics"]:
             x["pics"] = host[-1:]
@@ -646,7 +648,7 @@ def _second_look(cid: str, view: dict, d: Path) -> None:
     v = ce._shown(c)
     shutil.copy(ce._drawn(cid, v["n"]) / "overview.jpg", d / "overview.jpg")
     (d / "slides.json").write_text(json.dumps([{"n": i, "lines": x["lines"], "who": x["name"], "words": (x["quote"] or {}).get("words", "")} for i, x in enumerate(v["slides"], 1)], ensure_ascii=False, indent=1), encoding="utf-8")
-    raw = cc._json(cc._ask(d, LOOK + ce._stranger(view, v["slides"])))
+    raw = cc._json(cc._ask(d, LOOK + ce._stranger(view, v["slides"]), minutes=ce.LOOK_MINUTES))
     fixes = raw.get("slides") if isinstance(raw, dict) and not raw.get("good") and isinstance(raw.get("slides"), dict) else {}
     slides = copy.deepcopy(v["slides"])
     for n, x in fixes.items():

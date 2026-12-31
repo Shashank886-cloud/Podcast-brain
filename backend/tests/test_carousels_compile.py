@@ -31,7 +31,7 @@ def co(ce, monkeypatch):  # noqa: F811
     co.found = [moment(3), moment(5)]                    # what every podcast gives
     co.cover, co.pick = "", lambda ids: ids
 
-    def ask(folder, text):
+    def ask(folder, text, **kw):
         asked.append(text)
         if text.startswith("You look for the best moments"):
             found = co.found(folder) if callable(co.found) else co.found
@@ -43,7 +43,7 @@ def co(ce, monkeypatch):  # noqa: F811
             first = co.cover or f"{len(ids)} things to do today"
             return json.dumps({"cover": {"lines": lines(first), "others": [{"name": "Fear", "lines": lines("What if you don't?")}]}, "slides": [{"id": i, "lines": lines("Pay yourself first.", False), "picture": "g1"} for i in ids],
                                "save": {"lines": lines("Save this for Monday.")}, "directions": [{"name": "Family", "hook": "For your kids", "why": "x"}], "note": ""})
-        return canned(folder, text)
+        return canned(folder, text, **kw)
     monkeypatch.setattr(clip_covers, "_ask", ask)
     monkeypatch.setattr(co, "fetch_thumbnail", lambda vid: jpg())
     co.asked, co.ce = asked, ce
@@ -267,3 +267,18 @@ def test_the_frame_is_around_a_thumbnail_not_on_it(co):
     p.picture(0, {"file": f}, (100, 100, 740, 460))
     r, g, _ = p.im.getpixel((400, 460 - 7))
     assert g > r
+
+
+def test_a_guest_without_words_is_not_on_slide_1(co):
+    k = started(co)
+    ids, sid = [m["id"] for m in k["moments"]], k["podcasts"][0]["id"]
+
+    def on_it():
+        c = co.make(k["id"], ids, background=False)["compilations"][0]["carousels"][0]
+        assert c["status"] == "ready", c["message"]
+        return len(c["slides"][0]["pics"])
+    before = on_it()
+    for m in k["moments"]:
+        if m["sid"] == sid:
+            co.said_by(k["id"], m["id"], "host")
+    assert on_it() == before - 1

@@ -1070,10 +1070,12 @@ WRONG_FOR = {"serious": ("smiling", "laughing"), "emotional": ("smiling", "laugh
 
 # ------------------------------------------------------------------ talking to Claude
 
-def _ask(folder: Path, text: str) -> str:
+def _ask(folder: Path, text: str, minutes: int = 60) -> str:
     from . import crossep
     try:
-        return crossep.ask(folder, text, run=stopping.run, sleep=stopping.sleep)
+        return crossep.ask(folder, text, run=stopping.run, sleep=stopping.sleep, limit_s=minutes * 60)
+    except subprocess.TimeoutExpired:
+        raise CoverProblem(f"Claude gave no answer within {minutes} minutes. Try again.")
     except crossep.CrossProblem as e:
         raise CoverProblem(str(e).replace("read the episodes", "plan the covers"))
 

@@ -388,8 +388,13 @@ def _cloud(p: _Pen, x: float, y: float, w: float, a: float, more: dict, line: fl
     if full:
         p.main, p.soft = p.on, p.inside if p.on == BLACK else DARK
     if more.get("shapes"):
-        z = k * 0.62
-        _drawing(p, a, "", {"clear": True, "shapes": [{**s, "points": [[x + 19 * k + float(q[0]) * z, y + 14 * k + float(q[1]) * z] for q in s.get("points") or []], "r": float(s.get("r") or 5) * z, "size": float(s.get("size") or 14) * z,
+        def half(s: dict) -> tuple[float, float]:
+            size = float(s.get("size") or 14)
+            return (float(s.get("r") or 5),) * 2 if s.get("kind") == "circle" else (size * 0.27 * len(str(s.get("text") or "")), size * 0.5) if s.get("kind") == "text" else (0, 0)
+        box = [(float(q[0]) + i * half(s)[0], float(q[1]) + i * half(s)[1]) for s in more["shapes"] for q in s.get("points") or [] for i in (-1, 1)] or [(0, 0), (100, 60)]
+        (l, t), (r, b) = (min(q[0] for q in box), min(q[1] for q in box)), (max(q[0] for q in box), max(q[1] for q in box))
+        z = k * min(66 / max(r - l, 1), 1 / max(math.hypot((r - l) / 80, (b - t) / 44), 0.01), 1.2)              # as big as the cloud has room for: its corners are round
+        _drawing(p, a, "", {"clear": True, "shapes": [{**s, "points": [[x + 50 * k + (float(q[0]) - (l + r) / 2) * z, y + 33 * k + (float(q[1]) - (t + b) / 2) * z] for q in s.get("points") or []], "r": float(s.get("r") or 5) * z, "size": float(s.get("size") or 14) * z,
                                         "width": max(1.2, float(s.get("width") or 3) * z)} for s in more["shapes"]]})
     elif more.get("text"):
         t = str(more["text"])[:7]

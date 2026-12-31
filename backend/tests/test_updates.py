@@ -93,6 +93,17 @@ def test_it_waits_while_podcast_brain_works(up, monkeypatch):
     assert not up.launched
 
 
+def test_it_waits_while_the_carousel_engine_works(up, monkeypatch):
+    up.put("a")
+    up.check()
+    monkeypatch.setitem(up.carousels._worker, "at", "c1")
+    with pytest.raises(up.UpdateProblem, match="Carousel Engine is working"):
+        up.install()
+    assert not up.launched
+    monkeypatch.setitem(up.carousels._worker, "at", None)
+    assert up.working() is None
+
+
 def test_off_on_a_computer_without_the_setup_file(up, tmp_path):
     (tmp_path / "installed.json").unlink()
     up.check()

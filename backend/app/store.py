@@ -217,9 +217,9 @@ def workspace_history() -> dict:
 
 
 def operator_status() -> dict:
-    """`operator_kit.py status`: verifies every hash against the manifest. Read-only."""
+    """`operator_kit.py status`: verifies every hash against the manifest. Read-only. Without the work folders of Clip covers and the Carousel Engine (kit_status.py)."""
     ws = workspace_root()
-    proc = subprocess.run([sys.executable, str(ws / "operator" / "operator_kit.py"), "status", str(ws)],
+    proc = subprocess.run([sys.executable, str(Path(__file__).with_name("kit_status.py")), str(ws)],
                           capture_output=True, text=True, timeout=120)
     out = proc.stdout.strip()
     m = re.search(r"Workspace revision W(\d+)", out)

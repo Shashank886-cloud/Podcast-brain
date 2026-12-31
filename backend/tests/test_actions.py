@@ -157,3 +157,29 @@ def test_stale_preview_is_refused(client, ws):
     run(client, "approval", {"object_id": "CMP_0001", "approval_type": "PUBLICATION"})
     r = client.post(f"/api/episodes/{EP}/actions/confirm", json={"preview_id": p1["preview_id"]})
     assert r.status_code == 400 and "changed after this preview" in r.json()["detail"]
+
+
+def test_work_of_the_carousel_engine_is_no_change_to_the_workspace(ws):
+    """Sakshi's laptop, 2026-12-31: "unrecorded changes" because of the engine's own stills and Chrome profile."""
+    from app import store
+    lib = ws / "Podcast Brain"
+    old = lib / "Clip Covers" / "covers.json"
+    old.parent.mkdir(exist_ok=True)
+    old.write_text("[]")
+    kit = [sys.executable, str(ws / "operator/operator_kit.py")]
+    was = store.operator_status()
+    assert was["ok"], was["output"]
+    subprocess.run([*kit, "checkpoint", str(ws), "--note", "with a cover"], check=True, capture_output=True)      # an older checkpoint has recorded some of them
+    old.unlink()
+    (lib / "Carousel Engine" / "work" / "YouTube window").mkdir(parents=True)
+    (lib / "Carousel Engine" / "carousels.json").write_text("{}")
+    st = store.operator_status()
+    assert st["ok"] and st["revision"] == was["revision"] + 1, st["output"]
+    (lib / "Episode Workspaces" / "Clip Covers").mkdir()
+    (lib / "Episode Workspaces" / "Clip Covers" / "x.txt").write_text("x")        # only the two folders themselves are left out
+    assert not store.operator_status()["ok"]
+
+
+def test_the_home_page_greets_whoever_works_here(client):
+    from app import actions
+    assert client.get("/api/health").json()["editor"] == actions.EDITOR

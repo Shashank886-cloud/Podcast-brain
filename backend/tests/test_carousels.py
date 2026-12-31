@@ -738,3 +738,34 @@ def test_claude_looks_at_what_it_drew_itself(ce):
     ce.design(c["id"], background=False)
     got = ce.get(c["id"])["designs"]["options"][0]["slides"]
     assert "design-1.jpg" in ce.asked[-1] and got["4"] == better and got["3"][0]["shapes"][0]["size"] == 60 and len(got) == 5
+
+
+def test_a_thought_rises_from_the_head_of_whoever_is_there(ce, tmp_path):
+    from app import carousels_draw as d
+    read(ce)
+    s = ce.load()["sources"][0]
+    cloud = lambda **k: [{"thing": "thought", "amount": 0, "text": "₹", **k}]  # noqa: E731
+    slides = [slide(show="both", stills={"host": "h0", "guest": "g1"}, pieces=cloud()), slide(show="guest", stills={"guest": "g1"}, pieces=cloud()), slide(show="host", stills={"host": "h0"}, pieces=cloud()),
+              slide(key=True, pieces=cloud(amount=1)), slide(show="none", pieces=cloud())]
+    d.draw(slides, ce._stills(s), {"host": "H", "guest": "G"}, tmp_path)
+
+    def yellow(n, box):
+        return sum(1 for p in Image.open(tmp_path / f"slide_{n}.png").convert("RGB").crop(box).get_flattened_data() if abs(p[0] - 240) + abs(p[1] - 192) + abs(p[2] - 47) < 30)
+    assert yellow(2, (560, 130, 1040, 440)) > 3000 > yellow(2, (560, 520, 1040, 760))         # beside the head, not down where the other drawings stand
+    assert yellow(3, (40, 130, 520, 440)) > 3000 and yellow(1, (380, 110, 700, 330)) > 2000
+    assert d.drawable({"thing": "thought", "text": "far too long"}) and d.drawable({"thing": "thought"}) and not d.drawable({"thing": "thought", "text": "50 CR"})
+
+
+def test_the_first_design_starts_from_a_new_picture(ce):
+    made(ce)
+    text = next(t for t in ce.asked if t.startswith("You write one Instagram carousel"))
+    assert "NEW IDEA made for this topic" in text and "visual oxymoron" in text and "a glass filled to amount" in text         # and the ready-made things stay
+    assert "newest other carousels" not in text
+
+
+def test_a_picture_does_not_come_back_in_the_next_carousel(ce):
+    s = read(ce)
+    ce.answers.append(deck("You work hard."))
+    ce.make(s["id"], s["topics"][0]["id"], background=False)
+    first = ce.load()["carousels"][0]
+    assert "a head" in ce._used_pictures("another") and ce._used_pictures(first["id"]) == ""         # its own picture may stay

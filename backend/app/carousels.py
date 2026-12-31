@@ -52,6 +52,7 @@ PART_S, OVERLAP_S = 15 * 60, 60          # a whole podcast is read in parts this
 READERS = 3                              # and this many at once
 MOST_TOPICS = 40
 MANY = {"clip": "in a clip that is usually 2 to 6", "whole": "in a part like this usually 2 to 6"}
+PIECE = ("thing", "amount", "change", "label", "left", "right", "shapes", "text", "who")
 LETTERS = 30                             # in one line of main text: more gets too small on a phone
 VERSIONS = 30
 _lock = threading.RLock()
@@ -942,8 +943,14 @@ def _desk(c: dict) -> tuple[dict, dict, Path]:
     return s, _topic(s, c["topic"]), d
 
 
-def _slides_rules(s: dict) -> str:
-    text = prompts.SLIDES.format(host=cc.host(), things="\n".join(f"    {k}: {v}" for k, v in drawing.THINGS.items()))
+def _used_pictures(cid: str) -> str:
+    """What the newest other carousels show, so that no idea comes back in every one."""
+    others = [c for c in sorted(load()["carousels"], key=lambda c: c.get("made_at") or "", reverse=True) if c["id"] != cid and c.get("visual")][:12]
+    return "\n  The pictures of the newest other carousels. Yours is a different one:\n" + "\n".join(f"    - {_line(c['visual'], 160)}" for c in others) if others else ""
+
+
+def _slides_rules(s: dict, cid: str) -> str:
+    text = prompts.SLIDES.format(host=cc.host(), picture=prompts.PICTURE + _used_pictures(cid), things="\n".join(f"    {k}: {v}" for k, v in drawing.THINGS.items()))
     missing = [w for w in ("host", "guest") if not s["stills"].get(w)]
     return text + ("\n- There are no pictures of the " + " or the ".join(missing) + ": never put them in show." if missing else "")
 
@@ -973,7 +980,7 @@ def _ask_slides(c: dict, s: dict, t: dict, d: Path, head: str, direction: str, a
         host=cc.host(), guest=s.get("guest") or "their name isn't known, so never write one", start=cc._clock(t["start"]), end=cc._clock(t["end"]), topic=t["name"], point=t["point"],
         angle=f"{angle['name']}: \"{' / '.join(angle['hook'])}\"" if angle else "the one the editor's direction asks for", direction=prompts.DIRECTION.format(asked=direction) if direction else "",
         items=prompts.ITEMS.format(items="\n".join(f"{k}. {x['text']} ({cc._clock(x['at'])}: {x['from']})" for k, x in enumerate(items, 1)), n=len(items), total=len(items) + 2) if items else "",
-        slides=_slides_rules(s), learned=learning.for_prompt("texts", "pictures", "design", b=book()))
+        slides=_slides_rules(s, c["id"]), learned=learning.for_prompt("texts", "pictures", "design", b=book()))
     raw = cc._json(cc._ask(d, text))
     slides, bad = _check(c, raw, s, said, items)
     for _ in range(2):
@@ -1010,7 +1017,7 @@ def check_slides(raw, s: dict, said: list[dict], items: list | None = None) -> t
             if no:
                 bad.append(f"Slide {n}: {no}")
                 continue
-            pieces.append({k: p[k] for k in ("thing", "amount", "change", "label", "left", "right", "shapes") if p.get(k) not in (None, "")})
+            pieces.append({k: p[k] for k in PIECE if p.get(k) not in (None, "")})
         show = x.get("show") if x.get("show") in ("both", "host", "guest", "none") else "none"
         show = show if show == "none" or there >= ({"host", "guest"} if show == "both" else {show}) else next(iter(sorted(there)), "none") if show == "both" else "none"
         others = [{"name": _line(o.get("name"), 40), "lines": _clean_lines(o.get("lines"))} for o in x.get("others") or [] if isinstance(o, dict)]
@@ -1068,7 +1075,7 @@ def check_explainer(raw, s: dict, said: list[dict], lessons: int = 0) -> tuple[l
             if no:
                 bad.append(f"Slide {n}: {no}")
             else:
-                pieces.append({k: p[k] for k in ("thing", "amount", "change", "label", "left", "right", "shapes") if p.get(k) not in (None, "")})
+                pieces.append({k: p[k] for k in PIECE if p.get(k) not in (None, "")})
         show = "none" if pieces else x.get("show") if x.get("show") in there else next((w for w in ("guest", "host") if w in there), "none")
         others = [{"name": _line(o.get("name"), 40), "lines": _clean_lines(o.get("lines"), n == 1)} for o in x.get("others") or [] if isinstance(o, dict)]
         out.append({"lead": "", "lines": lines, "key": False, "quote": None, "body": body, "block": block, "proof": proof, "show": show, "stills": x.get("stills") if isinstance(x.get("stills"), dict) else {},
@@ -1393,7 +1400,7 @@ def _pieces(raw, n: int) -> tuple[list[dict], list[str]]:
         if no:
             bad.append(f"Slide {n}: {no}")
         else:
-            out.append({k: p[k] for k in ("thing", "amount", "change", "label", "left", "right", "shapes") if p.get(k) not in (None, "")})
+            out.append({k: p[k] for k in PIECE if p.get(k) not in (None, "")})
     return out, bad
 
 
@@ -1476,7 +1483,7 @@ def _design(cid: str, direction: str) -> None:
     shutil.copy(_drawn(cid, v["n"]) / "overview.jpg", d / "overview.jpg")
     (d / "now.json").write_text(json.dumps([{"slide": n, **{k: x for k, x in sl.items() if k not in ("others", "stills")}} for n, sl in enumerate(slides, 1)], ensure_ascii=False, indent=1), encoding="utf-8")
     text = prompts.DESIGN.format(
-        host=cc.host(), direction=prompts.DESIGN_ASKED.format(asked=direction) if direction else "", many="2 or 3 designs, or only 1 when the direction leaves no more" if direction else "4 designs", other="" if direction else ", and not the one it has now",
+        host=cc.host(), direction=prompts.DESIGN_ASKED.format(asked=direction) if direction else "", many="2 or 3 designs, or only 1 when the direction leaves no more" if direction else "4 designs", mix="" if direction else "Mix them: the ready-made things that suit it best, and at least one new idea of your own that joins what people already see when they hear its main words (a dream is a cloud over a head), drawn with \"drawing\" or \"thought\". ", other="" if direction else ", and not the one it has now",
         where=f"This one is an explainer: a drawing stands there INSTEAD of a person, so only on 1 to 3 of the slides 2 to {len(slides) - 1}, where it explains something better than a face. Leave the others out." if told else f"Every slide from 1 to {len(slides)} gets its drawing.",
         things="\n".join(f"    {k}: {v}" for k, v in drawing.THINGS.items()), learned=learning.for_prompt("design", b=book()))
     raw = cc._json(cc._ask(d, text))
@@ -1522,7 +1529,7 @@ def _design(cid: str, direction: str) -> None:
 
 def _look_at_designs(cid: str, d: Path, options: list[dict], drawn, tmp: Path) -> None:
     """A thing Claude drew from lines and shapes can go wrong in ways its numbers don't show, and the team sees only three of the slides before it picks. So Claude looks at all of them once."""
-    own = [k for k, o in enumerate(options, 1) if o["thing"] == "drawing"]
+    own = [k for k, o in enumerate(options, 1) if o["thing"] in ("drawing", "thought")]
     if not own:
         return
     for k in own:

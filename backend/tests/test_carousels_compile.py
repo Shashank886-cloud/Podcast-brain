@@ -326,6 +326,7 @@ def test_a_hand_cut_off_by_the_thumbnail_does_not_float(co, tmp_path):
     d.rectangle((250, 340, 550, 800), fill=(200, 150, 120, 255))
     d.rectangle((250, 650, 900, 800), fill=(200, 150, 120, 255))
     d.rectangle((800, 300, 900, 800), fill=(200, 150, 120, 255))
+    d.rectangle((540, 360, 810, 420), fill=(200, 150, 120, 70))           # and a faint leftover between them
     im.save(tmp_path / "a.png")
     x = {"role": "save", "lead": "", "lines": [], "key": False, "pics": [], "quote": None, "name": "", "sid": ""}
     still = {"cut": tmp_path / "a.png", "face": [0.32, 0.18, 0.16, 0.25]}

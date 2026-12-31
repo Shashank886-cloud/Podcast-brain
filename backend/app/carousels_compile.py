@@ -134,7 +134,7 @@ Look at it as a stranger on a phone would, then check:
 2. Does each heading say what its real words say, and nothing bigger? Is it more than a copy of them?
 3. Do two slides say the same thing? Is a line hard, stiff, or a slogan? Does an order leave out what it gives the viewer?
 4. Is each heading the takeaway, and the small text under it what really happened or was said? Is that concrete, true to the real words, no bigger, and more than the heading in other words? Is it clear whose story it is? Is there advice nobody gave?
-Change only the texts that fail. Answer with one JSON block: {"good": true} when nothing does, else {"good": false, "slides": {"3": {"lines": [{"text": "...", "yellow": false}], "story": "..."}}} with only those slides, by their number in the picture. The number of moments on slide 1 stays."""
+Change only the texts that fail. Answer with one JSON block: {"good": true} when nothing does, else {"good": false, "slides": {"3": {"lines": [{"text": "...", "yellow": false}], "story": "..."}}} with only those slides, by their number in the picture. The number of moments on slide 1 stays. No text gets more than 3 lines of at most 24 letters: a longer one is thrown away."""
 
 
 # ------------------------------------------------------------------ 1. the links
@@ -743,6 +743,7 @@ class _Page(explainer._Page):
         im = im.resize((round(im.width * k), round(im.height * k)), Image.Resampling.LANCZOS)
         x, y = round(cx - (fx + fw / 2) * im.width), round(cy - (fy + fh + hair) / 2 * im.height)
         a = np.asarray(im.getchannel("A")).astype(float)
+        whole = a.copy()
         h, w = a.shape
         a *= np.clip((min(floor, y + h) - (np.arange(h) + y)) / 110, 0, 1)[:, None] ** 1.1
         if not hair:                                     # the camera cut the hair off: faded, not a straight edge
@@ -751,15 +752,15 @@ class _Page(explainer._Page):
             a *= np.clip(np.arange(w) / 60, 0, 1)[None]
         if x + w < cd.W:
             a *= np.clip((w - np.arange(w)) / 60, 0, 1)[None]
-        seen = (a > 40).astype("uint8")
+        seen = (whole > 150).astype("uint8")             # faint leftovers of the background join nothing
         fx0, fy0, fx1, fy1 = (max(0, round(v)) for v in (front[0] - x, front[1] - y, front[2] - x, front[3] - y))
         seen[fy0:fy1, fx0:fx1] = 0
         n, parts = cv2.connectedComponents(seen)
-        if n > 2:
-            box = parts[max(0, round(fy * h)):max(1, round((fy + fh) * h)), max(0, round(fx * w)):max(1, round((fx + fw) * w))]
+        box = parts[max(0, round(fy * h)):max(1, round((fy + fh) * h)), max(0, round(fx * w)):max(1, round((fx + fw) * w))]
+        if n > 2 and box.any():
             head = np.bincount(box[box > 0].ravel(), minlength=n).argmax()
-            loose = cv2.dilate(((parts > 0) & (parts != head)).astype("uint8"), np.ones((9, 9), "uint8")) > 0      # with its soft edge
-            loose &= cv2.dilate((parts == head).astype("uint8"), np.ones((3, 3), "uint8")) == 0
+            to_head, to_loose = (cv2.distanceTransform((~m).astype("uint8"), cv2.DIST_L2, 5) for m in (parts == head, (parts > 0) & (parts != head)))
+            loose = (to_loose < to_head) | (whole <= 150) & (to_head > 14) & (to_loose < 60)      # with its soft edge, and what is faint between it and the body
             loose[fy0:fy1, fx0:fx1] = False
             a[loose] = 0
         im.putalpha(Image.fromarray(a.astype("uint8")))

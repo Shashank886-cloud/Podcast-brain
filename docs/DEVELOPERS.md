@@ -22,6 +22,7 @@ Menu item **Carousel Engine** (`frontend/src/pages/Carousels.tsx`): a YouTube or
 | `carousels_draw.py` | Draws the slides as one long strip. `THINGS` is the list of drawings a topic can use. |
 | `carousels_pictures.py` | Stills of the host and the guest, and that two people on a slide face each other. |
 | `carousels_youtube.py`, `.js` | Its own muted Chrome window on a YouTube video: transcript and stills. When YouTube changes its page, the `.js` is what to fix. |
+| `carousels_compile.py` | Compilation carousels: one carousel from several podcasts (page `CarouselCompilations.tsx`, tests `test_carousels_compile.py`). Its own steps and drawing; the queue, versions and Edit text are those of `carousels.py`. |
 | `carousels_setup.py` | What a new computer still needs. YouTube is never opened before somebody pressed Allow. |
 
 Learning (`clip_covers_learning.Book`) and Stop (`stopping.py`, one per kind) are shared with Clip covers, each with its own record.

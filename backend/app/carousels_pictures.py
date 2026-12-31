@@ -242,6 +242,7 @@ Look at every single face closely, the eyes first, then answer which ones are we
 - the eyes are closed or nearly closed, also from laughing
 - the head is lowered, so that one sees the eyelids and not the eyes
 - a hand, a cup or the microphone covers part of the face
+- a hand sign that could look rude at a glance, such as one finger held up with the back of the hand to the camera
 - the mouth is caught in an odd shape, or the face is soft or smeared
 Answer with one JSON block and nothing after it. Leave out the good ones:
 ```json

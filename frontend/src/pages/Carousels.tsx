@@ -1,37 +1,37 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useState } from 'react'
-import { Brain, Check, ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, Lightbulb, Palette, Pencil, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserRound, Wand2, X } from 'lucide-react'
+import { Brain, CalendarHeart, Check, ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, Layers, Lightbulb, Palette, Pencil, RefreshCw, RotateCcw, Sparkles, Square, Trash2, Upload, UserRound, Wand2, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { get, post, type R } from '../api'
+import { get, post, send, type R } from '../api'
 import { Card, Collapse, Empty, ErrorBox, H2, Loading, PageHeader } from '../ui'
 
 // The Carousel Engine (backend app/carousels.py). Shashank, 2026-12-30: paste a YouTube or Google Drive link, see every topic with the directions it
 // could take, pick, and only then is a carousel made. "Edit text" shows directions first; a direction of one's own ("include mindset") or typed words work too.
 // Everything made is kept by guest.
 
-const KEY = ['carousels']
-const btn = 'inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12.5px] font-semibold hover:border-accent disabled:opacity-50'
-const primary = 'inline-flex items-center gap-1.5 rounded-lg bg-accent-strong px-3.5 py-2 text-[13.5px] font-semibold text-on-accent hover:opacity-90 disabled:opacity-50'
-const field = 'rounded-lg border border-line bg-canvas px-2.5 py-2 text-[14px]'
-const fileUrl = (rel: string, small = false, v: string | number = '') => `/api/carousels/file?path=${encodeURIComponent(rel)}${small ? '&small=1' : ''}&v=${v}`
-const atWork = (x: R) => x.status === 'working' || x.status === 'waiting'
+export const KEY = ['carousels']
+export const btn = 'inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12.5px] font-semibold hover:border-accent disabled:opacity-50'
+export const primary = 'inline-flex items-center gap-1.5 rounded-lg bg-accent-strong px-3.5 py-2 text-[13.5px] font-semibold text-on-accent hover:opacity-90 disabled:opacity-50'
+export const field = 'rounded-lg border border-line bg-canvas px-2.5 py-2 text-[14px]'
+export const fileUrl = (rel: string, small = false, v: string | number = '') => `/api/carousels/file?path=${encodeURIComponent(rel)}${small ? '&small=1' : ''}&v=${v}`
+export const atWork = (x: R) => x.status === 'working' || x.status === 'waiting'
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
-type Act = ReturnType<typeof useAct>
-function useAct() {
+export type Act = ReturnType<typeof useAct>
+export function useAct() {
   const qc = useQueryClient()
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const run = async (url: string, body?: unknown) => {
     setBusy(true); setErr('')
-    try { const got = await post<R>(url, body); await qc.invalidateQueries({ queryKey: KEY }); return got } catch (e) { setErr(e instanceof Error ? e.message : String(e)); return null } finally { setBusy(false) }
+    try { const got = body instanceof File ? await send<R>(url, body) : await post<R>(url, body); await qc.invalidateQueries({ queryKey: KEY }); return got } catch (e) { setErr(e instanceof Error ? e.message : String(e)); return null } finally { setBusy(false) }
   }
   return { busy, err, run }
 }
 
-const Problem = ({ text }: { text?: string }) => (text ? <div role="alert" className="mt-2 rounded-xl bg-bad-bg px-3 py-2 text-[14px] text-bad-fg">{text}</div> : null)
+export const Problem = ({ text }: { text?: string }) => (text ? <div role="alert" className="mt-2 rounded-xl bg-bad-bg px-3 py-2 text-[14px] text-bad-fg">{text}</div> : null)
 
-function Working({ x, d }: { x: R; d: R }) {
+export function Working({ x, d }: { x: R; d: R }) {
   const act = useAct()
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid="working">
@@ -44,7 +44,7 @@ function Working({ x, d }: { x: R; d: R }) {
   )
 }
 
-function Choice({ label, value, options, onPick }: { label: string; value: string; options: [string, string][]; onPick: (v: string) => void }) {
+export function Choice({ label, value, options, onPick }: { label: string; value: string; options: [string, string][]; onPick: (v: string) => void }) {
   return (
     <div role="radiogroup" aria-label={label} className="inline-flex rounded-xl border border-line bg-canvas p-0.5">
       {options.map(([k, l]) => (
@@ -411,7 +411,43 @@ function Pictures({ c, s, n, act }: { c: R; s: R; n: number; act: Act }) {
   )
 }
 
-function Carousel({ c, s, d, open, onOpen }: { c: R; s: R; d: R; open: boolean; onOpen: (v: boolean) => void }) {
+/** On a compilation: any picture of the podcast a slide is about, the thumbnail, or one of the team's own (backend carousels_compile.use_picture). */
+function PodcastPictures({ c, n, act }: { c: R; n: number; act: Act }) {
+  const x = c.slides[n - 1] as R
+  const all = c.podcasts as R[]
+  const [instead, setInstead] = useState('')
+  const pics = x.pics as string[]
+  const old = pics.includes(instead) ? instead : pics[0] || ''
+  const of = (id: string) => all.find((p) => (p.pictures as R[]).some((q) => q.id === id))
+  const some = x.sid ? all.filter((p) => p.id === x.sid) : [...all].sort((a, b) => Number(b === of(old)) - Number(a === of(old)))
+  const url = `/api/carousels/${c.id}/slides/${n}/podcast-picture`
+  const own = async (p: R, f?: File) => {
+    const got = f && await act.run(`/api/carousels/compilations/${c.source}/podcasts/${p.id}/picture`, f)
+    if (got) await act.run(url, { picture: got.picture, instead: old })
+  }
+  const face = (on: boolean) => `h-20 w-28 overflow-hidden rounded-xl border-2 bg-[#222] disabled:opacity-60 ${on ? 'border-accent' : 'border-line hover:border-accent'}`
+  const file = (id: string) => (of(id)?.pictures as R[] | undefined)?.find((q) => q.id === id)?.file || ''
+  const names: Record<string, string> = { thumb: 'The thumbnail', own: 'Your own picture', host: 'A picture of Himeesh', guest: 'A picture of the guest' }
+  return (
+    <Collapse summary="Change the picture">
+      {pics.length > 1 && <div className="mb-3"><p className="mb-1 text-[12.5px] font-semibold">Which one do you want to change?</p>
+        <div className="flex flex-wrap gap-2">{pics.map((p, i) => <button key={p} type="button" aria-label={`Picture ${i + 1} on this slide`} aria-pressed={old === p} onClick={() => setInstead(p)} className={face(old === p)}><img src={fileUrl(file(p), true)} alt="" className="h-full w-full object-cover" /></button>)}</div></div>}
+      {some.map((p) => (
+        <div key={p.id} className="mb-3"><p className="mb-1 text-[12.5px] font-semibold">{p.guest || p.title}</p>
+          <div className="flex flex-wrap gap-2">
+            {(p.pictures as R[]).map((q) => <button key={q.id} type="button" disabled={act.busy} aria-pressed={pics.includes(q.id)} aria-label={names[q.kind]} onClick={() => act.run(url, { picture: q.id, instead: old })} className={face(pics.includes(q.id))}><img src={fileUrl(q.file, true)} alt="" loading="lazy" className="h-full w-full object-cover" /></button>)}
+            <OwnPicture label="Your own" busy={act.busy} onPick={(f) => own(p, f)} />
+          </div></div>
+      ))}
+    </Collapse>
+  )
+}
+
+export function OwnPicture({ label, busy, onPick }: { label: string; busy: boolean; onPick: (f?: File) => void }) {
+  return <label className={`${btn} cursor-pointer self-center focus-within:border-accent`}><Upload size={13} aria-hidden />{label}<input type="file" accept="image/*,.jpg,.jpeg,.png" className="sr-only" disabled={busy} onChange={(e) => { onPick(e.target.files?.[0]); e.target.value = '' }} /></label>
+}
+
+export function Carousel({ c, s, d, open, onOpen }: { c: R; s: R; d: R; open: boolean; onOpen: (v: boolean) => void }) {
   const act = useAct()
   const [n, setN] = useState(1)
   const [edit, setEdit] = useState<'' | 'text' | 'design'>('')
@@ -430,7 +466,7 @@ function Carousel({ c, s, d, open, onOpen }: { c: R; s: R; d: R; open: boolean; 
         </div>
         <div className="flex flex-wrap gap-1.5">
           {slides.length > 0 && <a href={`${url}/zip`} className={btn}><Download size={13} aria-hidden />Download all</a>}
-          {slides.length > 0 && !c.explainer && !atWork(c) && <button type="button" disabled={act.busy} title="Makes a new one. This one stays as it is." onClick={() => {
+          {slides.length > 0 && !c.explainer && !c.compile && !atWork(c) && <button type="button" disabled={act.busy} title="Makes a new one. This one stays as it is." onClick={() => {
             if (c.fit?.fits === false && !window.confirm(`This topic may be weak as an explainer. ${c.fit.why}\n\nMake it anyway? This carousel stays as it is.`)) return
             void act.run(`${url}/explain`)
           }} className={btn}><Lightbulb size={13} aria-hidden />Turn into explainer</button>}
@@ -457,13 +493,15 @@ function Carousel({ c, s, d, open, onOpen }: { c: R; s: R; d: R; open: boolean; 
             {c.weak && <p className="rounded-xl bg-warn-bg px-3 py-2 text-[13px] text-warn-fg">This topic may be weak as an explainer. {c.weak}</p>}
             {x.proof?.length > 0 && <div className="rounded-xl border border-line px-3 py-2" data-testid="proof"><p className="text-[12.5px] font-semibold">What was really said</p>{(x.proof as R[]).map((p) => (
               <blockquote key={p.from} className="mt-1.5 border-l-4 border-accent pl-3 text-[13.5px]">“{p.from}”{p.english && <span className="block text-muted">“{p.english}”</span>}<span className="block text-[12.5px] text-muted">{p.who === 'host' ? 'Himeesh' : s.guest || 'The guest'}</span></blockquote>))}</div>}
+            {c.compile && x.quote && <div className="rounded-xl border border-line px-3 py-2" data-testid="proof"><p className="text-[12.5px] font-semibold">What was really said</p>
+              <blockquote className="mt-1.5 border-l-4 border-accent pl-3 text-[13.5px]">“{x.quote.from}”<span className="block text-[12.5px] text-muted">{x.name || 'The guest'} · at {clock(x.at)} in {(c.podcasts as R[]).find((p) => p.id === x.sid)?.title}</span></blockquote></div>}
             {c.draft?.slides ? <Draft c={c} act={act} /> : atWork(c) ? null : x.end ? <p className="text-[13.5px] text-muted">Our logo and usernames. Every carousel ends with this slide.</p> : <>
               {edit === 'text' ? <EditText c={c} n={at} act={act} onClose={() => setEdit('')} />
                 : <button type="button" onClick={() => setEdit('text')} className={`${primary} justify-self-start`}><Pencil size={15} aria-hidden />Edit text</button>}
-              {edit === 'design' ? <EditDesign c={c} act={act} onClose={() => setEdit('')} />
+              {c.compile ? null : edit === 'design' ? <EditDesign c={c} act={act} onClose={() => setEdit('')} />
                 : <button type="button" disabled={act.busy} onClick={() => { setEdit('design'); if (!c.designs) void act.run(`${url}/design`, {}) }} className={`${primary} justify-self-start`}><Palette size={15} aria-hidden />Edit design</button>}
             </>}
-            {!atWork(c) && !x.end && <Pictures c={c} s={s} n={at} act={act} />}
+            {!atWork(c) && !x.end && (c.compile ? <PodcastPictures key={at} c={c} n={at} act={act} /> : <Pictures c={c} s={s} n={at} act={act} />)}
             {c.versions.length > 1 && !atWork(c) && <Collapse summary={`Earlier versions (${c.versions.length})`}><ul className="space-y-1.5 text-[13.5px]">{[...(c.versions as R[])].reverse().map((w) => (
               <li key={w.n} className="flex items-center gap-2"><span className="min-w-0 flex-1">{w.why}</span>{w.n === c.shown ? <span className="text-muted">Shown now</span> : <button type="button" disabled={act.busy} onClick={() => act.run(`${url}/version`, { n: w.n })} className={btn}><RotateCcw size={13} aria-hidden />Go back to this</button>}</li>
             ))}</ul></Collapse>}
@@ -474,7 +512,7 @@ function Carousel({ c, s, d, open, onOpen }: { c: R; s: R; d: R; open: boolean; 
   )
 }
 
-const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
+export const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
 
 // Shashank, 2026-12-31: "There will be a lot of scrolling ... The button should name the guest ... If I click the button, it opens." So every guest is one closed
 // button. It opens by itself only while something of theirs is being made, or when there is a question to answer.
@@ -524,6 +562,20 @@ function Saved({ d, opened, children }: { d: R; opened: Opened; children?: React
   ))}</>
 }
 
+// Shashank, 2026-12-31: "every month we post the best of the learnings we got ... So I think the preset thing should go in the main section". Everything else about compilations is on its own page.
+function Compile({ d }: { d: R }) {
+  return (
+    <Card className="mb-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <CalendarHeart size={22} aria-hidden className="shrink-0 text-accent" />
+        <div className="min-w-[220px] flex-1"><p className="text-[15.5px] font-bold">Best learnings of the month</p><p className="text-[13px] text-muted">One carousel from all of the month's podcasts. You only add the links.</p></div>
+        <Link to="/carousels/compilations?new=month" className={primary}><Sparkles size={15} aria-hidden />Make this month's</Link>
+        <Link to="/carousels/compilations" className={btn}><Layers size={14} aria-hidden />{d.compiling ? 'Compilation carousels: working…' : 'Compilation carousels'}</Link>
+      </div>
+    </Card>
+  )
+}
+
 export default function Carousels() {
   const [which, setWhich] = useState<Record<string, boolean>>({})
   const opened: Opened = { is: (k) => !!which[k], set: (k, v) => setWhich((w) => ({ ...w, [k]: v })) }
@@ -537,6 +589,7 @@ export default function Carousels() {
       <PageHeader title="Carousel Engine" sub="Paste a link. You see every topic and the directions it could take, pick the ones you like, and get finished Instagram slides." />
       <div className="mb-4"><Link to="/carousels/learned" className={btn}><Brain size={14} aria-hidden />What it has learned</Link></div>
       <Setup />
+      <Compile d={d} />
       <Add />
       {sources.length > 0 && <><H2>Videos and their topics</H2><Videos d={d} opened={opened} /></>}
       <H2>Saved carousels</H2>

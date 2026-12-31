@@ -26,9 +26,10 @@ import TaskDetail from './pages/TaskDetail'
 import MediaPage from './pages/Media'
 import Todo from './pages/Todo'
 import Review from './pages/Review'
-import Compilations from './pages/Compilations'
+import CarouselCompilations from './pages/CarouselCompilations'
 import ClipCovers from './pages/ClipCovers'
 import Carousels from './pages/Carousels'
+import Compilations from './pages/Compilations'
 import ClipCoversLearned from './pages/ClipCoversLearned'
 import { episodeName } from './pages/Home'
 import { ModeSwitch, useExpert } from './mode'
@@ -190,6 +191,7 @@ export default function App() {
         <Route path="clip-covers" element={<ClipCovers />} />
         <Route path="clip-covers/learned" element={<ClipCoversLearned />} />
         <Route path="carousels" element={<Carousels />} />
+        <Route path="carousels/compilations" element={<CarouselCompilations />} />
         <Route path="carousels/learned" element={<ClipCoversLearned carousels />} />
         <Route path="ep/:ep" element={<Shell2 />}>
           <Route index element={<EpisodeStart />} />

@@ -102,6 +102,8 @@ function Moments({ k, d }: { k: R; d: R }) {
   const [brief, setBrief] = useState(k.brief as string)
   useEffect(() => { setOn(all.filter((m) => m.on).map((m) => m.id)); setBrief(k.brief) }, [ids]) // eslint-disable-line react-hooks/exhaustive-deps
   const by = Object.fromEntries((k.podcasts as R[]).map((p) => [p.id, p]))
+  const other = (m: R) => (m.quote.who === 'host' ? 'guest' : 'host')
+  const name = (m: R, who: string) => (who === 'host' ? d.host : by[m.sid]?.guest || 'the guest')
   const right = on.length >= d.fewest && on.length <= d.most
   return (
     <div className="mt-4">
@@ -114,8 +116,9 @@ function Moments({ k, d }: { k: R; d: R }) {
             <input type="checkbox" checked={yes} onChange={() => setOn(yes ? on.filter((i) => i !== m.id) : [...on, m.id])} className="mt-1 h-4 w-4 accent-[#5B53D6]" />
             <span className="min-w-0"><span className="block text-[15px] font-bold leading-snug">{m.learning}</span>
               <span className="block text-[13.5px]">“{m.quote.words}”</span>{m.quote.english && <span className="block text-[13px] text-muted">“{m.quote.english}”</span>}
-              <span className="block text-[12.5px] text-muted">{m.quote.who === 'host' ? d.host : by[m.sid]?.guest || by[m.sid]?.title} · {m.score}/10</span></span>
-          </label></li>
+              <span className="block text-[12.5px] text-muted">Said by {name(m, m.quote.who)} · {m.score}/10</span></span>
+          </label>
+            <button type="button" disabled={act.busy} onClick={() => act.run(`/api/carousels/compilations/${k.id}/moments/${m.id}/who`, { who: other(m) })} className="ml-10 mt-0.5 text-[12.5px] font-semibold text-accent underline underline-offset-2">{name(m, other(m))} said this</button></li>
         )
       })}</ul>
       <div className="mt-3 flex flex-wrap items-center gap-3">

@@ -238,3 +238,32 @@ def test_a_drive_folder_brings_all_its_podcasts(co, monkeypatch):
     monkeypatch.setattr(co.ce, "_enter", lambda *a, **k: None)
     k = co.add(["https://drive.google.com/drive/folders/abcdefghijklmnop"], look="thumb")["compilations"][0]
     assert [p["title"] for p in k["podcasts"]] == ["Ep 1", "Ep 2"]
+
+
+def test_the_podcasts_picture_never_stands_under_the_hosts_name_alone(co, monkeypatch):
+    drawn, caps = [], co.cd._Strip.caps
+    k = started(co, look="thumb")
+    m = k["moments"][0]
+    assert m["quote"]["who"] == "guest"
+    co.said_by(k["id"], m["id"], "host")                 # Claude took one for the other: the team puts it right
+    monkeypatch.setattr(co.cd._Strip, "caps", lambda self, t, *a, **kw: drawn.append(t) or caps(self, t, *a, **kw))
+    c = co.make(k["id"], [x["id"] for x in k["moments"]], background=False)["compilations"][0]["carousels"][0]
+    assert c["status"] == "ready", c["message"]
+    assert sum("WITH DR. FOUND" in t.upper() for t in drawn) >= 1 and any(t.upper() == "DR. FOUND" for t in drawn)
+
+
+def test_full_stops_are_the_same_on_every_slide(co):
+    say = lambda t, role: co._ended(lines(t), role)[0]["text"]  # noqa: E731
+    assert [say("6 things to do.", "cover"), say("Behind? Try 6 things", "cover"), say("Give it time", "moment"), say("Why wait?", "save")] == ["6 things to do", "Behind? Try 6 things.", "Give it time.", "Why wait?"]
+
+
+def test_the_frame_is_around_a_thumbnail_not_on_it(co):
+    im = Image.new("RGB", (1280, 720), (200, 30, 30))
+    im.paste((30, 200, 30), (0, 712, 1280, 720))         # words right at the bottom edge
+    f = co.ce.root() / "t.jpg"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    im.save(f, quality=95)
+    p = co._Page([{}], {}, {"host": "H", "guest": ""})
+    p.picture(0, {"file": f}, (100, 100, 740, 460))
+    r, g, _ = p.im.getpixel((400, 460 - 7))
+    assert g > r

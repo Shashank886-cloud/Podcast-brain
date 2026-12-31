@@ -895,49 +895,54 @@ def carousels_learned_edit(pid: str, body: dict = Body(...)):
 
 # ---- one carousel from several podcasts (app/carousels_compile.py)
 @app.get("/api/carousels/compilations")
-def compilations_status():
+def compile_status():
     return carousels_compile.status()
 
 
 @app.post("/api/carousels/compilations")
-def compilations_add(body: dict = Body(...)):
+def compile_add(body: dict = Body(...)):
     return _covers(carousels_compile.add, body.get("links") if isinstance(body.get("links"), list) else [], brief=str(body.get("brief") or ""), look=str(body.get("look") or "guest"))
 
 
 @app.post("/api/carousels/compilations/{kid}/again")
-def compilations_again(kid: str, body: dict = Body({})):
+def compile_again(kid: str, body: dict = Body({})):
     return _covers(carousels_compile.again, kid, str(body["brief"]) if "brief" in body else None)
 
 
 @app.post("/api/carousels/compilations/{kid}/host")
-def compilations_host(kid: str, body: dict = Body(...)):
+def compile_host(kid: str, body: dict = Body(...)):
     face = body.get("face")
     return _covers(carousels_compile.this_is_host, kid, face if isinstance(face, int) else None)
 
 
 @app.post("/api/carousels/compilations/{kid}/podcasts/{sid}/guest")
-def compilations_guest(kid: str, sid: str, body: dict = Body(...)):
+def compile_guest(kid: str, sid: str, body: dict = Body(...)):
     return _covers(carousels_compile.set_guest, kid, sid, str(body.get("name") or ""))
 
 
 @app.post("/api/carousels/compilations/{kid}/podcasts/{sid}/remove")
-def compilations_leave_out(kid: str, sid: str):
+def compile_leave_out(kid: str, sid: str):
     return _covers(carousels_compile.leave_out, kid, sid)
 
 
 @app.post("/api/carousels/compilations/{kid}/podcasts/{sid}/picture")
-async def compilations_upload(kid: str, sid: str, request: Request):
+async def compile_upload(kid: str, sid: str, request: Request):
     data = await _picture(request)
     return await run_in_threadpool(_covers, carousels_compile.upload, kid, sid, data)
 
 
+@app.post("/api/carousels/compilations/{kid}/moments/{mid}/who")
+def compile_said_by(kid: str, mid: str, body: dict = Body(...)):
+    return _covers(carousels_compile.said_by, kid, mid, str(body.get("who") or ""))
+
+
 @app.post("/api/carousels/compilations/{kid}/make")
-def compilations_make(kid: str, body: dict = Body(...)):
+def compile_make(kid: str, body: dict = Body(...)):
     return _covers(carousels_compile.make, kid, body.get("moments") if isinstance(body.get("moments"), list) else [])
 
 
 @app.post("/api/carousels/{cid}/slides/{n}/podcast-picture")
-def compilations_picture(cid: str, n: int, body: dict = Body(...)):
+def compile_picture(cid: str, n: int, body: dict = Body(...)):
     return _covers(carousels_compile.use_picture, cid, n, str(body.get("picture") or ""), str(body.get("instead") or ""))
 
 

@@ -55,7 +55,8 @@ It doesn't say who is speaking: work it out ({host} is the host, who asks; the g
 Give the {many} strongest moments that fit the wish, or fewer when there are fewer. None is a good answer when nothing fits: then say so in "note". When the wish names no subject, take the learnings that help most people in their own life.
 - We are value givers: each is one thing a stranger can use, understand or see differently, whoever said it. Never news or praise about the guest. Each is a different thing.
 - learning: that thing in one plain English sentence of at most 14 words, true to what is said and no bigger.
-- quote: the real words that carry it, at most 16 of them, a whole thought that can be read alone. who is "host" or "guest": check it. from is one unbroken piece of the transcript, copied letter for letter without the times.
+- quote: the real words that carry it, at most 16 of them, a whole thought that can be read alone. Put a small slip of grammar right, nothing more. from is one unbroken piece of the transcript, copied letter for letter without the times.
+- who is "host" or "guest", whoever said those words. Read the lines before and after: the transcript often runs two people together in one line, so an "aapne bilkul sahi bola" or a "yes, exactly" can be the other person answering. When you can't tell who said it, take another moment.
 - score: 1 to 10, how likely a stranger is to save it or send it to somebody. Be strict: 9 and 10 are rare.
 - guest: the guest's name as it is normally written, from the title or from what is said; "" when you aren't sure.
 {learned}
@@ -73,6 +74,7 @@ What the editor wants, in their own words:
 </wish>
 Pick the moments for it:
 - As many as the wish says. When it gives no number: 5 to 7, and at least one from every podcast that has a good one. Never fewer than {fewest} or more than {most}.
+- Two from the same podcast never stand next to each other when that can be avoided.
 - They belong together: a stranger reads them as one post. Two that say the same thing: only the better one.
 - Take from as many podcasts as you can. Several from one only when they are clearly stronger, or when the wish asks for it.
 - In the order they read best: a strong one first, the best one last or second.
@@ -90,9 +92,9 @@ What the editor wants from it, in their own words:
 </wish>
 {direction}{now}
 - cover: slide 1. The viewer's own life first: what they get or feel, never "our podcast had great guests". Say the number {n} as a digit, and state it straight and in a way that makes people curious: "{n} things that ...", "{n} lessons that ...". A month, a year or the names may only be there when the
-  wish asks for it, and then small beside what the viewer gets from it. It promises only what the moments give. Clear at once to somebody who knows nobody in these podcasts, about something nearly everybody lives with.
-- slides: one for every moment, each exactly once, with its id. Order them so that each makes one want the next: a strong one first, the best one second or last.
-  lines: the learning as a heading that talks straight to the viewer. Under it stand the name and the real words, so don't repeat them: say what it means for the viewer. It never claims more than the words do, and never says somebody said it.
+  wish asks for it, and then small beside what the viewer gets from it. It promises only what the moments give. Clear at once to somebody who knows nobody in these podcasts, about something nearly everybody lives with. The promise has to fit EVERY moment, not only one or two of them, and no vague pictures ("before you run faster").
+- slides: one for every moment, each exactly once, with its id. Order them so that each makes one want the next: a strong one first, the best one second or last. Two from the same podcast don't follow each other when that can be avoided.
+  lines: the learning as a heading that talks straight to the viewer. Under it stand the name and the real words, so don't repeat them: say what it means for the viewer. It never claims more than the words do, and never says somebody said it. A heading that tells the viewer to do something also says what it gives them ("Feeling behind? Look at an old photo of you."): an order without its reason is unclear.
 - save: the last slide: why to save it, tied to a moment in the viewer's life.
 - lines everywhere: 1 to 3 lines of at most 24 letters each with its spaces, together at most 10 words, broken where one pauses, never one word alone on a line. Simple English a class 8 student knows. yellow: true for the part that carries it, on the cover always, elsewhere where it helps. No number at the
   start of a heading: it is drawn beside the name.
@@ -110,7 +112,7 @@ Answer with one JSON block and nothing after it:
  "directions": [{{"name": "Self-worth", "hook": "...", "why": "a few words"}}], "note": ""}}
 ```"""
 
-LOOKS = """- picture: which picture of the speaker goes with it. Look at the sheets in this folder ({sheets}): each picture has its id above it. Take the expression that fits the words, never closed eyes or a hand on the face, and never the same picture twice.
+LOOKS = """- picture: which picture of the speaker goes with it. Look at the sheets in this folder ({sheets}): each picture has its id above it. Take the expression that fits the words, never closed eyes, a hand on the face or a hand sign that could look rude at a glance (one finger up with the back of the hand to the camera), and never the same picture twice or two that look nearly the same.
 """
 
 NOW = """
@@ -121,7 +123,7 @@ LOOK = """Look at overview.jpg in this folder: the compilation carousel you wrot
 Look at it as a stranger on a phone would, then check:
 1. Slide 1: is it about the viewer, clear at once, and does it make them want the rest? Is it something everybody has heard before?
 2. Does each heading say what its real words say, and nothing bigger? Is it more than a copy of them?
-3. Do two slides say the same thing? Is a line hard, stiff, or a slogan?
+3. Do two slides say the same thing? Is a line hard, stiff, or a slogan? Does an order leave out what it gives the viewer?
 Change only the texts that fail. Answer with one JSON block: {"good": true} when nothing does, else {"good": false, "slides": {"3": [{"text": "...", "yellow": false}]}} with the new lines of only those slides, by their number in the picture. The number of moments on slide 1 stays."""
 
 
@@ -307,7 +309,8 @@ def _moments(kid: str, there: list[str]) -> None:
         if not good:
             notes.append(f"{_name(ce.get(sid))}: {ce._line(raw.get('note') if isinstance(raw, dict) else '', 160) or 'nothing in it fits.'}")
         return good
-    ce._say(kid, f"Claude is looking for the best moments in {len(todo) or len(there)} podcasts…")
+    if todo:
+        ce._say(kid, f"Claude is looking for the best moments in {len(todo)} podcast{'' if len(todo) == 1 else 's'}…")
     with concurrent.futures.ThreadPoolExecutor(ce.READERS, **stopping.helpers()) as ex:
         found = old + [m for got in ex.map(read, todo) for m in got]
     if len(found) < FEWEST:
@@ -396,6 +399,21 @@ def set_guest(kid: str, sid: str, name: str) -> dict:
             ce.save(st)
             ce._paint(c["id"], v["slides"], v["n"])
             ce._file_away(c["id"])
+    return status()
+
+
+def said_by(kid: str, mid: str, who: str) -> dict:
+    """The transcript has no names, so Claude can mistake who said it. The team puts it right before the carousel is made."""
+    _free(kid)
+    if who not in ("host", "guest"):
+        raise ce.CarouselProblem("Choose who said it.")
+    with ce._lock:
+        st = ce.load()
+        m = next((m for m in ce._find(st, kid)["moments"] if m["id"] == mid), None)
+        if not m:
+            raise ce.CarouselProblem("That moment isn't there any more.")
+        m["quote"]["who"] = who
+        ce.save(st)
     return status()
 
 
@@ -528,7 +546,7 @@ def _whose(m: dict, s: dict) -> str:
 def desk(c: dict) -> tuple[dict, dict, Path]:
     """As carousels._desk: the folder Claude works in."""
     d, sources = ce._folder(c["id"]), _sources(c)
-    if c["look"] == "guest":
+    if any(s.get("stills") for s in sources):            # with thumbnails too: the last slide has a photo of the host
         with concurrent.futures.ThreadPoolExecutor(ce.READERS, **stopping.helpers()) as ex:
             list(ex.map(lambda s: ce._look_at_pictures(s["id"]), sources))
         sources = _sources(c)
@@ -540,13 +558,25 @@ def desk(c: dict) -> tuple[dict, dict, Path]:
             if c["look"] == "guest" and some and any(m["sid"] == s["id"] and m["quote"]["who"] == who for m in c["picked"]):
                 sheets[s["id"], who] = f"podcast_{i}_{who}.jpg"
                 pictures.sheet(some, ce._work(s["id"]), d / f"podcast_{i}_{who}.jpg")
-    (d / "moments.json").write_text(json.dumps([{"id": m["id"], "who": _whose(m, by[m["sid"]]) or "the guest", "learning": m["learning"], "words": m["quote"]["words"], "english": m["quote"]["english"], "from": m["quote"]["from"],
+    (d / "moments.json").write_text(json.dumps([{"id": m["id"], "podcast": _name(by[m["sid"]]), "who": _whose(m, by[m["sid"]]) or "the guest", "learning": m["learning"], "words": m["quote"]["words"], "english": m["quote"]["english"], "from": m["quote"]["from"],
                                                  **({"pictures": sheets[m["sid"], m["quote"]["who"]]} if (m["sid"], m["quote"]["who"]) in sheets else {})} for m in c["picked"]], ensure_ascii=False, indent=1), encoding="utf-8")
 
     def around(m: dict) -> str:                          # what is said just before and after it, for whoever rewrites one slide
         return f"# {_name(by[m['sid']])}: {m['learning']}\n" + ce._text([t for t in ce._transcript(m["sid"]) if m["at"] - 60 <= t["start"] <= m["at"] + 90])
     (d / "transcript.txt").write_text("\n".join(map(around, c["picked"])), encoding="utf-8")
     return {"id": c["id"], "sheets": sorted(set(sheets.values()))}, {}, d
+
+
+def _ended(lines: list[dict], role: str) -> list[dict]:
+    """Full stops the same way on every slide: slide 1 has none unless it is more than one sentence, every other heading ends with one."""
+    if not lines:
+        return lines
+    text, last = " ".join(x["text"] for x in lines), lines[-1]["text"]
+    if role == "cover" and last.endswith(".") and not last.endswith("..") and not re.search(r"[.?!…]\s", text):
+        last = last[:-1]
+    elif last[-1].isalnum() and (role != "cover" or re.search(r"[.?!…]\s", text)):
+        last += "."
+    return [*lines[:-1], {**lines[-1], "text": last}]
 
 
 def ask_slides(c: dict, d: Path, direction: str, *, again: bool = False) -> dict:
@@ -584,8 +614,8 @@ def check(raw, c: dict, sources: list[dict]) -> tuple[list[dict], list[str]]:
         wrong = ce.text_problem(lines) or ("it has more than 12 words." if len(" ".join(v["text"] for v in lines).split()) > 12 else "")
         if wrong:
             bad.append(f"{where}: {wrong}")
-        others = [{"name": ce._line(o.get("name"), 40), "lines": ce._clean_lines(o.get("lines"), role != "moment")} for o in x.get("others") or [] if isinstance(o, dict)]
-        return {"role": role, "lead": "", "lines": lines, "key": False, "show": "none", "stills": {}, "pieces": [], "pics": [], "others": [o for o in others if o["name"] and not ce.text_problem(o["lines"])][:4],
+        others = [{"name": ce._line(o.get("name"), 40), "lines": _ended(ce._clean_lines(o.get("lines"), role != "moment"), role)} for o in x.get("others") or [] if isinstance(o, dict)]
+        return {"role": role, "lead": "", "lines": _ended(lines, role), "key": False, "show": "none", "stills": {}, "pieces": [], "pics": [], "others": [o for o in others if o["name"] and not ce.text_problem(o["lines"])][:4],
                 "quote": copy.deepcopy(m["quote"]) if m else None, "sid": m["sid"] if m else "", "mid": m["id"] if m else "", "name": _whose(m, by[m["sid"]]) if m else "", "at": m["at"] if m else 0}
     given = [x for x in raw.get("slides") or [] if isinstance(x, dict) and x.get("id") in moments]
     if sorted(x["id"] for x in given) != sorted(moments):
@@ -624,7 +654,7 @@ def _second_look(cid: str, view: dict, d: Path) -> None:
             y = slides[int(n) - 1]
             lines = ce._clean_lines(x.get("lines") if isinstance(x, dict) else x, y["role"] != "moment")
             if not ce.text_problem(lines) and (int(n) > 1 or str(len(c["picked"])) in re.findall(r"\d+", " ".join(z["text"] for z in lines))):
-                y["lines"] = lines
+                y["lines"] = _ended(lines, y["role"])
     if slides != v["slides"]:
         ce._paint(cid, slides, v["n"])
         with ce._lock:
@@ -640,14 +670,19 @@ L, WIDE, TOP, FLOOR = explainer.L, explainer.WIDE, 130, 1235
 
 
 class _Page(explainer._Page):
+    guests: dict[str, str] = {}
+
     def picture(self, i: int, p: dict, box: tuple, pop: int = 0) -> None:
         """A still with the face well inside the frame, or a flat picture filling it."""
         if p.get("face"):
             self.photo(i, p, box, pop)
             return
         x0, y0, x1, y1 = map(round, box)
+        w, h = x1 - x0 - 10, y1 - y0 - 10                # inside the frame: a thumbnail has words right up to its edge
         with Image.open(p["file"]) as im:
-            self.im.paste(ImageOps.fit(im.convert("RGB"), (x1 - x0, y1 - y0), Image.Resampling.LANCZOS), (i * cd.W + x0, y0))
+            im = im.convert("RGB")
+            whole = abs(im.width / im.height / (w / h) - 1) < 0.03
+            self.im.paste(im.resize((w, h), Image.Resampling.LANCZOS) if whole else ImageOps.fit(im, (w, h), Image.Resampling.LANCZOS), (i * cd.W + x0 + 5, y0 + 5))
         self.d.rectangle((i * cd.W + x0, y0, i * cd.W + x1 - 1, y1 - 1), outline=cd.YELLOW, width=5)
 
     def on(self, s: dict) -> list[dict]:
@@ -721,7 +756,10 @@ class _Page(explainer._Page):
         self.d.rounded_rectangle((x, y, x + 60, y + 60), 10, fill=cd.YELLOW)
         self.d.text((x + 30, y + 31), str(i), font=cc.font("Inter", 40, "ExtraBold"), fill=cd.BLACK, anchor="mm")
         if s["name"]:
-            self.strip.caps(cc._caps_text(cc.curly(s["name"])), x + 80, y + 16, 29, cd.YELLOW, WIDE - 90, "SemiBold")
+            name = s["name"]
+            if ps and not ps[0].get("face") and q.get("who") == "host" and self.guests.get(s["sid"]):
+                name += f" with {self.guests[s['sid']]}"     # the podcast's own picture may show only the guest
+            self.strip.caps(cc._caps_text(cc.curly(name)), x + 80, y + 16, 29, cd.YELLOW, WIDE - 90, "SemiBold")
         y = self.put(i, head, L, y + 84, big, "ExtraBold", 1.22)
         if quote:
             y += 26
@@ -761,6 +799,7 @@ def paint(slides: list[dict], out: Path) -> list[Path]:
                 stills |= {k: v for k, v in _all(lost).items() if k in x["pics"]}
     names = {"host": (cc.load()["settings"].get("brand") or cc.BRAND).title(), "guest": ""}
     p = _Page(slides, stills, names)
+    p.guests = {s["id"]: s.get("guest") or "" for s in st["sources"]}
     for i, s in enumerate(slides):
         {"cover": lambda i, s: p.cover(s), "moment": p.moment, "save": p.save}[s["role"]](i, s)
     p.strip.frame()

@@ -25,7 +25,7 @@ def listed(items=(8, 9, 3), n=3):
 
 
 def slide(text="Your money leaves first.", **kw):
-    return {"lead": "", "lines": [{"text": text, "yellow": True}], "key": False, "quote": None, "takeaway": "Take your own part before anybody else does.", "show": "none", "stills": {}, "pieces": [{"thing": "head", "amount": 0.5, "label": "Day 1", "change": "out"}],
+    return {"lead": "", "lines": [{"text": text, "yellow": True}], "key": False, "quote": None, "story": "His father took his own part on the first day of every month.", "show": "none", "stills": {}, "pieces": [{"thing": "head", "amount": 0.5, "label": "Day 1", "change": "out"}],
             "others": [{"name": "Fear", "lines": [{"text": "Where did it go?", "yellow": True}]}], **kw}
 
 
@@ -826,22 +826,22 @@ def test_a_look_that_takes_too_long_is_given_up(monkeypatch, tmp_path):
         cc._ask(tmp_path, "x", minutes=6)
 
 
-def test_the_takeaway_stands_where_the_quote_was(ce, tmp_path):  # noqa: F811
-    """Shashank: "instead of that, you have the takeaway. We don't put the dialogues there" and "no need to mark it as takeaway"."""
+def test_what_happened_stands_under_the_takeaway(ce, tmp_path):  # noqa: F811
+    """Shashank: "We don't put the dialogues there" and, as the rule of thumb, the takeaway big on top, what happened below it."""
     from app import carousels as c, carousels_draw as d
-    assert c._takeaway("Takeaway: “pay yourself first”") == "Pay yourself first."
+    assert c._story("Takeaway: “pay yourself first”") == "Pay yourself first."
     main = [{"text": "Your money leaves first.", "yellow": True}]
-    assert "no takeaway" in c.takeaway_problem("", main) and "repeats" in c.takeaway_problem("Your money leaves first.", main)
-    assert "English" in c.takeaway_problem("Pehle apna hissa lo aur bacho.", main) and "too long" in c.takeaway_problem("word " * 17, main)
-    assert not c.takeaway_problem("Take your own part before the shops do.", main)
+    assert "no story" in c.story_problem("", main) and "repeats" in c.story_problem("Your money leaves first.", main)
+    assert "English" in c.story_problem("Pehle apna hissa lo aur bacho.", main) and "too long" in c.story_problem("word " * 21, main)
+    assert not c.story_problem("Take your own part before the shops do.", main)
     q = {"who": "guest", "words": "Uska ek hissa pehle din nikaal do.", "english": "Take out one part on day one.", "from": SAID[3]}
     drawn = []
-    for i, kw in enumerate(({"quote": q}, {"quote": None}, {"quote": q, "takeaway": "Another line."})):
-        d.draw([slide(), slide(**{"takeaway": "The same line.", **kw}), slide()], {}, {"host": "H", "guest": "G"}, tmp_path / str(i), "x")
+    for i, kw in enumerate(({"quote": q}, {"quote": None}, {"quote": q, "story": "Another line."})):
+        d.draw([slide(), slide(**{"story": "The same line.", **kw}), slide()], {}, {"host": "H", "guest": "G"}, tmp_path / str(i), "x")
         drawn.append((tmp_path / str(i) / "slide_2.png").read_bytes())
-    assert drawn[0] == drawn[1] != drawn[2]              # the quote is never on the slide, the takeaway is
+    assert drawn[0] == drawn[1] != drawn[2]              # the quote is never on the slide, the story is
     old = slide(quote=q)
-    del old["takeaway"]                                  # made before the rule: it keeps its quote
+    del old["story"]                                  # made before the rule: it keeps its quote
     bare = {**old, "quote": None}
     for name, x in (("old", old), ("bare", bare)):
         d.draw([slide(), x, slide()], {}, {"host": "H", "guest": "G"}, tmp_path / name, "x")

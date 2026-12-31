@@ -88,7 +88,7 @@ SLIDE_SHAPE = """{{"ideas": ["about 6 pictures you thought of, a few words each"
  "visual": "what the drawing is and how it changes from the first slide to the last, in one sentence",
  "slides": [{{"lead": "", "lines": [{{"text": "You work hard.", "yellow": false}}, {{"text": "So why aren't you rich?", "yellow": true}}], "key": false,
    "quote": {{"who": "guest", "words": "in Roman letters: Hindi or English as said, any other language translated to Hindi", "english": "its meaning, or empty when it is English", "from": "copied letter for letter from transcript.txt"}},
-   "takeaway": "one sentence, at most 12 words",
+   "story": "what happened or was said, told in at most 16 words",
    "show": "both", "stills": {{"host": "h1a2b3c", "guest": "g1a2b3c"}},
    "pieces": [{{"thing": "head", "amount": 0.6, "change": "out", "label": "Day 1"}}],
    "others": [{{"name": "Fear", "lines": [{{"text": "...", "yellow": true}}]}}]}}],
@@ -99,7 +99,7 @@ SLIDES = """- 6 to 8 slides, usually 7. Slide 1 stops people. The last one says 
 - key: true for exactly one slide, near the middle: the line to remember. It is all yellow, nobody is on it, and its text can be the biggest. lead: a few small words before the main text ("A builder thinks:"), nearly always "".
 - quote: on most of the slides between the first and the last, the real words behind that slide: at most 16 words, and a whole thought on its own, never half a sentence. Where you leave words out of the middle, write … null when there is none that truly fits. who is "host" or "guest": check it in the transcript.
   The quote does not stand on the slide. The team sees it beside the slide, as the proof of what the slide says.
-- takeaway: on every slide between the first and the last, except the key one: the sentence under the main text, rule 21. On slide 1, the key slide and the last one it is "".
+- story: on every slide between the first and the last, except the key one: the small text under the main text, what really happened or was said that shows it (rules 21 and 22). The main text is the takeaway. On slide 1, the key slide and the last one story is "".
 - show: who is on the slide: "both", "host", "guest" or "none". Slide 1 shows both. {host} is on at least one more slide. Show the one whose quote it is.
 - stills: which picture of each person shown. Look at host.jpg and guest.jpg in this folder (each picture has its id above it) and take the expression that fits the words. Never one with closed eyes or a hand over the
   mouth, and a different one on every slide when there are enough. On a slide with both, one looks right and the other looks left, so they face each other.
@@ -121,7 +121,7 @@ The angle to take, and slide 1's text to start from (you may make it better): {a
 {items}{direction}
 {slides}
 {learned}
-Before you answer, check: does every slide make you want the next one? Would somebody who knows nobody in this podcast stop at slide 1? Does every takeaway give the viewer something its main text doesn't say already? Is every quote really in the transcript, said by that person?
+Before you answer, check: does every slide make you want the next one? Would somebody who knows nobody in this podcast stop at slide 1? Is every main text the takeaway, and the story under it something that really happened or was said, with the right person named? Is there advice nobody gave in the video? Is every quote really in the transcript, said by that person?
 
 Answer with one JSON block and nothing after it:
 ```json
@@ -136,7 +136,7 @@ DIRECTION = """The editor gives a direction, in their own words, maybe in Hingli
 
 STEER = """This carousel exists already and stays about the same topic. Its slides now are in now.json. The editor wants the whole of it steered another way. Write it again in that direction:
 - Every main text follows it, not only slide 1. Keep a slide's words only where they already do.
-- Every slide between the first and the last, except the key one, has a takeaway (rule 21) that fits the new direction.
+- Every slide between the first and the last, except the key one, has the takeaway as its main text and a story under it (rule 21).
 - The guest's words never change. Look in transcript.txt for other real lines that fit the new direction better, and swap quotes where you find one.
 - Change the drawing when it doesn't fit the new direction any more.
 - Add "note": one short sentence for the editor: what you changed, and, when nothing said in the video supports the direction, say so plainly.
@@ -198,7 +198,7 @@ LOOK = """Look at overview.jpg in this folder: the carousel you wrote, as it was
 3. On slide 1, do the two look at each other?
 4. The quotes don't stand on the slides, but the team checks the slides against them. Compare every quote with its "from": the same words in Roman letters, nothing added, the right person. Punjabi or any other regional language has to stand there in simple Hindi, or in English, with the same meaning. Is the English what it means? Does it end as a whole thought? If it breaks off halfway, take the words that finish it, or another real line.
 5. Is any main text weak, unclear, or one that promises what the slides don't give?
-6. Does each takeaway (the sentence under the main text) give the viewer something the main text doesn't say already? Is it true to what was said and no bigger?
+6. Is each main text the takeaway, clear when read alone, and the small text under it ("story") what really happened or was said? Never the other way round. Is the story concrete, true and no bigger, and more than the main text in other words? Does it name the guest when it is the guest's own story? Is there advice nobody gave in the video?
 
 Change only what fails. Answer with one JSON block: {{"good": true}} when nothing does, else {{"good": false, "slides": {{"3": <the whole slide again, in the shape of slides.json, with your change>}}}} with only the slides you change."""
 

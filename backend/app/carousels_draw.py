@@ -1,14 +1,14 @@
 """Draws the Carousel Engine's slides. The design Shashank approved on 2026-12-30 ("The design is good ... It's wonderful"): the show's One quote
 thumbnail in black and yellow, grown into one long strip. The yellow frame opens on the first slide and closes on the last one, one slide is all
-yellow and holds the line to remember, the main text is in English, and the takeaway for the viewer stands under it, without a label
-("Instead of that [the dialogue], you have the takeaway. We don't put the dialogues there", 2026-12-31).
+yellow and holds the line to remember, the main text is in English, and what really happened or was said stands under it, told
+and not quoted ("We don't put the dialogues there. We don't need it", 2026-12-31).
 
 His rule about the pictures: "that should change based on what is being talked about". So the drawing on the slides isn't part of the design. Claude
 picks a thing for each topic (THINGS: a head, coins, a battery, a path ...) and says on every slide how far along it is, so the thing itself tells
 the story from the first slide to the last; when no thing fits, it draws one from lines and shapes ("drawing").
 
 A slide, as carousels.py keeps it:
-    {"lines": [{"text", "yellow"}], "lead": "", "key": bool, "quote": {"who", "words", "english"} | None, "takeaway": str, "show": "both|host|guest|none",
+    {"lines": [{"text", "yellow"}], "lead": "", "key": bool, "quote": {"who", "words", "english"} | None, "story": str, "show": "both|host|guest|none",
      "stills": {"host": id, "guest": id}, "pieces": [{"thing", "amount", "change", "label"}]}
 
 After them comes one more that is always the same (Shashank, 2026-12-30: "the last slide of the carousel should be just our logo with our Instagram
@@ -631,8 +631,8 @@ class _Strip:
         key, first, last = bool(s.get("key")), i == 0, i == self.n - 1
         lines = [(cc._caps_text(cc.curly(str(x["text"]))), BLACK if key else YELLOW if x.get("yellow") else WHITE) for x in s["lines"] if str(x.get("text") or "").strip()][:4]
         q = s.get("quote") if (s.get("quote") or {}).get("words") else None
-        gives = self.even(cc.curly(str(s["takeaway"])), 40, "SemiBold", W - 2 * LEFT - 30) if s.get("takeaway") else []
-        if "takeaway" in s:                                  # carousels made before 2026-12-31 have none and keep their quotes
+        gives = self.even(cc.curly(str(s["story"])), 40, "SemiBold", W - 2 * LEFT - 30) if s.get("story") else []
+        if "story" in s:                                  # carousels made before 2026-12-31 have none and keep their quotes
             q = None
         said = self.wrap("“" + cc.curly(q["words"]).strip("“”\"") + "”", 38, "SemiBold", W - 2 * LEFT - 30) if q else []
         means = self.wrap("“" + cc.curly(q["english"]).strip("“”\"") + "”", 32, "Medium", W - 2 * LEFT - 90) if q and q.get("english") else []
@@ -665,7 +665,7 @@ class _Strip:
                 self.small(t, x + 28, y + 36 + len(said) * 50 + k * 44 - 3, 32, grey)
             self.small(self.names.get(q.get("who")) or "", x + 28, y + tall - 6, 27, grey)
             y += tall + 20
-        if gives:                                             # what the viewer takes home, where the quote used to stand
+        if gives:                                             # what happened or was said, where the quote used to stand
             self.d.rectangle((i * W + LEFT, y + 4, i * W + LEFT + 7, y + len(gives) * 54), fill=BLACK if key else YELLOW)
             for k, t in enumerate(gives):
                 self.small(t, i * W + LEFT + 28, y + 41 + k * 54, 40, BLACK if key else WHITE, "SemiBold")

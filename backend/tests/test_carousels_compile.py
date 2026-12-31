@@ -41,7 +41,7 @@ def co(ce, monkeypatch):  # noqa: F811
         if text.startswith("You write one Instagram carousel") and "COMPILATION" in text:
             ids = [m["id"] for m in json.loads((folder / "moments.json").read_text("utf-8"))]
             first = co.cover or f"{len(ids)} things to do today"
-            return json.dumps({"cover": {"lines": lines(first), "others": [{"name": "Fear", "lines": lines("What if you don't?")}]}, "slides": [{"id": i, "lines": lines("Pay yourself first.", False), "takeaway": "Your future gets its share before the shops do.", "picture": "g1"} for i in ids],
+            return json.dumps({"cover": {"lines": lines(first), "others": [{"name": "Fear", "lines": lines("What if you don't?")}]}, "slides": [{"id": i, "lines": lines("Pay yourself first.", False), "story": "On the day his salary came he put a part aside.", "picture": "g1"} for i in ids],
                                "save": {"lines": lines("Save this for Monday.")}, "directions": [{"name": "Family", "hook": "For your kids", "why": "x"}], "note": ""})
         return canned(folder, text, **kw)
     monkeypatch.setattr(clip_covers, "_ask", ask)

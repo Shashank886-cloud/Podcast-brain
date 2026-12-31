@@ -81,7 +81,7 @@ PICTURE = """The picture is a NEW IDEA made for this topic, not a pick from a sh
   2. Think of about 6 really different ideas, each in another way: literal (the thing itself), a metaphor (a debt is a stone on somebody's back), a symbol everybody knows, a scene from daily life (a phone on the dinner table), a visual oxymoron: two things that contradict
      each other in one picture (a locked cage with its door open, a full wallet with a hole, a tiny man with a huge shadow).
   3. Throw out what a stranger wouldn't get in a second, what needs explaining, and what would fit any other topic just as well. Of the rest, take the one people would point at. It has to be able to CHANGE with the story from slide to slide.
-  Draw it with "drawing" (your own lines and shapes, bold and simple like a road sign: few thick shapes, filled ones for what matters, nothing thinner than width 3), or with "thought", only when the topic itself is a dream or something that goes on inside a head (almost every topic is about what somebody wants: that alone is no reason for a cloud). The other things in the list are
+  Draw it with "drawing" (your own lines and shapes, bold and simple like a road sign: few thick shapes, filled ones for what matters, nothing thinner than width 3; as tall and wide as the sheet allows; a house needs its roof and door, a mountain its snow, a temple its dome), or with "thought", only when the topic itself is a dream or something that goes on inside a head (almost every topic is about what somebody wants: that alone is no reason for a cloud). The other things in the list are
   ready-made and universal. They are good, and right when one of them says THIS topic better than any idea of yours, or when none of yours can be drawn simply and be recognised. An idea of your own that nobody recognises is worse than a ready-made thing."""
 
 SLIDE_SHAPE = """{{"ideas": ["about 6 pictures you thought of, a few words each"],
@@ -159,7 +159,8 @@ Give {many}, the one that suits this carousel best first. {mix}For each:
 - visual: what the drawing is and how it changes from the first slide to the last, in one sentence.
 - slides: the pieces for the slides, by slide number. {where}
 Think of what the slides really claim and what everybody already sees when they hear its main words before you choose: does something grow, run out, get heavy, open, break, come closer? Take the thing that does the same. A stranger must get it in a second, without a clever link. It has to agree with the words on every single slide,
-and never show something nobody said. A design that fits only half of the slides is no design. Take a different thing for each one{other}.
+and never show something nobody said. A design that fits only half of the slides is no design. Take a different thing for each one{other}. The change from one slide to the next has to be big enough to see, nothing in it comes and goes without a reason, and no word stands on a slide twice.
+Your own "drawing" is bold and simple like a road sign and fills its sheet: few thick shapes, with the one part that makes it unmistakable (a house its door, a mountain its snow, a temple its dome).
 
 A piece is {{"thing": ..., "amount": 0 to 1, "change": "out", "in" or "", "label": "1 to 3 words under it, or empty"}}. One piece on a slide is best. Two or three only for a comparison or a row in time; the all yellow slide ("key") often shows before and after with two. Letters inside a "drawing" need room on both sides: about 5 letters of size 18 fill half of the sheet. The things:
 {things}
@@ -182,7 +183,8 @@ The editor says what they want, in their own words, maybe in Hinglish. Every des
 DESIGN_LOOK = """You drew these designs for a carousel yourself, from lines and shapes: {files}. Look at each picture as a stranger on a phone would. designs.json has their pieces, by design and slide number. Check every slide:
 1. Can one tell at once what the drawing is?
 2. Do letters or lines run over an edge, over each other, or out of the thing they belong in?
-3. Does it agree with the words on that slide, and does it change in the right direction?
+3. Does it agree with the words on that slide, and does it change in the right direction? Does a part of it come and go without a reason?
+4. Does it show a figure nobody said, or the same word twice?
 
 Change only what fails. Answer with one JSON block: {{"good": true}} when nothing does, else {{"good": false, "fix": {{"1": {{"7": [<all pieces of slide 7 of design 1 again, with your change>]}}}}}}."""
 

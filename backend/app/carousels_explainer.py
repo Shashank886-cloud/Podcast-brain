@@ -439,7 +439,7 @@ class _Page:
                 at = i * cd.W + round(x - w / 2) - pad
                 self.im.paste(im, (at, base - round(w * cd.RATIO) - pad), im)
                 if p.get("label"):
-                    self.d.text((i * cd.W + x, 1225), cc.curly(str(p["label"])), font=cc.font("Inter", 34, "Medium"), fill=cd.YELLOW, anchor="ms")
+                    self.d.text((i * cd.W + x, 1225 + (20 if p["thing"] == "door" else 0)), cc.curly(str(p["label"])), font=cc.font("Inter", 34, "Medium"), fill=cd.YELLOW, anchor="ms")
         else:
             text(max(150, round((cd.H - tall) / 2) - 40))
 

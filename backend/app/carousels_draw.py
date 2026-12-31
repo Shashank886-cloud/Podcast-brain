@@ -389,7 +389,7 @@ def _cloud(p: _Pen, x: float, y: float, w: float, a: float, more: dict, line: fl
         p.main, p.soft = p.on, p.inside if p.on == BLACK else DARK
     if more.get("shapes"):
         z = k * 0.62
-        _drawing(p, a, "", {"shapes": [{**s, "points": [[x + 19 * k + float(q[0]) * z, y + 14 * k + float(q[1]) * z] for q in s.get("points") or []], "r": float(s.get("r") or 5) * z, "size": float(s.get("size") or 14) * z,
+        _drawing(p, a, "", {"clear": True, "shapes": [{**s, "points": [[x + 19 * k + float(q[0]) * z, y + 14 * k + float(q[1]) * z] for q in s.get("points") or []], "r": float(s.get("r") or 5) * z, "size": float(s.get("size") or 14) * z,
                                         "width": max(1.2, float(s.get("width") or 3) * z)} for s in more["shapes"]]})
     elif more.get("text"):
         t = str(more["text"])[:7]
@@ -407,6 +407,13 @@ def _thought(p: _Pen, a: float, _, more: dict) -> None:
 
 
 def _drawing(p: _Pen, a: float, _, more: dict) -> None:
+    if not more.get("clear"):                            # first what is inside every closed outline: a microphone behind it would show through
+        for x in (more.get("shapes") or [])[:24]:
+            pts = [(float(q[0]), float(q[1])) for q in x.get("points") or []][:60]
+            if x.get("kind") == "circle" and pts:
+                p.circle(*pts[0], float(x.get("r") or 5), p.inside, line=False)
+            elif len(pts) > 2 and (x.get("kind") == "shape" or x.get("kind") == "line" and math.dist(pts[0], pts[-1]) < 1):
+                p.shape(pts, p.inside, line=False, smooth=bool(x.get("round")))
     for x in (more.get("shapes") or [])[:24]:
         pts = [(float(q[0]), float(q[1])) for q in x.get("points") or []][:60]
         fill = {"main": p.main, "soft": p.soft}.get(x.get("fill"))

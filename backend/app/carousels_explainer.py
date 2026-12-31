@@ -119,7 +119,8 @@ An explainer takes something the viewer lives through and makes them understand 
 - show: who is in the picture: "both" on slide 1, and "host" or "guest" on nearly every other one. {host} is on at least one more slide after the first. On the slides that tell a story, show the one who lived it. stills: look at host.jpg and guest.jpg in this folder (each picture has its id above it) and take the
   expression that fits. Never closed eyes or a hand anywhere on the face or forehead, and a different one on every slide when there are enough.
 - pieces: a drawing INSTEAD of a picture ("show": "none"), on one or two slides, only where it explains something better than words: how something grows, shrinks, or differs before and after. 1 to 3 of the same thing with rising or falling amount (0 to 1) and a label of 1 to
-  3 words each ("Now", "Later", "Much later"). change is "out", "in" or "". The things:
+  3 words each ("Now", "Later", "Much later"). change is "out", "in" or "". First ask what everybody already sees when they
+  hear the slide's main word (a dream is a cloud over a head, a debt is a weight on the back), and draw that with "drawing" or "thought", bold and simple; take a ready-made thing when it says it better. The things:
 {things}
 - Say it new (rule 14 in rules.md): put the plain truth in "plain", then about 10 really different versions of it in "tries", and build slide 1 and the turn from the best one or two. A comparison of our own needs no proof, but what it stands for does.
 - others: for each slide, 3 other headings in clearly different directions, true to the same proof.
@@ -438,7 +439,7 @@ class _Page:
                 at = i * cd.W + round(x - w / 2) - pad
                 self.im.paste(im, (at, base - round(w * cd.RATIO) - pad), im)
                 if p.get("label"):
-                    self.d.text((i * cd.W + x, 1225), cc.curly(str(p["label"])), font=cc.font("Inter", 34, "Medium"), fill=cd.YELLOW, anchor="ms")
+                    self.d.text((i * cd.W + x, 1225 + (20 if p["thing"] == "door" else 0)), cc.curly(str(p["label"])), font=cc.font("Inter", 34, "Medium"), fill=cd.YELLOW, anchor="ms")
         else:
             text(max(150, round((cd.H - tall) / 2) - 40))
 

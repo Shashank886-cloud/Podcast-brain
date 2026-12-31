@@ -45,7 +45,7 @@ def ce(tmp_path, monkeypatch):
     carousels.stranger = {"first": "You earn and it goes.", "obvious": "", "unclear": {}}
     answers, asked = [], []
 
-    def ask(folder, text):
+    def ask(folder, text, minutes=60):
         asked.append(text)
         if text.startswith("Look at overview.jpg"):
             return '{"good": true}'
@@ -655,3 +655,172 @@ def test_a_stranger_reads_only_the_words(ce):
     assert "swipe" not in ex.stumbled({"first": "x", "feels": "curious", "obvious": "x"}, [])               # facts are stated straight, no surprise needed
     assert "did not make them swipe" not in ex.stumbled({"first": "x", "feels": "surprised", "obvious": "x"}, [])
     assert ex.stumbled({"first": "", "unclear": {}}, []) == "" == ex.stumbled(None, [])
+
+
+def designs(*things, n=5, **kw):
+    one = lambda t: {"name": t.title(), "why": f"The {t} grows with every step.", "visual": t, "slides": {str(k): [{"thing": t, "amount": k / n, "label": f"Day {k}"}] for k in range(1, n + 1)}}  # noqa: E731
+    return {"now": "The head shows the thought.", "now_best": False, "designs": [one(t) for t in things], "note": "", **kw}
+
+
+def test_edit_design_offers_designs_and_changes_only_the_drawing(ce):
+    c = made(ce)
+    ce.answers.append(designs("plant", "steps", "glass", "battery"))
+    now = ce.design(c["id"], background=False)["guests"][0]["carousels"][0]
+    got = now["designs"]
+    assert [o["name"] for o in got["options"]] == ["Plant", "Steps", "Glass", "Battery"] and all(len(o["files"]) == 3 and ce.file_path(o["files"][0]) for o in got["options"])
+    assert got["now"]["why"] and len(now["versions"]) == 1 and now["slides"][0]["pieces"][0]["thing"] == "head"     # only shown so far
+    now = ce.use_design(c["id"], 1)["guests"][0]["carousels"][0]
+    assert all(x["pieces"][0]["thing"] == "steps" for x in now["slides"][:-1]) and now["designs"]["options"][1]["used"] and not now["designs"]["now"]
+    same = lambda x: [(s["lines"], s.get("quote"), s["show"], s.get("stills")) for s in x["slides"]]  # noqa: E731
+    assert same(now) == same(c) and now["versions"][-1]["why"] == "Design: Steps"
+    assert ce.go_to(c["id"], 1)["guests"][0]["carousels"][0]["slides"][0]["pieces"][0]["thing"] == "head"
+    from app import clip_covers_learning as learning
+    assert "Changed the design from head to Steps" in " ".join(x["what"] for x in learning.load(ce.book())["choices"])
+
+
+def test_a_design_direction_reaches_claude_and_a_bad_design_is_put_right(ce):
+    c = made(ce)
+    broken = designs("steps", "plant")
+    broken["designs"][0]["slides"].pop("3")
+    broken["designs"][1]["slides"]["2"] = [{"thing": "rocket", "amount": 1}]
+    ce.answers += [broken, designs("steps", note="The colours stay as they are.")]
+    now = ce.design(c["id"], "show it as a mountain, in blue", background=False)["guests"][0]["carousels"][0]["designs"]
+    assert "show it as a mountain, in blue" in ce.asked[-2] and "3 has none" in ce.asked[-1] and "rocket" in ce.asked[-1]
+    assert [o["name"] for o in now["options"]] == ["Steps"] and now["note"] == "The colours stay as they are."
+
+
+def test_the_same_drawing_is_not_a_new_design(ce):
+    c = made(ce)
+    ce.answers += [designs("head", "plant", "plant")] * 2
+    assert [o["name"] for o in ce.design(c["id"], background=False)["guests"][0]["carousels"][0]["designs"]["options"]] == ["Plant"]
+
+
+def test_no_design_leaves_everything_as_it_was(ce):
+    c = made(ce)
+    ce.answers += [{"designs": []}] * 2
+    now = ce.design(c["id"], background=False)["guests"][0]["carousels"][0]
+    assert now["status"] == "ready" and now["trouble"] and "no design" in now["message"] and "designs" not in now
+    with pytest.raises(ce.CarouselProblem, match="isn't there"):
+        ce.use_design(c["id"], 0)
+
+
+def test_new_words_everywhere_make_the_old_designs_go(ce):
+    c = made(ce)
+    ce.answers.append(designs("plant"))
+    ce.design(c["id"], background=False)
+    ce.type_words(c["id"], 2, lines=[{"text": "Gone by day 20.", "yellow": True}])
+    assert ce.status()["guests"][0]["carousels"][0]["designs"]                     # one slide's words: they still fit
+    other = deck("Your mind spends first.")
+    for k, x in enumerate(other["slides"][1:]):
+        x["lines"][0]["text"] = f"Other words {k}."
+    ce.answers.append(other)
+    ce.steer(c["id"], "mindset", background=False)
+    assert "designs" not in ce.use_draft(c["id"])["guests"][0]["carousels"][0]
+
+
+def test_a_design_on_an_explainer_takes_the_place_of_a_person_and_gives_it_back(ce):
+    explained(ce)
+    slides = [{"lines": [], "key": False, "show": w, "stills": {}, "pieces": p} for w, p in (("both", []), ("none", [{"thing": "coins"}]), ("guest", []), ("host", []), ("guest", []))]
+    new = ce._redesigned(slides, {"3": [{"thing": "plant", "amount": 1}]}, ce.load()["sources"][0], True)
+    assert [x["show"] for x in new] == ["both", "guest", "none", "host", "guest"] and new[1]["stills"]["guest"]
+    raw = {"designs": [{"name": "Plant", "why": "It grows.", "slides": {"3": [{"thing": "plant", "amount": 1}]}}]}
+    assert len(ce.check_designs(raw, slides, True, False)[0]) == 1
+    assert not ce.check_designs({"designs": [{**raw["designs"][0], "slides": {}}]}, slides, True, False)[0]
+
+
+def test_claude_looks_at_what_it_drew_itself(ce):
+    c = made(ce)
+    own = designs("drawing")
+    for ps in own["designs"][0]["slides"].values():
+        ps[0]["shapes"] = [{"kind": "text", "text": "20 CR", "points": [[50, 60]], "size": 60}]
+    better = [{"thing": "drawing", "amount": 1, "shapes": [{"kind": "text", "text": "20 CR", "points": [[50, 60]], "size": 14}]}]
+    ce.answers += [own, {"good": False, "fix": {"1": {"4": better, "9": better}, "7": {"1": better}}}]
+    ce.design(c["id"], background=False)
+    got = ce.get(c["id"])["designs"]["options"][0]["slides"]
+    assert "design-1.jpg" in ce.asked[-1] and got["4"] == better and got["3"][0]["shapes"][0]["size"] == 60 and len(got) == 5
+
+
+def test_a_thought_rises_from_the_head_of_whoever_is_there(ce, tmp_path):
+    from app import carousels_draw as d
+    read(ce)
+    s = ce.load()["sources"][0]
+    cloud = lambda **k: [{"thing": "thought", "amount": 0, "text": "₹", **k}]  # noqa: E731
+    slides = [slide(show="both", stills={"host": "h0", "guest": "g1"}, pieces=cloud()), slide(show="guest", stills={"guest": "g1"}, pieces=cloud()), slide(show="host", stills={"host": "h0"}, pieces=cloud()),
+              slide(key=True, pieces=cloud(amount=1)), slide(show="none", pieces=cloud())]
+    d.draw(slides, ce._stills(s), {"host": "H", "guest": "G"}, tmp_path)
+
+    def yellow(n, box):
+        return sum(1 for p in Image.open(tmp_path / f"slide_{n}.png").convert("RGB").crop(box).get_flattened_data() if abs(p[0] - 240) + abs(p[1] - 192) + abs(p[2] - 47) < 30)
+    assert yellow(2, (560, 130, 1040, 440)) > 3000 > yellow(2, (560, 520, 1040, 760))         # beside the head, not down where the other drawings stand
+    assert yellow(3, (40, 130, 520, 440)) > 3000 and yellow(1, (380, 110, 700, 330)) > 2000
+    assert d.drawable({"thing": "thought", "text": "far too long"}) and d.drawable({"thing": "thought"}) and not d.drawable({"thing": "thought", "text": "50 CR"})
+
+
+def test_the_first_design_starts_from_a_new_picture(ce):
+    made(ce)
+    text = next(t for t in ce.asked if t.startswith("You write one Instagram carousel"))
+    assert "NEW IDEA made for this topic" in text and "visual oxymoron" in text and "a glass filled to amount" in text         # and the ready-made things stay
+    assert "newest other carousels" not in text
+
+
+def test_a_picture_does_not_come_back_in_the_next_carousel(ce):
+    s = read(ce)
+    ce.answers.append(deck("You work hard."))
+    ce.make(s["id"], s["topics"][0]["id"], background=False)
+    first = ce.load()["carousels"][0]
+    assert "a head" in ce._used_pictures("another") and ce._used_pictures(first["id"]) == ""         # its own picture may stay
+
+
+def test_whoever_tells_it_comes_back_when_a_drawing_goes(ce):
+    explained(ce)
+    s = ce.load()["sources"][0]
+    use = [p["id"] for p in s["stills"]["host"]]
+    slides = [{"lines": [], "key": False, "show": w, "stills": {}, "pieces": p, "proof": f} for w, p, f in
+              (("both", [], []), ("guest", [], []), ("none", [{"thing": "coins"}], [{"who": "host"}]), ("none", [{"thing": "coins"}], []), ("host", [], []))]
+    slides[4]["stills"] = {"host": use[0]}
+    new = ce._redesigned(slides, {"2": [{"thing": "plant", "amount": 1}]}, s, True)
+    assert [x["show"] for x in new] == ["both", "none", "host", "host", "host"]          # by its proof, then by the slide beside it
+    assert len(use) < 2 or new[2]["stills"]["host"] != use[0]                             # and not in the picture that slide 5 has
+    for x, k in zip(slides, (0, 1, 0, 0, 0)):                                            # all in use: anything but the cover's
+        x["stills"] = {"host": use[k % len(use)]}
+    slides[1]["show"] = slides[4]["show"] = "host"
+    slides[4]["stills"] = {"host": use[-1]}
+    assert len(use) != 2 or ce._redesigned(slides, {}, s, True)[2]["stills"]["host"] != use[0]
+
+
+def test_a_drawing_shows_no_figure_that_nobody_said(ce):
+    known = ce._figures("He wants 5,000 crore. Uske paas 50 hazaar the")
+    draw = lambda t: [{"thing": "drawing", "shapes": [{"kind": "text", "text": t, "points": [[50, 50]]}]}]  # noqa: E731
+    assert "10000" in ce._made_up(draw("10,000"), known) and "nobody" in ce._made_up([{"thing": "steps", "label": "Rs 700"}], known)
+    assert not any(ce._made_up(draw(t), known) for t in ("5000 CR", "50,000", "Day 30", "10 min", "?"))
+    s, d = read(ce), deck()
+    d["slides"][1]["pieces"] = draw("10,000")
+    assert any("nobody says 10000" in b for b in ce.check_slides(d, ce.get(s["id"]), [{"text": "x"}])[1])
+
+
+def test_own_directions_and_recommended_designs_stand_side_by_side(ce):
+    c = made(ce)
+    ce.answers += [designs("plant", "steps"), designs("glass"), designs("battery")]
+    ce.design(c["id"], background=False)
+    ce.design(c["id"], "a glass of water", background=False)
+    got = ce.status()["guests"][0]["carousels"][0]["designs"]["options"]
+    assert [(o["name"], o["direction"]) for o in got] == [("Glass", "a glass of water"), ("Plant", ""), ("Steps", "")] and all(ce.file_path(f) for o in got for f in o["files"])
+    ce.design(c["id"], background=False)
+    assert [o["name"] for o in ce.status()["guests"][0]["carousels"][0]["designs"]["options"]] == ["Battery", "Glass"]
+
+
+def test_nothing_shows_through_a_closed_outline(ce):
+    from app import carousels_draw as d
+    middle = lambda **k: (lambda im, pad: im.getpixel((im.width // 2, pad + 59 * 3))[3])(*(lambda p: (d._drawing(p, 1, "", {"shapes": [{"kind": "shape", "points": [[10, 10], [90, 10], [90, 110], [10, 110]]}], **k}), p.done())[1])(d._Pen(300)))  # noqa: E731
+    assert middle() == 255 and middle(clear=True) == 0
+
+
+def test_a_look_that_takes_too_long_is_given_up(monkeypatch, tmp_path):
+    import subprocess
+    from app import clip_covers as cc, crossep
+
+    def slow(folder, text, *, limit_s, **_):
+        raise subprocess.TimeoutExpired("claude", limit_s)
+    monkeypatch.setattr(crossep, "ask", slow)
+    with pytest.raises(cc.CoverProblem, match="within 6 minutes"):
+        cc._ask(tmp_path, "x", minutes=6)

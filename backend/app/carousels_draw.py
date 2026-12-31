@@ -50,6 +50,7 @@ THINGS = {
     "phone": "a phone with notifications piling up by amount. For distraction, social media, attention.",
     "flame": "a flame as big as amount. For anger, passion, motivation, burnout.",
     "two people": "two people, amount close to each other (0 far apart, 1 side by side). For relationships, trust, loneliness, family.",
+    "thought": "a thought cloud that rises from the head of the person on the slide (from a drawn head where nobody is), with what they dream, wish, think or imagine in it: text of at most 7 letters (\"₹\", \"?\", \"50 CR\"), or shapes as for a drawing, on a sheet 100 wide and 60 high. amount 0: an empty outline with it, 1: the cloud is filled and bright. who (host or guest) when both are there. For dreams, wishes, fears, plans, what somebody has in mind. What is in it changes from slide to slide.",
     "drawing": "your own simple drawing, when nothing above says it at once: shapes, a list of up to 24 of {\"kind\": \"line|shape|circle|text\", \"points\": [[x, y], ...], \"round\": true for a smooth curve, \"r\": radius of a circle, \"text\": \"...\", \"size\": 14, \"fill\": \"none|main|soft\", \"width\": 3}, on a sheet 100 wide and 118 high, y pointing down, standing on y = 118.",
 }
 
@@ -374,7 +375,50 @@ def _two(p: _Pen, a: float, *_) -> None:
         p.shape([(50 + 0.62 * x, 18 + 0.62 * y) for x, y in ((0, 14), (-13, 1), (-9, -9), (0, -4), (9, -9), (13, 1))], p.main, line=False, smooth=True)
 
 
+CLOUD = [(20, 38, 19, 17), (37, 21, 20, 19), (62, 19, 22, 18), (81, 36, 18, 18), (67, 46, 22, 16), (41, 47, 23, 16), (50, 33, 32, 22)]      # on a sheet 100 wide and 64 high
+
+
+def _cloud(p: _Pen, x: float, y: float, w: float, a: float, more: dict, line: float = 2.6) -> None:
+    """A cloud this wide, with what somebody has in mind in it."""
+    k, full = w / 100, a >= 0.6
+    for grow, col in ((line / 2, p.main), (-line / 2, p.main if full else p.inside)):
+        for cx, cy, rx, ry in CLOUD:
+            p.d.ellipse((*p.at((x + cx * k - rx * k - grow, y + cy * k - ry * k - grow)), *p.at((x + cx * k + rx * k + grow, y + cy * k + ry * k + grow))), fill=col)
+    was = p.main, p.soft
+    if full:
+        p.main, p.soft = p.on, p.inside if p.on == BLACK else DARK
+    if more.get("shapes"):
+        def half(s: dict) -> tuple[float, float]:
+            size = float(s.get("size") or 14)
+            return (float(s.get("r") or 5),) * 2 if s.get("kind") == "circle" else (size * 0.27 * len(str(s.get("text") or "")), size * 0.5) if s.get("kind") == "text" else (0, 0)
+        box = [(float(q[0]) + i * half(s)[0], float(q[1]) + i * half(s)[1]) for s in more["shapes"] for q in s.get("points") or [] for i in (-1, 1)] or [(0, 0), (100, 60)]
+        (l, t), (r, b) = (min(q[0] for q in box), min(q[1] for q in box)), (max(q[0] for q in box), max(q[1] for q in box))
+        z = k * min(66 / max(r - l, 1), 1 / max(math.hypot((r - l) / 80, (b - t) / 44), 0.01), 1.2)              # as big as the cloud has room for: its corners are round
+        _drawing(p, a, "", {"clear": True, "shapes": [{**s, "points": [[x + 50 * k + (float(q[0]) - (l + r) / 2) * z, y + 33 * k + (float(q[1]) - (t + b) / 2) * z] for q in s.get("points") or []], "r": float(s.get("r") or 5) * z, "size": float(s.get("size") or 14) * z,
+                                        "width": max(1.2, float(s.get("width") or 3) * z)} for s in more["shapes"]]})
+    elif more.get("text"):
+        t = str(more["text"])[:7]
+        p.text(t, x + 50 * k, y + 33 * k, (44 if len(t) < 2 else 30) * k, most=66 * k)
+    p.main, p.soft = was
+
+
+def _thought(p: _Pen, a: float, _, more: dict) -> None:
+    """Where nobody is on the slide: a head from the side, small, and the cloud above it."""
+    pts = [(2 + x * 0.46, 64 + y * 0.46) for x, y in _curve(PROFILE, 14)]
+    p.shape(pts, p.main, line=False)
+    for x, y, r in ((46, 67, 2.4), (51, 61.5, 3.6)):
+        p.circle(x, y, r, p.main, line=False)
+    _cloud(p, 8, 1, 90, a, more)
+
+
 def _drawing(p: _Pen, a: float, _, more: dict) -> None:
+    if not more.get("clear"):                            # first what is inside every closed outline: a microphone behind it would show through
+        for x in (more.get("shapes") or [])[:24]:
+            pts = [(float(q[0]), float(q[1])) for q in x.get("points") or []][:60]
+            if x.get("kind") == "circle" and pts:
+                p.circle(*pts[0], float(x.get("r") or 5), p.inside, line=False)
+            elif len(pts) > 2 and (x.get("kind") == "shape" or x.get("kind") == "line" and math.dist(pts[0], pts[-1]) < 1):
+                p.shape(pts, p.inside, line=False, smooth=bool(x.get("round")))
     for x in (more.get("shapes") or [])[:24]:
         pts = [(float(q[0]), float(q[1])) for q in x.get("points") or []][:60]
         fill = {"main": p.main, "soft": p.soft}.get(x.get("fill"))
@@ -390,7 +434,7 @@ def _drawing(p: _Pen, a: float, _, more: dict) -> None:
 
 
 DRAW = {"head": _head, "mind": _mind, "coins": _coins, "battery": _battery, "plant": _plant, "clock": _clock, "calendar": _calendar, "steps": _steps, "scale": _scale,
-        "door": _door, "heart": _heart, "chain": _chain, "glass": _glass, "wall": _wall, "phone": _phone, "flame": _flame, "two people": _two, "drawing": _drawing}
+        "door": _door, "heart": _heart, "chain": _chain, "glass": _glass, "wall": _wall, "phone": _phone, "flame": _flame, "two people": _two, "thought": _thought, "drawing": _drawing}
 
 
 def drawable(piece: dict) -> str | None:
@@ -399,6 +443,8 @@ def drawable(piece: dict) -> str | None:
         return f"\"{piece.get('thing')}\" isn't one of the things: {', '.join(DRAW)}."
     if piece["thing"] == "drawing" and not piece.get("shapes"):
         return "a \"drawing\" needs its shapes."
+    if piece["thing"] == "thought" and not piece.get("shapes") and not 0 < len(str(piece.get("text") or "").strip()) <= 7:
+        return "a \"thought\" needs shapes, or a text of at most 7 letters, to stand in the cloud."
     try:
         DRAW[piece["thing"]](_Pen(60), float(piece.get("amount") or 0), str(piece.get("change") or ""), piece)
     except Exception:  # noqa: BLE001 - a point that isn't one, a word where a number belongs
@@ -411,6 +457,7 @@ def drawable(piece: dict) -> str | None:
 class _Strip:
     def __init__(self, slides: list[dict], names: dict, brand: str):
         self.slides, self.n, self.names, self.brand = slides, len(slides), names, brand
+        self.heads: dict[int, dict] = {}                      # slide: {who: (x, y, tall)}, so that a thought can rise from a head
         self.im = Image.new("RGB", (W * (self.n + 1), H), BLACK)
         self._glow(self.n)
         for i, s in enumerate(slides):
@@ -461,13 +508,16 @@ class _Strip:
             left, right = ("guest", "host") if got["guest"]["turn"] >= got["host"]["turn"] else ("host", "guest")
             self.person(i, got[left], 255, 335, HEAD * 0.96, 640)
             self.person(i, got[right], 800, 335, HEAD * 0.96, 760)
+            self.heads[i] = {left: (255, 335, HEAD * 0.96), right: (800, 335, HEAD * 0.96)}
             return "between"
         p = got[show[0]]
         if not one:
             self.person(i, p, 540, 345, HEAD, 740)
+            self.heads[i] = {show[0]: (540, 345, HEAD)}
             return "front"
         side = "left" if p["turn"] >= 0 else "right"           # looking at the thing beside them
         self.person(i, p, 330 if side == "left" else 745, 350, HEAD * 1.04, 720)
+        self.heads[i] = {show[0]: (330 if side == "left" else 745, 350, HEAD * 1.04)}
         return "right" if side == "left" else "left"
 
     # -------------------------------------------------- things
@@ -476,6 +526,8 @@ class _Strip:
         ps = (s.get("pieces") or [])[:3]
         if not ps:
             return
+        if len(ps) == 1 and ps[0]["thing"] == "thought" and (self.heads.get(i) or s.get("key")):
+            return self.thought(i, ps[0], free)
         base, n = (590 if s.get("key") else BASE), len(ps)
         if n == 1:
             w = {"between": 270, "right": 350, "left": 350, "front": 270}.get(free, 400 if s.get("key") else 480)
@@ -495,6 +547,35 @@ class _Strip:
             if piece.get("label"):
                 self.caps(cc._caps_text(cc.curly(str(piece["label"]))), i * W + x, base + 32, 30 if n < 3 else 26, BLACK if s.get("key") else YELLOW,
                           450 if n == 2 else 320 if n == 3 else 420, "SemiBold", centre=True)
+
+    def thought(self, i: int, piece: dict, free: str) -> None:
+        """What somebody has in mind, in a cloud that rises from their own head."""
+        if not self.heads.get(i):                              # the slide with nobody on it: a head as large as theirs would be
+            pen = _Pen(290, ink=True)
+            pen.shape(_curve(PROFILE, 14), pen.main, line=False)
+            im, pad = pen.done()
+            self.im.paste(im, (i * W + 90 - pad, 290 - pad), im)
+            self.heads[i], free = {"guest": (225, 400, 340)}, "right"
+        heads, key = self.heads[i], bool(self.slides[i].get("key"))
+        who = piece.get("who") if piece.get("who") in heads else "guest" if "guest" in heads else next(iter(heads))
+        x, y, tall = heads[who]
+        way = 1 if free == "right" or free == "between" and x < W / 2 else -1             # to which side of the head it goes
+        w = {"between": 330, "front": 330}.get(free, 540 if key else 500)
+        left = {"between": (W - w) / 2 + 14 * way, "front": W - w - 40}.get(free, (475 if key else 535) if way > 0 else W - 535 - w)
+        top = 108 if free == "between" else 120
+        pen = _Pen(w, ink=key)
+        _cloud(pen, 0, 0, 100, max(0.0, min(1.0, float(piece.get("amount") or 0))), piece, 2.6 if w > 400 else 3.2)
+        near, low = (0.2, 0.62) if free == "between" else (0.13, 0.55)
+        start, end = (x + way * tall * 0.47, y + (0.08 if free == "between" else -0.12) * tall), (left + w * (near if way > 0 else 1 - near), top + w * low)
+        for t, r in ((0.05, 7), (0.45, 11), (0.95, 16)) if free == "between" else ((0.12, 9), (0.5, 15), (0.95, 22)):
+            pen.circle((start[0] + (end[0] - start[0]) * t - left) * 100 / w, (start[1] + (end[1] - start[1]) * t - top + 14 * t) * 100 / w, r * 100 / w, pen.main if r < 16 or float(piece.get("amount") or 0) >= 0.6 else pen.inside, width=2.2)
+        im, pad = pen.done()
+        at, up = round(left) - pad, round(top) - pad
+        x0, y0, x1 = max(0, -at), max(0, -up), min(im.width, W - at)
+        im = im.crop((x0, y0, x1, im.height))
+        self.im.paste(im, (i * W + at + x0, up + y0), im)
+        if piece.get("label"):
+            self.caps(cc._caps_text(cc.curly(str(piece["label"]))), i * W + left + w / 2, top + w * 0.64 + 34, 30 if w > 400 else 26, BLACK if key else YELLOW, w * 0.8, "SemiBold", centre=True)
 
     # -------------------------------------------------- words
 

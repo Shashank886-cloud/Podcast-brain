@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useState } from 'react'
-import { Brain, Check, ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, Lightbulb, Pencil, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserRound, Wand2, X } from 'lucide-react'
+import { Brain, Check, ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, Lightbulb, Palette, Pencil, RefreshCw, RotateCcw, Sparkles, Square, Trash2, UserRound, Wand2, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { get, post, type R } from '../api'
 import { Card, Collapse, Empty, ErrorBox, H2, Loading, PageHeader } from '../ui'
@@ -355,6 +355,46 @@ function EditText({ c, n, act, onClose }: { c: R; n: number; act: Act; onClose: 
   )
 }
 
+/** Other designs for the whole carousel: each on the real slides, with why it suits. Shashank, 2026-12-31: "right under that there is another button where we can give a design direction". */
+function EditDesign({ c, act, onClose }: { c: R; act: Act; onClose: () => void }) {
+  const [own, setOwn] = useState('')
+  const g = c.designs as R | undefined
+  const url = `/api/carousels/${c.id}/design`
+  const options = ((g?.options ?? []) as R[]).map((o, i): R => ({ ...o, i }))
+  const list = (some: R[], best: boolean) => (
+    <ul className="grid gap-2.5">{some.map((o, k) => (
+      <li key={o.files[0]}><button type="button" disabled={act.busy || o.used} aria-pressed={o.used} onClick={() => act.run(url, { use: o.i })} className={`w-full rounded-xl border p-3 text-left disabled:cursor-default ${o.used ? 'border-accent' : 'border-line hover:border-accent disabled:opacity-50'}`}>
+        <span className="flex flex-wrap items-center gap-2"><span className="text-[15px] font-bold">{o.name}</span>
+          {best && k === 0 && <span className="rounded-full bg-info-bg px-2 py-0.5 text-[12px] font-semibold text-info-fg">Suits it best</span>}
+          {o.used && <span className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-muted"><Check size={13} aria-hidden />On your slides now</span>}</span>
+        <span className="mt-0.5 block text-[13px] text-muted">{o.why}</span>
+        <span className="mt-2 grid grid-cols-3 gap-1.5">{(o.files as string[]).map((f) => <img key={f} src={fileUrl(f)} alt="" className="w-full rounded-md" />)}</span>
+      </button></li>
+    ))}</ul>
+  )
+  const asked = options.filter((o) => o.direction), found = options.filter((o) => !o.direction)
+  return (
+    <div className="rounded-2xl border border-line p-4" data-testid="edit-design">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <p className="text-[15px] font-bold">Designs for the whole carousel</p>
+        <button type="button" onClick={onClose} className={btn} aria-label="Close Edit design"><X size={13} aria-hidden /></button>
+      </div>
+      <p className="mb-3 text-[13px] text-muted">Only the drawing changes. The words, people and quotes stay.</p>
+      {g && <>
+        {g.note && <p className="mb-2 rounded-xl bg-warn-bg px-3 py-2 text-[13px] text-warn-fg">{g.note}</p>}
+        {g.now?.why && <p className="mb-3 text-[13px]"><span className="font-semibold">The design it has now{g.now.best ? ' still suits it best' : ''}:</span> {g.now.why}</p>}
+        {asked.length > 0 && <><p className="mb-2 text-[13px]"><span className="font-semibold">Your direction:</span> {asked[0].direction}</p>{list(asked, false)}</>}
+        {found.length > 0 && <>{asked.length > 0 && <p className="mb-2 mt-4 text-[13px] font-semibold">Recommended</p>}{list(found, !g.now?.best)}</>}
+      </>}
+      <form className="mt-3 flex gap-1.5" onSubmit={(e) => { e.preventDefault(); void act.run(url, { direction: own }) }}>
+        <input aria-label="A direction for the design" value={own} maxLength={500} onChange={(e) => setOwn(e.target.value)} placeholder="Your own design direction: show it as a mountain" className={`${field} min-w-0 flex-1`} />
+        <button type="submit" disabled={act.busy || !own.trim()} className={btn}><Sparkles size={13} aria-hidden />Go</button>
+      </form>
+      <button type="button" disabled={act.busy} onClick={() => act.run(url, {})} className={`${btn} mt-2`}>{g ? <><RefreshCw size={13} aria-hidden />Suggest other designs</> : <><Sparkles size={13} aria-hidden />Suggest designs that suit it</>}</button>
+    </div>
+  )
+}
+
 function Pictures({ c, s, n, act }: { c: R; s: R; n: number; act: Act }) {
   const x = c.slides[n - 1] as R
   const who = x.show === 'both' ? ['guest', 'host'] : [x.show]
@@ -374,7 +414,7 @@ function Pictures({ c, s, n, act }: { c: R; s: R; n: number; act: Act }) {
 function Carousel({ c, s, d, open, onOpen }: { c: R; s: R; d: R; open: boolean; onOpen: (v: boolean) => void }) {
   const act = useAct()
   const [n, setN] = useState(1)
-  const [edit, setEdit] = useState(false)
+  const [edit, setEdit] = useState<'' | 'text' | 'design'>('')
   const slides = c.slides as R[]
   const at = Math.min(n, slides.length || 1)
   const x = slides[at - 1]
@@ -417,8 +457,12 @@ function Carousel({ c, s, d, open, onOpen }: { c: R; s: R; d: R; open: boolean; 
             {c.weak && <p className="rounded-xl bg-warn-bg px-3 py-2 text-[13px] text-warn-fg">This topic may be weak as an explainer. {c.weak}</p>}
             {x.proof?.length > 0 && <div className="rounded-xl border border-line px-3 py-2" data-testid="proof"><p className="text-[12.5px] font-semibold">What was really said</p>{(x.proof as R[]).map((p) => (
               <blockquote key={p.from} className="mt-1.5 border-l-4 border-accent pl-3 text-[13.5px]">“{p.from}”{p.english && <span className="block text-muted">“{p.english}”</span>}<span className="block text-[12.5px] text-muted">{p.who === 'host' ? 'Himeesh' : s.guest || 'The guest'}</span></blockquote>))}</div>}
-            {c.draft?.slides ? <Draft c={c} act={act} /> : atWork(c) ? null : x.end ? <p className="text-[13.5px] text-muted">Our logo and usernames. Every carousel ends with this slide.</p> : edit ? <EditText c={c} n={at} act={act} onClose={() => setEdit(false)} />
-              : <button type="button" onClick={() => setEdit(true)} className={`${primary} justify-self-start`}><Pencil size={15} aria-hidden />Edit text</button>}
+            {c.draft?.slides ? <Draft c={c} act={act} /> : atWork(c) ? null : x.end ? <p className="text-[13.5px] text-muted">Our logo and usernames. Every carousel ends with this slide.</p> : <>
+              {edit === 'text' ? <EditText c={c} n={at} act={act} onClose={() => setEdit('')} />
+                : <button type="button" onClick={() => setEdit('text')} className={`${primary} justify-self-start`}><Pencil size={15} aria-hidden />Edit text</button>}
+              {edit === 'design' ? <EditDesign c={c} act={act} onClose={() => setEdit('')} />
+                : <button type="button" disabled={act.busy} onClick={() => { setEdit('design'); if (!c.designs) void act.run(`${url}/design`, {}) }} className={`${primary} justify-self-start`}><Palette size={15} aria-hidden />Edit design</button>}
+            </>}
             {!atWork(c) && !x.end && <Pictures c={c} s={s} n={at} act={act} />}
             {c.versions.length > 1 && !atWork(c) && <Collapse summary={`Earlier versions (${c.versions.length})`}><ul className="space-y-1.5 text-[13.5px]">{[...(c.versions as R[])].reverse().map((w) => (
               <li key={w.n} className="flex items-center gap-2"><span className="min-w-0 flex-1">{w.why}</span>{w.n === c.shown ? <span className="text-muted">Shown now</span> : <button type="button" disabled={act.busy} onClick={() => act.run(`${url}/version`, { n: w.n })} className={btn}><RotateCcw size={13} aria-hidden />Go back to this</button>}</li>

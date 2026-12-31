@@ -921,6 +921,13 @@ def carousels_steer(cid: str, body: dict = Body(...)):
     return _covers(carousels.steer, cid, str(body.get("direction") or ""), n=n if isinstance(n, int) else 0)
 
 
+@app.post("/api/carousels/{cid}/design")
+def carousels_design(cid: str, body: dict = Body(...)):
+    if isinstance(body.get("use"), int):
+        return _covers(carousels.use_design, cid, body["use"])
+    return _covers(carousels.design, cid, str(body.get("direction") or ""))
+
+
 @app.post("/api/carousels/{cid}/draft")
 def carousels_draft(cid: str, body: dict = Body(...)):
     return _covers(carousels.use_draft, cid, body.get("use") is True)

@@ -222,7 +222,7 @@ def _claude() -> str | None:
     return runner.claude_bin()
 
 
-def ask(folder: Path, text: str, *, wait_s: int = 6 * 3600, run=None, sleep=time.sleep) -> str:
+def ask(folder: Path, text: str, *, wait_s: int = 6 * 3600, run=None, sleep=time.sleep, limit_s: int = 60 * 60) -> str:
     """One question to Claude, read-only, in a folder holding the transcripts. Uses the editor's Claude plan through
     Claude Code (never an API key); in relay mode a helper answers through files, as for episode tasks."""
     if _relay_mode():
@@ -246,7 +246,7 @@ def ask(folder: Path, text: str, *, wait_s: int = 6 * 3600, run=None, sleep=time
         args += ["--model", model]
     env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
     env["TZ"] = "Asia/Kolkata"
-    p = (run or subprocess.run)(args, input=text, capture_output=True, text=True, cwd=folder, env=env, timeout=60 * 60)
+    p = (run or subprocess.run)(args, input=text, capture_output=True, text=True, cwd=folder, env=env, timeout=limit_s)
     try:
         out = json.loads(p.stdout.strip().splitlines()[-1]) if p.stdout.strip() else {}
     except ValueError:

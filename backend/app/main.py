@@ -960,7 +960,7 @@ def carousels_explain(cid: str):
 def carousels_text(cid: str, n: int, body: dict = Body(...)):
     lines = body.get("lines") if isinstance(body.get("lines"), list) else []
     return _covers(carousels.type_words, cid, n, lines=lines, quote=None if body.get("quote") is None else str(body["quote"]), english=str(body.get("english") or ""), name=str(body.get("name") or ""),
-                   **{k: body[k] for k in ("body", "block") if isinstance(body.get(k), list)})
+                   takeaway=None if body.get("takeaway") is None else str(body["takeaway"]), **{k: body[k] for k in ("body", "block") if isinstance(body.get(k), list)})
 
 
 @app.post("/api/carousels/{cid}/slides/{n}/picture")

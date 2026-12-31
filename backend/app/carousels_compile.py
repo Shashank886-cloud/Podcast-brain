@@ -6,7 +6,7 @@ in the podcast will not be the guest, but the thumbnails". And: "Don't you think
 1. add: the links, one box for what they want, and guest photos or episode thumbnails.
 2. read: every podcast is read (one that is on the Carousel Engine page already isn't read again), Claude lists its strongest moments for that wish and picks the ones that belong together. The team
    ticks the ones it wants: nothing is designed before that.
-3. make: Claude writes the headings, the console draws them in the look of the explainers: a framed picture, whose learning it is, and their real words.
+3. make: Claude writes the headings, the console draws them in the look of the explainers: a framed picture, whose learning it is, and the takeaway. Their real words stand beside the slide on the page, for checking.
 
 A finished one is an ordinary carousel with "compile": True, so versions, Edit text and downloads are those of carousels.py. Each of its slides says whose it is ("sid", "name") and
 which pictures are on it ("pics"). A podcast's pictures are its stills and its "flat" ones: the thumbnail from YouTube and what the team uploaded."""
@@ -94,7 +94,8 @@ What the editor wants from it, in their own words:
 - cover: slide 1. The viewer's own life first: what they get or feel, never "our podcast had great guests". Say the number {n} as a digit, and state it straight and in a way that makes people curious: "{n} things that ...", "{n} lessons that ...". A month, a year or the names may only be there when the
   wish asks for it, and then small beside what the viewer gets from it. It promises only what the moments give. Clear at once to somebody who knows nobody in these podcasts, about something nearly everybody lives with. The promise has to fit EVERY moment, not only one or two of them, and no vague pictures ("before you run faster").
 - slides: one for every moment, each exactly once, with its id. Order them so that each makes one want the next: a strong one first, the best one second or last. Two from the same podcast don't follow each other when that can be avoided.
-  lines: the learning as a heading that talks straight to the viewer. Under it stand the name and the real words, so don't repeat them: say what it means for the viewer. It never claims more than the words do, and never says somebody said it. A heading that tells the viewer to do something also says what it gives them ("Feeling behind? Look at an old photo of you."): an order without its reason is unclear.
+  lines: the heading. It talks straight to the viewer, or tells in a few words what really happened to this guest when the moment has such a story (rule 22). The name stands above it and the takeaway under it, so don't repeat them. The real words don't stand on the slide: the team checks it against them. It never claims more than the words do, and never says somebody said it. A heading that tells the viewer to do something also says what it gives them ("Feeling behind? Look at an old photo of you."): an order without its reason is unclear.
+  takeaway: one sentence under the heading, at most 12 words: what the viewer takes home from this moment (rule 21). True to the real words and no bigger, and never the heading again.
 - save: the last slide: why to save it, tied to a moment in the viewer's life.
 - lines everywhere: 1 to 3 lines of at most 24 letters each with its spaces, together at most 10 words, broken where one pauses, never one word alone on a line. Simple English a class 8 student knows. yellow: true for the part that carries it, on the cover always, elsewhere where it helps. No number at the
   start of a heading: it is drawn beside the name.
@@ -107,7 +108,7 @@ Before you answer, read only the headings one after the other. Would a stranger 
 Answer with one JSON block and nothing after it:
 ```json
 {{"cover": {{"lines": [{{"text": "...", "yellow": false}}, {{"text": "...", "yellow": true}}], "others": [{{"name": "Fear", "lines": [{{"text": "...", "yellow": true}}]}}]}},
- "slides": [{{"id": "m1", "lines": [{{"text": "...", "yellow": false}}], "picture": "", "others": []}}],
+ "slides": [{{"id": "m1", "lines": [{{"text": "...", "yellow": false}}], "takeaway": "...", "picture": "", "others": []}}],
  "save": {{"lines": [{{"text": "...", "yellow": true}}], "others": []}},
  "directions": [{{"name": "Self-worth", "hook": "...", "why": "a few words"}}], "note": ""}}
 ```"""
@@ -116,7 +117,7 @@ LOOKS = """- picture: which picture of the speaker goes with it. Look at the she
 """
 
 NOW = """
-This carousel exists already: now.json has its slides as they are. The editor wants the whole of it steered another way, in the direction above. Every heading follows it, not only slide 1. The moments and their real words stay as they are.
+This carousel exists already: now.json has its slides as they are. The editor wants the whole of it steered another way, in the direction above. Every heading and takeaway follows it, not only slide 1. The moments and their real words stay as they are.
 """
 
 LOOK = """Look at overview.jpg in this folder: the compilation carousel you wrote, as it was drawn. slides.json is what it was drawn from, and moments.json what was really said. The picture after your last slide, with only the logo and the usernames, is always the same: leave it out of this.
@@ -124,7 +125,8 @@ Look at it as a stranger on a phone would, then check:
 1. Slide 1: is it about the viewer, clear at once, and does it make them want the rest? Is it something everybody has heard before?
 2. Does each heading say what its real words say, and nothing bigger? Is it more than a copy of them?
 3. Do two slides say the same thing? Is a line hard, stiff, or a slogan? Does an order leave out what it gives the viewer?
-Change only the texts that fail. Answer with one JSON block: {"good": true} when nothing does, else {"good": false, "slides": {"3": [{"text": "...", "yellow": false}]}} with the new lines of only those slides, by their number in the picture. The number of moments on slide 1 stays."""
+4. Does each takeaway (the sentence under the heading) give something the heading doesn't say already? Is it true to the real words and no bigger?
+Change only the texts that fail. Answer with one JSON block: {"good": true} when nothing does, else {"good": false, "slides": {"3": {"lines": [{"text": "...", "yellow": false}], "takeaway": "..."}}} with only those slides, by their number in the picture. The number of moments on slide 1 stays."""
 
 
 # ------------------------------------------------------------------ 1. the links
@@ -616,9 +618,13 @@ def check(raw, c: dict, sources: list[dict]) -> tuple[list[dict], list[str]]:
         wrong = ce.text_problem(lines) or ("it has more than 12 words." if len(" ".join(v["text"] for v in lines).split()) > 12 else "")
         if wrong:
             bad.append(f"{where}: {wrong}")
+        takes = ce._takeaway(x.get("takeaway")) if m else ""
+        wrong = ce.takeaway_problem(takes, lines) if m else ""
+        if wrong:
+            bad.append(f"{where}: {wrong}")
         others = [{"name": ce._line(o.get("name"), 40), "lines": _ended(ce._clean_lines(o.get("lines"), role != "moment"), role)} for o in x.get("others") or [] if isinstance(o, dict)]
         return {"role": role, "lead": "", "lines": _ended(lines, role), "key": False, "show": "none", "stills": {}, "pieces": [], "pics": [], "others": [o for o in others if o["name"] and not ce.text_problem(o["lines"])][:4],
-                "quote": copy.deepcopy(m["quote"]) if m else None, "sid": m["sid"] if m else "", "mid": m["id"] if m else "", "name": _whose(m, by[m["sid"]]) if m else "", "at": m["at"] if m else 0}
+                "quote": copy.deepcopy(m["quote"]) if m else None, "takeaway": takes, "sid": m["sid"] if m else "", "mid": m["id"] if m else "", "name": _whose(m, by[m["sid"]]) if m else "", "at": m["at"] if m else 0}
     given = [x for x in raw.get("slides") or [] if isinstance(x, dict) and x.get("id") in moments]
     if sorted(x["id"] for x in given) != sorted(moments):
         bad.append(f"slides: give each of these ids exactly once: {', '.join(moments)}.")
@@ -647,7 +653,7 @@ def _second_look(cid: str, view: dict, d: Path) -> None:
     c = ce.get(cid)
     v = ce._shown(c)
     shutil.copy(ce._drawn(cid, v["n"]) / "overview.jpg", d / "overview.jpg")
-    (d / "slides.json").write_text(json.dumps([{"n": i, "lines": x["lines"], "who": x["name"], "words": (x["quote"] or {}).get("words", "")} for i, x in enumerate(v["slides"], 1)], ensure_ascii=False, indent=1), encoding="utf-8")
+    (d / "slides.json").write_text(json.dumps([{"n": i, "lines": x["lines"], "who": x["name"], "takeaway": x.get("takeaway") or "", "words": (x["quote"] or {}).get("words", "")} for i, x in enumerate(v["slides"], 1)], ensure_ascii=False, indent=1), encoding="utf-8")
     raw = cc._json(cc._ask(d, LOOK + ce._stranger(view, v["slides"]), minutes=ce.LOOK_MINUTES))
     fixes = raw.get("slides") if isinstance(raw, dict) and not raw.get("good") and isinstance(raw.get("slides"), dict) else {}
     slides = copy.deepcopy(v["slides"])
@@ -657,6 +663,9 @@ def _second_look(cid: str, view: dict, d: Path) -> None:
             lines = ce._clean_lines(x.get("lines") if isinstance(x, dict) else x, y["role"] != "moment")
             if not ce.text_problem(lines) and (int(n) > 1 or str(len(c["picked"])) in re.findall(r"\d+", " ".join(z["text"] for z in lines))):
                 y["lines"] = _ended(lines, y["role"])
+            takes = ce._takeaway(x.get("takeaway")) if isinstance(x, dict) else ""
+            if takes and y["role"] == "moment" and not ce.takeaway_problem(takes, y["lines"]):
+                y["takeaway"] = takes
     if slides != v["slides"]:
         ce._paint(cid, slides, v["n"])
         with ce._lock:
@@ -722,24 +731,18 @@ class _Page(explainer._Page):
         if not t:
             return []
         t, wide = "“" + cc.curly(t).strip("“”\"") + "”", WIDE - 30
-        best = self.strip.wrap(t, size, weight, wide)
-        for k in range(1, 9):
-            if len(best) < 3 or " " in best[-1]:
-                return best
-            other = self.strip.wrap(t, size, weight, wide * (1 - k / 25))
-            if len(other) > len(best):
-                break
-            best = other
-        return best
+        return self.strip.even(t, size, weight, wide, 3)
 
     def moment(self, i: int, s: dict) -> None:
         """The picture, its number and whose it is, the learning, and the real words."""
         head, big = self.heading(s, 74, 50, 280, False)
         q = s["quote"] or {}
+        shown = {} if "takeaway" in s else q             # carousels made before 2026-12-31 have none and keep their quotes
         size = 36
-        said = self.told(q.get("words"), size, "SemiBold")
-        means = self.told(q.get("english"), 31, "Medium")
-        quote = len(said) * 48 + len(means) * 43 + 34 if said else 0
+        said = self.told(shown.get("words"), size, "SemiBold")
+        means = self.told(shown.get("english"), 31, "Medium")
+        gives = self.strip.even(cc.curly(s["takeaway"]), 40, "SemiBold", WIDE - 30) if s.get("takeaway") else []
+        quote = len(said) * 48 + len(means) * 43 + 34 if said else len(gives) * 54 + 8 if gives else 0
         text = 84 + len(head) * round(big * 1.22) + (26 + quote if quote else 0)
         ps, free = self.on(s)[:1], FLOOR - TOP - text - 46
         y = TOP
@@ -766,6 +769,8 @@ class _Page(explainer._Page):
         if quote:
             y += 26
             self.d.rectangle((x, y, x + 7, y + quote - 8), fill=cd.YELLOW)
+            for k, t in enumerate(gives):
+                self.strip.small(t, x + 28, y + 38 + k * 54, 40, cd.WHITE, "SemiBold")
             for k, t in enumerate(said):
                 self.strip.small(t, x + 28, y + 36 + k * 48, size, cd.WHITE, "SemiBold")
             for k, t in enumerate(means):

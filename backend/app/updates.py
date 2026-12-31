@@ -28,7 +28,7 @@ from pathlib import Path
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from . import clip_covers, clip_drive, clip_drive_photos, crossep, drive, transcribe
+from . import carousels, clip_covers, clip_drive, clip_drive_photos, crossep, drive, transcribe
 from .config import ROOT
 from .engine import runner
 
@@ -142,6 +142,8 @@ def working() -> str | None:
     """What would be cut off if Podcast Brain closed now."""
     if clip_covers.busy():
         return "Thumbnails are being made"
+    if carousels.running():
+        return "The Carousel Engine is working"
     if any(m.state()["status"] == "working" for m in (clip_drive, clip_drive_photos)):
         return "Files are coming in from Google Drive"
     if crossep.busy():

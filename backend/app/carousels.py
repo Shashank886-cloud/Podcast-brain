@@ -142,6 +142,12 @@ def _note(what: str, about: dict) -> None:
 
 # ------------------------------------------------------------------ one job at a time
 
+def running() -> bool:
+    """Is a job really going on now? From memory: a status left behind by a closed app doesn't count."""
+    with _lock:
+        return bool(_queue or _worker["at"])
+
+
 def busy() -> dict | None:
     return next((x for x in (lambda s: s["sources"] + s["carousels"])(load()) if x["status"] in ("working", "waiting")), None)
 

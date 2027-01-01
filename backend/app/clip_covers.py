@@ -698,9 +698,13 @@ def _heard(cid: str, x: dict) -> None:
         progress.heard(cid, x.get("done") or 0, x.get("total") or 0)
 
 
-def transcribe(video: Path, work: Path, heard=None) -> list[dict]:
+_hearing = threading.Lock()              # one transcriber at a time: two would fill the graphics card
+
+
+def transcribe(video: Path, work: Path, heard=None, *, words: bool = False) -> list[dict]:
     """What is said in a clip, with times. heard gets each progress line of the transcriber as it comes. It listens in short pieces and without
-    the example sentence episodes get: both made it skip fast talk, and with it the best stories of a clip (transcribe_worker.pieces)."""
+    the example sentence episodes get: both made it skip fast talk, and with it the best stories of a clip (transcribe_worker.pieces).
+    words: each line also has its words with their own times, and each piece is heard in the language spoken in it (the Reels Cutter cuts at them and makes captions of them)."""
     from . import transcribe as tr
     with tr._lock:
         if any(j["status"] in ("waiting", "running") for j in tr._jobs.values()):
@@ -711,10 +715,15 @@ def transcribe(video: Path, work: Path, heard=None) -> list[dict]:
     out = work / "transcript.json"
     worker = os.environ.get("PB_TRANSCRIBE_WORKER") or str(tr.WORKER)
     cmd = [sys.executable, worker, "--media", str(video), "--out", str(out), "--engine", eng,
-           "--model", tr.MODELS["fast"][eng], "--language", "hi", "--prompt", "", "--pieces", "12"]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
-    with stopping.running(p):
-        return _transcribed(p, out, heard)
+           "--model", tr.MODELS["fast"][eng], "--language", "auto" if words else "hi", "--prompt", "", "--pieces", "12", *(["--words"] if words else [])]
+    while not _hearing.acquire(timeout=1):
+        stopping.check()
+    try:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+        with stopping.running(p):
+            return _transcribed(p, out, heard)
+    finally:
+        _hearing.release()
 
 
 def _transcribed(p: subprocess.Popen, out: Path, heard) -> list[dict]:
@@ -745,7 +754,8 @@ def _transcribed(p: subprocess.Popen, out: Path, heard) -> list[dict]:
     if p.returncode != 0 or not out.exists():
         raise CoverProblem("The clip couldn't be transcribed. " + (why or "".join(errors)[-300:]))
     segs = json.loads(out.read_text(encoding="utf-8")).get("segments") or []
-    return [{"start": round(float(s["start"]), 2), "end": round(float(s["end"]), 2), "text": (s.get("text") or "").strip()}
+    return [{"start": round(float(s["start"]), 2), "end": round(float(s["end"]), 2), "text": (s.get("text") or "").strip(),
+             **({"words": [{"start": round(float(w["start"]), 2), "end": round(float(w["end"]), 2), "word": w["word"].strip()} for w in s["words"] if w["word"].strip()]} if s.get("words") else {})}
             for s in segs if (s.get("text") or "").strip()]
 
 

@@ -1,0 +1,240 @@
+"""The Reels Cutter (app/reels_cutter.py): a podcast in, its moments with their text, raw vertical cuts out. Claude, Drive and the transcriber are canned; the cutting is real, on a small made-up video."""
+import json
+import subprocess
+
+import pytest
+
+SAID = [("What is your rule for money?", 0, 3), ("पहले अपने आप को पैसे दो।", 3.2, 7), ("Salary आते ही दस percent निकाल दो।", 7.2, 11), ("So I'd say, I'd say", 11.2, 13), ("बचा हुआ पैसा तुम्हारा है।", 13.2, 18)]
+
+
+def words(text, a, b):
+    ws = text.split()
+    n = (b - a) / len(ws)
+    return [{"start": round(a + i * n, 2), "end": round(a + (i + 1) * n, 2), "word": w} for i, w in enumerate(ws)]
+
+
+def said(with_words=True):
+    return [{"start": a, "end": b, "text": t, **({"words": words(t, a, b)} if with_words else {})} for t, a, b in SAID]
+
+
+def moment(**kw):
+    return {"name": "Pay yourself first", "takeaway": "Take ten percent out first.", "why": "Everybody runs out.", "score": 9, "opens": "host", "opens_why": "A plain question.", "ends_on": "The rest is yours.",
+            "parts": [{"who": "host", "from": "0:00", "to": "0:03", "first": "What is your rule", "last": "for money?"}, {"who": "guest", "from": "0:03", "to": "0:11", "first": "पहले अपने आप", "last": "percent निकाल दो।"},
+                      {"who": "guest", "from": "0:13", "to": "0:18", "first": "बचा हुआ पैसा", "last": "पैसा तुम्हारा है।"}],
+            "react": [{"at": "0:05", "after": "को पैसे दो।"}], "guest_talks": [{"from": "0:03", "to": "0:18"}],
+            "hooks": [{"angle": "Question", "text": "Salary aate hi khatam?", "english": "Gone on day one?", "why": "x"}], **kw}
+
+
+@pytest.fixture(scope="session")
+def film(tmp_path_factory):
+    f = tmp_path_factory.mktemp("film") / "talk.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=25:d=20", "-f", "lavfi", "-i", "sine=f=300:d=20", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(f)], check=True)
+    return f
+
+
+@pytest.fixture()
+def rc(tmp_path, monkeypatch, film):
+    ws = tmp_path / "ws"
+    (ws / "Podcast Brain").mkdir(parents=True)
+    for k, v in {"PB_WORKSPACE": ws, "PB_SETTINGS": tmp_path / "s.json", "PB_TOOLS": tmp_path / "t.json"}.items():
+        monkeypatch.setenv(k, str(v))
+    import shutil
+
+    from app import clip_covers, clip_drive, reels_cutter
+    from app import clip_covers_stills as stills
+    answers, asked = [], []
+
+    def ask(folder, text, minutes=60):
+        asked.append(text)
+        if text.startswith("These are the captions"):
+            n = int(text.split("give exactly ")[1].split()[0])
+            return json.dumps({"lines": [f"line {k}" for k in range(n)]})
+        assert answers, "No answer ready for: " + text[:200]
+        return "```json\n" + json.dumps(answers.pop(0), ensure_ascii=False) + "\n```"
+
+    def one_video(job, fid, d, kind, say):
+        rc.downloads += 1
+        shutil.copy(film, d / "video.mp4")
+        return d / "video.mp4", "Dean talk.mp4"
+    monkeypatch.setattr(clip_covers, "_ask", ask)
+    monkeypatch.setattr(clip_drive, "one_video", one_video)
+    monkeypatch.setattr(clip_covers, "transcribe", lambda f, d, heard=None, words=False: said(words))
+    monkeypatch.setattr(stills, "works", lambda: False)
+    rc = reels_cutter
+    rc.downloads, rc.answers, rc.asked = 0, answers, asked
+    return rc
+
+
+LINK = "https://drive.google.com/file/d/1234567890abc/view"
+
+
+def added(rc, *moments, **kw):
+    rc.answers.append({"moments": list(moments) or [moment()]})
+    return rc.add(LINK, guest="Dean Graziosi", background=False, **kw)["sources"][0]
+
+
+def test_moments_are_cut_at_the_words_that_are_said(rc):
+    s = added(rc)
+    assert s["status"] == "ready" and s["title"] == "Dean talk" and "1 moment found" in s["message"]
+    m = s["moments"][0]
+    assert [(p["start"], p["end"], p["who"]) for p in m["parts"]] == [(0, 3, "host"), (3.2, 11, "guest"), (13.2, 18, "guest")]
+    assert "I'd say" not in " ".join(x["text"] for x in m["said"]) and m["cut"] is None
+    for must in ("one WHOLE thought", "Never end on", "playbook.md"):
+        assert must in rc.asked[0]
+
+
+def test_what_is_not_said_or_too_short_is_refused(rc):
+    bad = moment(name="Made up")
+    bad["parts"][1]["last"] = "aliens built the pyramids"
+    short = moment(name="Short", parts=moment()["parts"][:1])
+    good, why = rc.check_moments({"moments": [bad, short, moment()]}, said())
+    assert [m["name"] for m in good] == ["Pay yourself first"]
+    assert "aliens built the pyramids" in why[0] and "3 seconds long" in why[1]
+
+
+def test_cut_gives_a_raw_vertical_video_with_text_and_captions_beside_it(rc):
+    m = added(rc)["moments"][0]
+    d = rc.cut([m["id"]], background=False)
+    m = d["sources"][0]["moments"][0]
+    assert m["status"] == "ready", m["message"]
+    f = rc.root() / m["cut"]["file"]
+    assert f.parent.name == "Dean Graziosi" and f.name == "Pay yourself first.mp4"
+    from app import reels_cutter_video as video
+    got = video.probe(f)
+    assert (got["w"], got["h"]) == (1080, 1920) and got["audio"]
+    assert 15.5 < got["dur"] < 17.5                      # the three pieces, and a moment after the last word
+    assert "Salary aate hi khatam?" in f.with_suffix(".txt").read_text("utf-8")
+    assert "line 0" in f.with_suffix(".srt").read_text("utf-8")
+    texts = [c["text"] for c in m["cut"]["captions"]]
+    rc.type_captions(m["id"], ["Pehle apne aap ko"] + texts[1:])
+    assert "Pehle apne aap ko" in f.with_suffix(".srt").read_text("utf-8")
+    m = rc.draw_captions(m["id"], background=False)["sources"][0]["moments"][0]
+    assert m["cut"]["drawn"] and rc.watch(m["id"], True).name == "Pay yourself first (captions).mp4"
+    rc.set_guest(d["sources"][0]["id"], "Dean G")
+    moved = rc.watch(m["id"])
+    assert moved.parent.name == "Dean G" and {x.name for x in moved.parent.iterdir()} == {"Pay yourself first.mp4", "Pay yourself first.txt", "Pay yourself first.srt", "Pay yourself first (captions).mp4"}
+    assert not f.parent.exists()
+
+
+def test_change_undo_and_nudge(rc, monkeypatch):
+    m = added(rc)["moments"][0]
+    cuts = []
+    monkeypatch.setattr(rc, "_cut", cuts.append)
+    guest_first = moment(opens="guest", parts=[moment()["parts"][1], moment()["parts"][2]])
+    rc.answers.append({"note": "", "moments": [guest_first]})
+    got = rc.change(m["id"], "Open with the guest", background=False)["sources"][0]["moments"][0]
+    assert got["opens"] == "guest" and len(got["parts"]) == 2 and got["undo"] and not cuts      # not cut before, so nothing to cut again
+    assert "Open with the guest" in rc.asked[-1]
+    got = rc.undo(m["id"], background=False)["sources"][0]["moments"][0]
+    assert got["opens"] == "host" and len(got["parts"]) == 3
+    got = rc.nudge(m["id"], "end", -1, background=False)["sources"][0]["moments"][0]
+    assert got["parts"][-1]["end"] == 17.04 and got["said"][-1]["text"] == "बचा हुआ पैसा तुम्हारा"
+    rc.answers += [{"moments": []}, {"moments": []}]
+    got = rc.change(m["id"], "Add the pyramids", background=False)["sources"][0]["moments"][0]
+    assert got["trouble"] and "as it was" in got["message"] and got["parts"][-1]["end"] == 17.04
+
+
+def test_whole_lines_only_are_listened_to_again_for_the_exact_words(rc, monkeypatch):
+    from app import clip_covers
+    monkeypatch.setattr(clip_covers, "transcribe", lambda f, d, heard=None, words=False: said(words and f.name == "sound.wav"))
+    m = added(rc)["moments"][0]
+    assert not any(p["sure"] for p in m["parts"])
+    m = rc.cut([m["id"]], background=False)["sources"][0]["moments"][0]
+    assert all(p["sure"] for p in m["parts"]) and (m["parts"][1]["start"], m["parts"][1]["end"]) == (3.2, 11)
+
+
+def test_a_whole_podcast_is_read_in_parts_and_goes_on_where_it_stopped(rc, monkeypatch):
+    from app import clip_covers
+    long = [{"start": 20.0 * i, "end": 20.0 * i + 20, "text": f"sentence number {i} about thing {i * 7} ends here"} for i in range(180)]     # an hour
+    monkeypatch.setattr(clip_covers, "transcribe", lambda *a, **k: long)
+    monkeypatch.setattr(rc, "READERS", 1)
+    failed = []
+
+    def ask(folder, text, minutes=60):
+        if text.startswith("Several readers"):
+            ids = [m["id"] for m in json.loads((folder / "moments.json").read_text("utf-8"))]
+            return json.dumps({"keep": [{"id": i, "score": 8} for i in ids[:3]]})
+        k = int(text.split("read part_")[1].split(".")[0]) if "read part_" in text else 0
+        rc.asked.append(k)
+        if k == 3 and not failed:
+            failed.append(1)
+            raise clip_covers.CoverProblem("Claude gave no answer.")
+        i = (k - 1) * 45 + 5
+        t = clip_covers._clock(20 * i)
+        return json.dumps({"moments": [moment(name=f"Moment {k}", react=[], parts=[{"who": "guest", "from": t, "to": t, "first": f"sentence number {i} about", "last": f"number {i + 1} about thing {(i + 1) * 7} ends here"}])]})
+    monkeypatch.setattr(clip_covers, "_ask", ask)
+    s = rc.add(LINK, size="whole", background=False)["sources"][0]
+    assert s["trouble"] and [m["name"] for m in s["moments"]] and len(s["moments"]) == 3 and s["parts_read"] == [0, 1, 3]
+    s = rc.again(s["id"], background=False)["sources"][0]
+    assert rc.asked == [1, 2, 3, 4, 3] and len(s["moments"]) == 4 and sum(bool(m.get("weak")) for m in s["moments"]) == 1 and not s["trouble"]
+
+
+def test_rest_of_the_page(rc):
+    with pytest.raises(rc.ReelProblem, match="YouTube"):
+        rc.add("https://youtu.be/abc")
+    s = added(rc)
+    with pytest.raises(rc.ReelProblem, match="already on the page"):
+        rc.add(LINK, background=False)
+    m = s["moments"][0]
+    assert rc.drop(m["id"])["sources"][0]["moments"][0]["dropped"]
+    assert s["bytes"] > 0 and rc.free_space(s["id"])["sources"][0]["bytes"] == 0
+    rc.cut([m["id"]], background=False)
+    assert rc.downloads == 2                             # it came again from Drive
+    f = rc.watch(m["id"])
+    assert rc.remove(s["id"])["sources"] == [] and f.is_file()
+    from app import clip_covers_learning as learning
+    assert any("Passed over" in c["what"] for c in learning.page(rc.book())["choices"])
+
+
+def test_a_join_is_hidden_and_reactions_go_where_the_guest_speaks():
+    from app import reel_style as rs
+    from app import reels_cutter_video as v
+
+    def shot(a, b, who, cx=0.5):
+        s = rs.Shot(a, b, "single")
+        s.cx, s.cy, s.s, s.who = cx, 0.4, 0.3, who
+        return s
+    found = [shot(0, 4, "host", 0.3), shot(4, 20, "guest"), shot(20, 30, "guest"), shot(30, 33, "host", 0.3)]
+    assert v.hide_joins(found, [20], []) == [20] and [s.closer for s in found[1:]] == [False, True, False]
+    assert "overlay" in v.framing(found, 1920, 1080, "25/1")
+    assert v.hide_joins(found, [20], [19.3]) == []       # a reaction covers it
+    parts = [{"who": "host", "start": 0, "end": 4}, {"who": "guest", "start": 4, "end": 20}, {"who": "guest", "start": 50, "end": 63}]
+    assert v.spots(parts, [(0, 4), (4, 20), (50, 63)], [], found) == [19.3]
+
+
+def test_the_page_over_http(client):
+    assert client.get("/api/reels-cutter").json()["sources"] == []
+    assert client.post("/api/reels-cutter/videos", json={"link": "nonsense"}).status_code == 400
+    assert client.get("/api/reels-cutter/learned").status_code == 200
+    assert client.post("/api/reels-cutter/stop/cut").status_code == 200
+    assert client.get("/api/reels-cutter/moments/nope/video").status_code == 404
+
+
+def test_no_picture_flashes_up_where_two_pieces_meet(monkeypatch):
+    """Dean's talk, 2027-01-01: the camera changed 0.06 s before one piece ended and 0.35 s after the next began, so two wrong pictures flashed by."""
+    from app import reels_cutter_video as v
+    there = [105.44, 116.7]
+    monkeypatch.setattr(v, "changes", lambda f, a=0, n=None: [x for x in there if a <= x < a + n])
+    d, = v.smooth(None, [(100, 105.5), (116.35, 122)])
+    assert -0.9 <= d <= -0.06 and 116.7 - (116.35 + d) >= 0.79       # the piece before is over when its camera changes, and the next picture stays long enough
+    there.clear()
+    assert v.smooth(None, [(100, 105.5), (116.35, 122)]) == [0.0]
+
+
+def test_english_stays_english_and_hinglish_is_not_translated():
+    """The numbers are those of Dean Graziosi (English) and Ritu (Hinglish), which Whisper both calls English."""
+    from app import transcribe_worker as w
+
+    def piece(hindi, english, loop=1.2):
+        heard = []
+
+        def hear(language):
+            heard.append(language)
+            return [{"start": 0, "end": 12, "text": language, "avg_logprob": hindi if language == "hi" else english, "compression_ratio": loop if language == "hi" else 1.2}]
+        return hear, heard
+    assert w.in_its_language(1.0, piece(-0.27, -0.12)[0])[0]["text"] == "en"
+    assert w.in_its_language(1.0, piece(-0.05, -0.12, loop=8)[0])[0]["text"] == "en"
+    assert w.in_its_language(0.98, piece(-0.32, -0.57)[0])[0]["text"] == "hi"
+    hear, heard = piece(-0.3, -0.1)
+    assert w.in_its_language(0.2, hear)[0]["text"] == "hi" and heard == ["hi"]
+    assert w.in_its_language(1.0, lambda language: []) == []

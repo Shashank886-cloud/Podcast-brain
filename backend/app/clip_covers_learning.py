@@ -35,13 +35,14 @@ class Book:
     """One page of what was learned. Clip covers has this one; the Carousel Engine keeps its own (carousels.py), so what is liked on a thumbnail
     is never taken for a rule about carousels."""
 
-    def __init__(self, folder, busy, prompt, about: dict, now: dict | None = None):
+    def __init__(self, folder, busy, prompt, about: dict, now: dict | None = None, shared_as: str = ""):
+        self.shared_as = shared_as                       # its name on the team's other computers (shared.py); "" when it stays on this one
         self.folder, self.busy, self.prompt, self.about = folder, busy, prompt, about
         self.now = now if now is not None else {"working": False, "failed_at": 0.0, "error": ""}
 
 
 def _covers() -> Book:
-    return Book(cc.root, cc.busy, PROMPT, ABOUT, _now)
+    return Book(cc.root, cc.busy, PROMPT, ABOUT, _now, "covers")
 
 PROMPT = """You keep the short list of what a podcast team likes on its thumbnails, so that the next ones need fewer changes.
 
@@ -89,10 +90,10 @@ def load(b: Book | None = None) -> dict:
 def _save(d: dict, b: Book | None = None) -> None:
     """After something happened here. What is off the list now goes off the other computers' lists too (shared.py)."""
     from . import shared
-    old = load(b) if shared.connection() else None
+    page = (b or _covers()).shared_as
+    old = load(b) if page and shared.connection() else None
     _write(d, b)
     if old:
-        page = "covers" if (b or _covers()).now is _now else "carousels"
         for p in {p["id"] for p in old["preferences"]} - {p["id"] for p in d["preferences"]}:
             shared.gone(f"preferences-{page}", p)
         for x in {shared.never_id(x) for x in old["deleted"]} - {shared.never_id(x) for x in d["deleted"]}:

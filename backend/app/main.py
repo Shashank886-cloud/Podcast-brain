@@ -408,7 +408,7 @@ def settings_get():
     from . import captions, reel_style
     return {"settings": engine_settings.load(), "kinds": engine_settings.AUTO_KINDS, "components": engine_settings.COMPONENTS,
             "models": engine_settings.MODELS,
-            "caption_looks": [{"key": k, "name": v.name, "says": v.says} for k, v in captions.LOOKS.items()],
+            "caption_looks": [{"key": k, "name": v.name, "says": v.says} for k, v in captions.LOOKS.items() if k != "reel"],     # that one is the Reels Cutter's own
             "captions_available": captions.available(), "reel_style_assets": reel_style.assets()}
 
 

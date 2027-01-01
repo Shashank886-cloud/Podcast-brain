@@ -229,9 +229,12 @@ def test_a_low_face_is_raised_above_the_captions_or_goes_into_the_band():
         s.cx, s.cy, s.s, s.who = 0.5, cy, size, "guest"
         return s
     assert v.raised(shot(0.4, 0.3)) == 1 and not v.frames([shot(0.4, 0.3)], [], [], [])[0][0].band
-    low = shot(0.56, 0.3)
+    low = shot(0.53, 0.3)
     chin = low.cy + 0.55 * low.s
-    assert 1 < v.raised(low) <= 1.3 and 1 - v.raised(low) * (1 - chin) <= v.LOW + 0.001
+    assert 1 < v.raised(low) <= 1.12 and 1 - v.raised(low) * (1 - chin) <= v.LOW + 0.001
+    down = shot(0.45, 0.3)
+    down.seen = [(t / 2, [{"cx": 0.5, "cy": 0.45 if t < 4 else 0.62, "s": 0.3, "who": "guest"}]) for t in range(8)]
+    assert v.raised(down) == 0 and v.frames([down], [], [], [])[0][0].band          # he lowers his head
     assert v.raised(shot(0.5, 0.6)) == 0 and v.frames([shot(0.5, 0.6)], [], [], [])[0][0].band
 
 
@@ -309,7 +312,7 @@ def test_the_window_follows_somebody_who_moves_and_stands_still_otherwise():
     near = lambda where: [(t, [{**fs[0], "s": 0.45, "cx": where(t)}]) for t, fs in sways]      # noqa: E731  Sharry Mann in a close-up: half his face was outside, though he moved only a little
     assert [round(x, 3) for _, x in v.follow(near(lambda t: 0.435 if t > 4 else 0.57), "guest", 0, 8)] == [0.57, 0.57, 0.435, 0.435]
     assert {round(x, 3) for _, x in v.follow(near(lambda t: 0.44 if int(t) % 2 else 0.56), "guest", 0, 8)} <= {0.5}        # he sways: one place that holds his face, and no sliding to and fro
-    assert {round(x, 3) for _, x in v.follow(near(lambda t: 0.45 if t > 7.5 else 0.52 if int(t) % 2 else 0.58), "guest", 0, 8)} <= {0.55}             # just before the camera changes
+    assert v.follow(near(lambda t: 0.45 if t > 7 else 0.52 if int(t) % 2 else 0.58), "guest", 0, 8)[-1][1] == 0.45      # also just before the camera changes: half a face is worse than a move
     shot = v.rs.Shot(0, 8, "single", cx=0.5, cy=0.3, s=0.3)
     shot.path = path
     f = v.framing([shot], 1920, 1080, "25/1")

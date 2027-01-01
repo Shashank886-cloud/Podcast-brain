@@ -30,7 +30,7 @@ DEAD = 0.8                               # in which no silence this long stays
 HOLD = 0.5                               # s the last picture may stand still when the camera changes that shortly before the end
 AWAY = (0.03, 0.07)                      # share of the picture's width a face may be off the middle before the window follows it: a close-up, a small face
 BAND = (368, 908)                        # the picture band of the show's reels: where it begins from above, and its height; black above and below, where captions stand
-LOW = 0.69                               # a chin below this share of the height would be under the captions: that shot is framed a little closer and lower, or shown in the band
+LOW = 0.67                               # a chin below this share of the height would be under the captions: that shot is framed a little closer and lower, or shown in the band
 CLOSER = 1.2                             # how much closer the picture gets to hide a join between two bands
 FADE = 0.03                              # s: no click where two pieces meet
 
@@ -230,8 +230,8 @@ def follow(seen: list[tuple[float, list[dict]]], who: str, a: float, b: float, c
     for k, s in enumerate(stays):
         if kept and k < len(stays) - 1 and s[-1][0] - s[0][0] < 0.7 and abs(middle(s) - middle(kept[-1])) < half - 0.21 * big and abs(middle(stays[k + 1]) - middle(kept[-1])) <= 2 * off:
             continue                                     # there and back at once, and the face stays in the picture
-        if kept and k == len(stays) - 1 and b - s[0][0] < 1.2 and abs(middle(s) - middle(kept[-1])) < half - (0.12 if b - s[0][0] < 0.6 else 0.21) * big:
-            continue                                     # the picture changes in a moment anyway; for longer than half a second the whole face has to stay in it
+        if kept and k == len(stays) - 1 and b - s[0][0] < 1.2 and abs(middle(s) - middle(kept[-1])) < half - 0.21 * big:
+            continue                                     # the picture changes in a moment anyway, and the whole face stays in it
         if kept and abs(middle(s) - middle(kept[-1])) <= off:        # nearly the same place
             kept[-1] = kept[-1] + s
         else:
@@ -310,12 +310,16 @@ def one_each(found: list[rs.Shot], speaks: list[tuple[float, float, str]]) -> li
 
 
 def raised(s: rs.Shot) -> float:
-    """How much closer a shot fills the screen so that the chin is above the captions: 1 when it is anyway, 0 when that would cut the hair or the face."""
-    chin, top = s.cy + 0.55 * s.s, s.cy - 0.75 * s.s
+    """How much closer a shot fills the screen so that the chin stays above the captions: 1 when it does anyway, 0 when that would cut the hair or the face, or be too tight.
+    The lowest the chin comes in this stretch counts (but one single look doesn't), not where it usually is."""
+    big = [max(f, key=lambda x: x["s"]) for t, f in getattr(s, "seen", []) if f and s.start <= t < s.end]
+    chins = sorted([x["cy"] + 0.55 * x["s"] for x in big], reverse=True) or [s.cy + 0.55 * s.s]
+    chin = chins[1] if len(chins) > 3 else chins[0]
+    top = min([x["cy"] - 0.75 * x["s"] for x in big] or [s.cy - 0.75 * s.s])
     if chin <= LOW:
         return 1.0
     close = round((1 - LOW) / max(0.01, 1 - chin) + 0.005, 2)
-    return close if close <= 1.3 and top >= 1 - 1 / close - 0.01 and 9 / 16 * 9 / 16 / 2 / close > 0.23 * s.s else 0.0
+    return close if close <= 1.12 and top >= 1 - 1 / close - 0.01 and 9 / 16 * 9 / 16 / 2 / close > 0.23 * s.s else 0.0
 
 
 SPLIT = (2.5, 4.0, 5.5)  # s one framing stays in a long shot: at least, best, at most
@@ -337,7 +341,7 @@ def frames(found: list[rs.Shot], joins: list[float], breaks: list[float], covere
         return not any(c - 1 < x < c + 0.1 or d - 0.1 < x < d + 1 for c, d in covered)
 
     for i, s in enumerate(found):
-        only = s.kind != "pair" and (s.kind == "none" or getattr(s, "wide", False) or not raised(s))
+        only = s.kind != "pair" and (s.kind == "none" or getattr(s, "wide", False) or s.cy + 0.55 * s.s > LOW + 0.05)
         before, was = band, found[i - 1] if i else None
         jump = bool(was) and was.kind == s.kind == "single" and (was.who == s.who or not was.who or not s.who) and abs(was.cx - s.cx) < 0.12 and abs(was.s - s.s) < 0.12 \
             and any(abs(s.start - j) < 0.05 for j in joins) and not any(c - 0.05 <= s.start <= d for c, d in covered)
@@ -347,12 +351,11 @@ def frames(found: list[rs.Shot], joins: list[float], breaks: list[float], covere
             band = False                                 # a short look at him fills the screen
         if s.kind == "pair":
             band = False                                 # they stand above each other and fill the screen
-        if only:
+        last = i == len(found) - 1 and s.kind == "single"
+        if only or (last and was and not jump and s.end - s.start < 3.5):    # the last words stand in the band, as in the show's reels
             band = True
         if jump:
             hidden.append(s.start)
-            if band == before:                           # the band both times: then the second one is closer
-                s.near = not getattr(was, "near", False)
         if band != before:
             since = s.start
         forced = only                                    # it had to be the band: the next camera may fill the screen sooner
@@ -364,14 +367,21 @@ def frames(found: list[rs.Shot], joins: list[float], breaks: list[float], covere
             x = min((x for x in breaks if lo <= x <= hi and free(x)), key=lambda x: abs(x - since - SPLIT[1]), default=None)
             if x is None:
                 x = min(max(since + SPLIT[1], lo), hi)
+            if last and band and s.end - x < 4.5:
+                break                                    # no going back to the whole screen just for the end
             add(s, t, x)
             band, since, t = not band, x, x
-        if i == len(found) - 1 and s.kind == "single" and not band and s.end - t >= 3.5:       # the last words stand in the band
+        if last and not band and s.end - t >= 3.5:       # the last words stand in the band
             x = min((x for x in breaks if max(t + 1.5, s.end - 5) <= x <= s.end - 1.8 and free(x)), key=lambda x: abs(x - s.end + 3), default=None)
             if x:
                 add(s, t, x)
                 band, t = True, x
         add(s, t, s.end)
+    for was, s in zip([None, *out], out):                # where he lowers his head, the whole screen has no room for the captions
+        if s.kind == "single" and not s.band and not raised(s):
+            s.band = True
+        if was and s.band and was.band and was.kind == s.kind == "single" and was.who == s.who and abs(was.cx - s.cx) < 0.12 and abs(was.s - s.s) < 0.12 and not any(c - 0.05 <= s.start <= d for c, d in covered):
+            s.near = not getattr(was, "near", False)     # the same camera again: a little closer, so the picture still changes
     for s in out:                                        # the middle of where somebody is in just this stretch
         seen = [(t, f) for t, f in getattr(s, "seen", []) if s.start <= t < s.end]
         path = follow(seen, s.who, s.start, s.end, 1.0 if s.band or s.kind != "single" else raised(s) or 1.0)
@@ -470,7 +480,7 @@ def _window(s: rs.Shot, sw: int, sh: int) -> tuple[str, float]:
     close = max(1.0, wide / max(0.05, min(s.cx, 1 - s.cx)))          # closer, so that somebody at the side still stands in the middle
     if getattr(s, "wide", False):
         close = max(close, 0.22 / max(0.05, s.s))                    # somebody far away
-    return "band", round(min(close * (CLOSER if getattr(s, "near", False) else 1.0), 1.7), 1)
+    return "band", round(min(close * ((CLOSER if s.s < 0.4 else 1.1) if getattr(s, "near", False) else 1.0), 1.7), 1)
 
 
 def _full(s: rs.Shot, sw: int, sh: int, x: float, close: float) -> str:
@@ -616,7 +626,7 @@ def cues(words: list[dict], most: int = 7) -> list[dict]:
     out: list[list[dict]] = []
     for w in words:
         was = out[-1] if out else None
-        if not was or len(was) >= most or w["start"] - was[-1]["end"] > 0.45 or was[-1]["word"][-1:] in ".?!।" or (was[-1]["word"][-1:] == "," and len(was) >= 3):
+        if not was or len(was) >= most + (w["word"][-1:] in ",.?!।") or w["start"] - was[-1]["end"] > 0.45 or was[-1]["word"][-1:] in ".?!।" or (was[-1]["word"][-1:] == "," and len(was) >= 3):
             out.append([])
         out[-1].append(w)
     for k in range(len(out) - 1, 0, -1):                 # no single word left over from the sentence before it

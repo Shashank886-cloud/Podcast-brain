@@ -273,7 +273,8 @@ def test_punjabi_is_captioned_in_english_with_a_short_hinglish_text(rc, monkeypa
     assert [c["text"] for c in got] == ["Toh phir 2010 mein", "I told my father", "that the song is a hit"] and got[1]["heard"] == "main father nu dasya" and "other" not in got[0]
     assert screen == [{"start": 2.0, "end": 5.0, "text": "Papa ko bataya, gaana hit hai"}] and got[2]["unsure"]
     ass = captions._screen_lines(screen, 1080, 1920)
-    assert "PAPA KO BATAYA, GAANA" in ass and ass.count("Dialogue:") == 3      # two lines and the bar beside them
+    assert "PAPA KO BATAYA," in ass and ass.count("Dialogue:") == 3      # two lines and the bar beside them
+    assert captions._screen_lines([{"start": 0, "end": 3, "text": "Har insaan perfect hai, dobara nahi banega"}], 1080, 1920).count("Dialogue:") == 3
     monkeypatch.setattr(clip_covers, "_ask", lambda *a, **k: "no idea")
     assert rc._roman("m", lines)[1] == []
 

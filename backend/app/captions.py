@@ -378,10 +378,12 @@ def _screen_lines(screen: list[dict], w: int, h: int) -> str:
     """What is important in speech most viewers don't understand, bold in capitals under the captions, where no face ever is. A gold bar stands beside it."""
     import textwrap
     k = h / 1920 if h > w else h / 1080 * 0.62
-    left, top, size = round(w * 0.0875), round(1490 * k) if h > w else round(h * 0.06), 56
+    left, top = round(w * 0.0875), round(1490 * k) if h > w else round(h * 0.06)
     out = []
     for c in screen:
-        rows = textwrap.wrap(c["text"].upper(), 22)[:3]
+        text = c["text"].upper()
+        rows = [text] if len(text) <= 20 else next((r for n in range(len(text) // 2, 99) if len(r := textwrap.wrap(text, n)) <= 2), [text])      # two rows of about the same length
+        size = round(56 * min(1.0, 24 / max(map(len, rows))))
         tall, when = round(len(rows) * size * 1.12 * k), f"{_ass_time(c['start'])},{_ass_time(c['end'])}"
         out.append(f"Dialogue: 2,{when},Gold,,0,0,0,,{{\\pos({left},{top})\\bord0\\shad0\\fad(160,120)\\p1}}m 0 0 l {round(8 * k)} 0 {round(8 * k)} {tall} 0 {tall}")
         for i, row in enumerate(rows):

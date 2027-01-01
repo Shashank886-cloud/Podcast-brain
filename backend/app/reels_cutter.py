@@ -620,7 +620,7 @@ def _cut(mid: str) -> None:
     try:
         got = video.cut(f, parts, d, d / "done.mp4", lambda text: _say(mid, text), react=m["react"] if m["reactions"] else None, stretches=[tuple(x) for x in m["guest_talks"]], words=words)
         said = video.in_reel(words, got["spans"])
-        lines, screen = _roman(mid, video.cues(said))
+        lines, screen = _roman(mid, video.cues(said), s["guest"])
         with _lock:
             s, old = _source_of(load(), mid), get(mid).get("cut") or {}
             dest = _place(s, m)
@@ -645,14 +645,14 @@ def _cut(mid: str) -> None:
         shutil.rmtree(d, ignore_errors=True)
 
 
-def _roman(mid: str, lines: list[dict]) -> tuple[list[dict], list[dict]]:
+def _roman(mid: str, lines: list[dict], guest: str = "") -> tuple[list[dict], list[dict]]:
     """The caption lines as people write Hinglish, with words the machine clearly misheard put right, and what stands on the screen besides them. Without Claude: letter by letter.
     Shashank, 2027-01-01: "where the language is not in hindi or english ... make the captions with an english translation", and "the punjabi lines [get] short hinglish summaries"."""
     from . import romanize
     _say(mid, "Writing the captions…")
     d, n = _work("captions"), len(lines)
     try:
-        got = cc._json(cc._ask(d, prompts.CAPTIONS.format(n=n, lines=json.dumps([c["text"] for c in lines], ensure_ascii=False, indent=0))))
+        got = cc._json(cc._ask(d, prompts.CAPTIONS.format(n=n, names=f"{cc.host()} (the host) and {guest or 'a guest'}", lines=json.dumps([c["text"] for c in lines], ensure_ascii=False, indent=0))))
     except cc.CoverProblem:
         got = None
     new, screen = (got.get("lines"), got.get("screen")) if isinstance(got, dict) else (got, None)

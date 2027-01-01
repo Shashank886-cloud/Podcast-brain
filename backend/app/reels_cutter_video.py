@@ -632,6 +632,9 @@ def cues(words: list[dict], most: int = 7) -> list[dict]:
     for k in range(len(out) - 1, 0, -1):                 # no single word left over from the sentence before it
         if len(out[k]) == 1 and len(out[k - 1]) <= most and out[k - 1][-1]["word"][-1:] not in ".?!।" and out[k][0]["start"] - out[k - 1][-1]["end"] < 0.45:
             out[k - 1] += out.pop(k)
+    for k in range(len(out) - 1, 0, -1):                 # a line too short to be read joins the one before it
+        if (out[k + 1][0]["start"] if k + 1 < len(out) else out[k][-1]["end"] + 0.5) - out[k][0]["start"] < 0.7 and len(out[k - 1]) + len(out[k]) <= most + 1 and out[k][0]["start"] - out[k - 1][-1]["end"] < 0.45:
+            out[k - 1] += out.pop(k)
     return [{"start": c[0]["start"], "end": c[-1]["end"], "text": " ".join(w["word"] for w in c), "at": [w["start"] for w in c]} for c in out]
 
 

@@ -247,10 +247,12 @@ def test_the_window_follows_somebody_who_moves_and_stands_still_otherwise():
     def face(x):
         return [{"cx": x, "cy": 0.3, "s": 0.3, "who": "guest"}]
     sways = [(k * 0.4, face(0.5 + 0.04 * (-1) ** k)) for k in range(20)]
-    assert v.follow(sways, "guest", 0, 8) == []
+    assert {x for _, x in v.follow(sways, "guest", 0, 8)} <= {0.5}        # it stands still, in the middle of where he is
     leans = [(k * 0.4, face(0.5 if k < 10 else 0.3)) for k in range(20)]
     path = v.follow(leans, "guest", 0, 8)
     assert [x for _, x in path] == [0.5, 0.5, 0.3, 0.3] and path[1][0] >= 3.5 and path[2][0] == 4.0
+    near = [(t, [{**fs[0], "s": 0.45, "cx": 0.435 if t > 5 else 0.55}]) for t, fs in sways]      # Sharry Mann in a close-up: half his face was outside, though he moved only a little
+    assert [round(x, 3) for _, x in v.follow(near, "guest", 0, 8)] == [0.55, 0.55, 0.435, 0.435]
     shot = v.rs.Shot(0, 8, "single", cx=0.5, cy=0.3, s=0.3)
     shot.path = path
     f = v.framing([shot], 1920, 1080, "25/1")
@@ -278,3 +280,16 @@ def test_a_reel_does_not_begin_with_a_silence(tmp_path):
     (a, b), (c, d) = v.no_dead_start(f, [(1.0, 11.0)])
     assert (a, d) == (1.0, 11.0) and 2.1 < b < 2.2 and 3.05 < c < 3.15
     assert v.no_dead_start(f, [(4.0, 11.0)]) == [(4.0, 11.0)]            # a pause later on is the speaker's own
+
+
+def test_a_short_shot_of_the_host_listening_is_enough(monkeypatch, tmp_path):
+    """Sharry Mann, clip 9: Himeesh is alone in the picture for 1.5 s at a time."""
+    from app import reels_cutter_video as v
+    him, guest = {"cx": 0.4, "cy": 0.3, "s": 0.3, "who": "host"}, {"cx": 0.8, "cy": 0.3, "s": 0.3, "who": "guest"}
+    shown = {(20, 21.5): [him], (30, 31.5): [him], (40, 43): [him, guest]}
+    who = lambda t: next((fs for (a, b), fs in shown.items() if a <= t < b), [guest])  # noqa: E731
+    monkeypatch.setattr(v, "_faces", lambda f, d, gap, a=0, n=None: [(a + k * gap, who(a + k * gap)) for k in range(int(n / gap))])
+    monkeypatch.setattr(v, "changes", lambda f, a=0, n=None: [x for s in shown for x in s if a <= x < a + n])
+    got = v.listening(None, [(10.1, 50)], 30, 3, tmp_path, [(30, 35)])
+    assert [round(x["len"], 1) for x in got] == [1.4, 2.0]
+    assert 20 < got[0]["at"] < 20.2 and 40 < got[1]["at"] < 41 and got[1]["cx"] == 0.4

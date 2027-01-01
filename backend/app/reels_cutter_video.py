@@ -25,7 +25,7 @@ SHIFT = 0.9                              # s the picture may change apart from t
 START = 3.0                              # s: the reel's first seconds,
 DEAD = 0.8                               # in which no silence this long stays
 HOLD = 0.5                               # s the last picture may stand still when the camera changes that shortly before the end
-AWAY = 0.07                              # share of the picture's width a face may move to each side before the window follows it
+AWAY = (0.03, 0.07)                      # share of the picture's width a face may be off the middle before the window follows it: a close-up, a small face
 CLOSER = 1.2                             # how much closer the picture gets to hide a join
 FADE = 0.03                              # s: no click where two pieces meet
 
@@ -208,23 +208,30 @@ def shots(video: Path, joins: list[float], length: float, work: Path) -> list[rs
 def follow(seen: list[tuple[float, list[dict]]], who: str, a: float, b: float) -> list[tuple[float, float]]:
     """Where the window goes when somebody moves about within one shot: [(second, middle of the picture)], empty when it can stay. It stands still, goes over to the new place at once and stands still
     again, as a camera operator does. (Sharry Mann, 2027-01-01: he leaned aside, and half his face was outside.)"""
+    half = 9 / 16 * 9 / 16 / 2                           # of the window, as a share of a 16:9 picture's width
+    big = sorted(max(f["s"] for f in fs) for _, fs in seen if fs)
+    big = big[len(big) // 2] if big else 0.0
+    off = min(AWAY[1], max(AWAY[0], half - 0.28 * big - 0.01))       # a close-up fills the window nearly (0.28: half a head's width with its hair, from its height)
     at = [(t, max(some, key=lambda f: f["s"])["cx"]) for t, fs in seen if (some := [f for f in fs if f["who"] in (who, "")] or ([] if who else fs))]
     stays: list[list[tuple[float, float]]] = []
     for t, x in at:
         xs = [y for _, y in stays[-1]] + [x] if stays else [x]
-        if stays and max(xs) - min(xs) <= 2 * AWAY:
+        if stays and max(xs) - min(xs) <= 2 * off:
             stays[-1].append((t, x))
         else:
             stays.append([(t, x)])
     middle = lambda s: (min(x for _, x in s) + max(x for _, x in s)) / 2  # noqa: E731
     kept: list[list[tuple[float, float]]] = []
-    for s in stays:
-        if kept and abs(middle(s) - middle(kept[-1])) <= AWAY:       # nearly the same place
+    for k, s in enumerate(stays):
+        if kept and k < len(stays) - 1 and s[-1][0] - s[0][0] < 0.7 and abs(middle(s) - middle(kept[-1])) < half - 0.21 * big and abs(middle(stays[k + 1]) - middle(kept[-1])) <= 2 * off:
+            continue                                     # there and back at once, and the face stays in the picture
+        if kept and abs(middle(s) - middle(kept[-1])) <= off:        # nearly the same place
             kept[-1] = kept[-1] + s
         else:
             kept.append(s)
-    if len(kept) < 2:
-        return []
+    if len(kept) < 2:                                    # halfway between the two ends, so neither is at the edge
+        usual = sorted(x for _, x in at)[len(at) // 2] if at else 0.0
+        return [(a, middle(kept[0])), (b, middle(kept[0]))] if kept and abs(middle(kept[0]) - usual) > 0.02 else []
     out = [(a, middle(kept[0]))]
     for was, s in zip(kept, kept[1:]):
         gone, there = was[-1][0], s[0][0]
@@ -286,6 +293,7 @@ def hide_joins(found: list[rs.Shot], joins: list[float], covered: list[float]) -
 # ------------------------------------------------------------------ the host listening
 
 REACT = 2.0              # s: how long he is seen
+LEAST = 1.2              # s: and at least, where the recording shows him no longer
 MOVE = 0.45              # s the window takes to go over to somebody who moved
 APART = 7.0              # s between two
 MOST = 3
@@ -313,8 +321,8 @@ def spots(parts: list[dict], spans: list[tuple[float, float]], react: list[float
     return sorted(out)
 
 
-def listening(video: Path, stretches: list[tuple[float, float]], near: float, n: int, work: Path) -> list[dict]:
-    """Shots of the host alone in the picture while only the guest speaks, the nearest in time first: [{at, cx, cy}]. His real pictures from this talk, silent.
+def listening(video: Path, stretches: list[tuple[float, float]], near: float, n: int, work: Path, used: list[tuple[float, float]] = ()) -> list[dict]:
+    """Shots of the host alone in the picture while only the guest speaks, the nearest in time first: [{at, len, cx, cy}]. His real pictures from this talk, silent. used: what the reel shows already.
     Where he is never alone, a shot of both is taken, with the window on him only."""
     out: list[dict] = []
     both: list[dict] = []
@@ -333,9 +341,15 @@ def listening(video: Path, stretches: list[tuple[float, float]], near: float, n:
                 if ok and (not run or (t - run[-1][0] < 0.7 and abs(him["cx"] - run[-1][1]["cx"]) < 0.08)):
                     run.append((t, him))
                     continue
-                if run and run[-1][0] - run[0][0] >= REACT + 0.4:
+                if run and run[-1][0] - run[0][0] >= LEAST - 0.45:
                     mid = sorted(f["cx"] for _, f in run)[len(run) // 2], sorted(f["cy"] for _, f in run)[len(run) // 2]
-                    to.append({"at": round((run[0][0] + run[-1][0] - REACT) / 2, 3), "cx": mid[0], "cy": mid[1]})
+                    x, y = run[0][0], run[-1][0]         # the camera shot goes on a little before and after these looks
+                    turns = changes(video, x - 0.5, y - x + 1)
+                    x, y = max([c for c in turns if c <= x], default=x) + 0.06, min([c for c in turns if c > y], default=y) - 0.06
+                    long = min(REACT, y - x)
+                    begin = round((x + y - long) / 2, 3)
+                    if long >= LEAST and all(begin + long <= c or begin >= d for c, d in used):
+                        to.append({"at": begin, "len": round(long, 3), "cx": mid[0], "cy": mid[1]})
                 run = [(t, him)] if ok else []
     return (out + both)[:n]
 
@@ -375,8 +389,8 @@ def framing(found: list[rs.Shot], sw: int, sh: int, rate: str, heard: list[dict]
     over, last = "", "main" if heard else "v"
     for k, x in enumerate(heard or []):
         out = "v" if k == len(heard) - 1 else f"m{k}"
-        over += (f";[{k + 1}:v]{first}fps={rate},{rs._crop_single(sw, sh, x['cx'], x['cy'], 1.0, 9 / 16)},scale={W}:{H}:flags=lanczos,setsar=1,format=yuv420p,trim=duration={REACT},setpts=PTS-STARTPTS+{x['to']:.4f}/TB[h{k}]"
-                 f";[{last if k else 'main'}][h{k}]overlay=0:0:eof_action=pass:enable='between(t,{x['to'] - half:.4f},{x['to'] + REACT - half:.4f})',format=yuv420p[{out}]")
+        over += (f";[{k + 1}:v]{first}fps={rate},{rs._crop_single(sw, sh, x['cx'], x['cy'], 1.0, 9 / 16)},scale={W}:{H}:flags=lanczos,setsar=1,format=yuv420p,trim=duration={x.get('len', REACT):.3f},setpts=PTS-STARTPTS+{x['to']:.4f}/TB[h{k}]"
+                 f";[{last if k else 'main'}][h{k}]overlay=0:0:eof_action=pass:enable='between(t,{x['to'] - half:.4f},{x['to'] + x.get('len', REACT) - half:.4f})',format=yuv420p[{out}]")
         last = out
     name = "main" if heard else "v"
     near = [s for s in found if getattr(s, "closer", False)]
@@ -426,7 +440,7 @@ def cut(video: Path, parts: list[dict], work: Path, dest: Path, say=lambda text:
         wanted = spots(parts, spans, react, found) if react is not None else []
         if wanted and stretches:
             say("Looking for shots of the host listening…")
-            heard = [{"to": to, **x} for to, x in zip(wanted, listening(video, stretches, spans[-1][1], len(wanted), work))]
+            heard = [{"to": to, **x} for to, x in zip(wanted, listening(video, stretches, spans[-1][1], len(wanted), work, spans))]
     else:
         found = [rs.Shot(0.0, got["dur"], "none")]       # filmed upright already
         found[0].who = ""
@@ -451,7 +465,7 @@ def cut(video: Path, parts: list[dict], work: Path, dest: Path, say=lambda text:
 def _unseen(found: list[rs.Shot], heard: list[dict], length: float) -> float:
     """The longest stretch of the reel, in seconds, in which the host isn't in the picture."""
     most, was = 0.0, 0.0
-    for a, b in sorted([*((s.start, s.end) for s in found if s.who in ("host", "both")), *((x["to"], x["to"] + REACT) for x in heard), (length, length)]):
+    for a, b in sorted([*((s.start, s.end) for s in found if s.who in ("host", "both")), *((x["to"], x["to"] + x.get("len", REACT)) for x in heard), (length, length)]):
         most, was = max(most, a - was), max(was, b)
     return most
 

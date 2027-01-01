@@ -470,6 +470,22 @@ def _box(crop: str) -> tuple[int, int, int, int]:
     return tuple(int(x) for x in crop.removeprefix("crop=").split(":"))
 
 
+def head(s: rs.Shot) -> tuple[float, float]:
+    """Where the hair begins and the chin ends in this stretch, as shares of the picture's height. One single look up or down doesn't count."""
+    big = [max(f, key=lambda x: x["s"]) for t, f in getattr(s, "seen", []) if f and s.start <= t < s.end] if s.kind == "single" and not getattr(s, "wide", False) else []
+    tops, chins = sorted(x["cy"] - 0.85 * x["s"] for x in big), sorted((x["cy"] + 0.55 * x["s"] for x in big), reverse=True)
+    one = 1 if len(big) > 3 else 0
+    return (tops[one], chins[one]) if big else (s.cy - 0.85 * s.s, s.cy + 0.55 * s.s)
+
+
+def _banded(s: rs.Shot, sw: int, sh: int, x: float, close: float) -> str:
+    """The crop for the band: the face in its upper part, but never so that the hair is cut off."""
+    aspect = W / BAND[1]
+    tall = min(1.0, sw / aspect / sh) / close                        # of the picture's height
+    top = head(s)[0] - 0.02
+    return rs._crop_single(sw, sh, x, min(s.cy, max(0.0, top) + 0.38 * tall), close, aspect)
+
+
 def _window(s: rs.Shot, sw: int, sh: int) -> tuple[str, float]:
     """Which view a shot has: (full, pair or band, how close)."""
     if s.kind == "pair":
@@ -480,7 +496,9 @@ def _window(s: rs.Shot, sw: int, sh: int) -> tuple[str, float]:
     close = max(1.0, wide / max(0.05, min(s.cx, 1 - s.cx)))          # closer, so that somebody at the side still stands in the middle
     if getattr(s, "wide", False):
         close = max(close, 0.22 / max(0.05, s.s))                    # somebody far away
-    return "band", round(min(close * ((CLOSER if s.s < 0.4 else 1.05) if getattr(s, "near", False) else 1.0), 1.7), 2)
+    top, chin = head(s)
+    most = max(1.0, 0.98 / max(0.2, chin - top))                     # the whole head stays in it, with its hair
+    return "band", round(min(close * ((CLOSER if s.s < 0.4 else 1.05) if getattr(s, "near", False) else 1.0), 1.7, most), 2)
 
 
 def _full(s: rs.Shot, sw: int, sh: int, x: float, close: float) -> str:
@@ -519,7 +537,7 @@ def framing(found: list[rs.Shot], sw: int, sh: int, rate: str, heard: list[dict]
             steps.append(f"[i{k}]split[u{k}][l{k}];[u{k}]{chain(mine, lambda s, _: rs._crop_half(sw, sh, s.people[0]), rs.HALF, False)}[t{k}];"
                          f"[l{k}]{chain(mine, lambda s, _: rs._crop_half(sw, sh, s.people[1]), rs.HALF, False)}[b{k}];[t{k}][b{k}]vstack,format=yuv420p[v{k}]")
         elif kind == "band":
-            steps.append(f"[i{k}]{chain(mine, lambda s, x: rs._crop_single(sw, sh, x, s.cy, close, W / BAND[1]), BAND[1], False)},pad={W}:{H}:0:{BAND[0]}:black,format=yuv420p[v{k}]")  # noqa: B023
+            steps.append(f"[i{k}]{chain(mine, lambda s, x: _banded(s, sw, sh, x, close), BAND[1], False)},pad={W}:{H}:0:{BAND[0]}:black,format=yuv420p[v{k}]")  # noqa: B023
         else:
             steps.append(f"[i{k}]{chain(mine, lambda s, x: _full(s, sw, sh, x, close), H, True)},format=yuv420p[v{k}]")  # noqa: B023
     last = "v0"
@@ -633,9 +651,22 @@ def cues(words: list[dict], most: int = 7) -> list[dict]:
         if len(out[k]) == 1 and len(out[k - 1]) <= most and out[k - 1][-1]["word"][-1:] not in ".?!।" and out[k][0]["start"] - out[k - 1][-1]["end"] < 0.45:
             out[k - 1] += out.pop(k)
     for k in range(len(out) - 1, 0, -1):                 # a line too short to be read joins the one before it
-        if (out[k + 1][0]["start"] if k + 1 < len(out) else out[k][-1]["end"] + 0.5) - out[k][0]["start"] < 0.7 and len(out[k - 1]) + len(out[k]) <= most + 1 and out[k][0]["start"] - out[k - 1][-1]["end"] < 0.45:
+        if (out[k + 1][0]["start"] if k + 1 < len(out) else out[k][-1]["end"] + 0.5) - out[k][0]["start"] < 0.7 and len(out[k - 1]) + len(out[k]) <= most + 1 + (k + 1 == len(out)) and out[k][0]["start"] - out[k - 1][-1]["end"] < 0.45:
             out[k - 1] += out.pop(k)
     return [{"start": c[0]["start"], "end": c[-1]["end"], "text": " ".join(w["word"] for w in c), "at": [w["start"] for w in c]} for c in out]
+
+
+def tidy(lines: list[dict]) -> list[dict]:
+    """A caption that begins with the last word or two of the sentence before gives them back: "... pata chalti / hai. Definitely ..."."""
+    out = [dict(c) for c in lines]
+    for was, c in zip(out, out[1:]):
+        ws, at = c["text"].split(), c.get("at") or []
+        n = next((i for i, w in enumerate(ws[:2], 1) if w[-1] in ".?!"), 0)
+        if n and len(ws) == len(at) and n < len(ws) and was.get("at") and was["text"][-1:] not in ".?!" and bool(was.get("other")) == bool(c.get("other")) and at[0] - was["end"] < 0.45 and len(was["text"].split()) + n <= 9:
+            full = when(was) or was["at"]
+            was.update(text=" ".join([was["text"], *ws[:n]]), at=[*full, *at[:n]], end=at[n])
+            c.update(text=" ".join(ws[n:]), at=at[n:], start=at[n])
+    return out
 
 
 def when(line: dict) -> list[float]:

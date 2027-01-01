@@ -263,6 +263,24 @@ def test_a_face_that_leaves_the_window_is_followed_even_just_before_a_change():
     assert v.follow(seen, "guest", 0, 4)[-1] == (4, 0.47)
 
 
+def test_the_hair_stays_in_the_band():
+    from app import reel_style as rs
+    from app import reels_cutter_video as v
+    for cx, cy, size in ((0.25, 0.5, 0.45), (0.3, 0.55, 0.5), (0.7, 0.45, 0.3), (0.5, 0.56, 0.5)):
+        s = rs.Shot(0, 4, "single")
+        s.cx, s.cy, s.s, s.who, s.band, s.near = cx, cy, size, "guest", True, True
+        w, h, _, y = map(int, v._banded(s, 1920, 1080, cx, v._window(s, 1920, 1080)[1]).split("=")[1].split(":"))
+        top, chin = v.head(s)
+        assert y <= max(0, top * 1080) + 1 and y + h >= chin * 1080 - 1, (cx, cy, size)
+
+
+def test_a_caption_never_begins_with_the_end_of_the_sentence_before():
+    from app import reels_cutter_video as v
+    got = v.tidy([{"start": 0, "end": 1.9, "text": "importance pata chalti", "at": [0, .5, 1]}, {"start": 1.92, "end": 4, "text": "hai. Definitely mera", "at": [1.92, 2.4, 3]}])
+    assert [c["text"] for c in got] == ["importance pata chalti hai.", "Definitely mera"]
+    assert got[0]["at"] == [0, .5, 1, 1.92] and got[0]["end"] == got[1]["start"] == 2.4
+
+
 def test_words_come_in_when_they_are_said():
     from app import reels_cutter_video as v
     line = {"start": 1.0, "end": 3.0, "text": "a b c", "at": [1.0, 1.2, 2.5]}

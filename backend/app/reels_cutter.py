@@ -675,6 +675,7 @@ def _roman(mid: str, lines: list[dict], guest: str = "") -> tuple[list[dict], li
         new, screen = [{"text": c["text"]} for c in lines], None
     roman = lambda x: romanize.transliterate(_line(x)) if romanize.has_devanagari(x) else _line(x)  # noqa: E731
     out = [{**c, "text": roman(x["text"]), **({"other": True, "heard": c["text"]} if x.get("other") is True else {}), **({"unsure": True} if x.get("unsure") is True else {})} for c, x in zip(lines, new)]
+    out = video.tidy(out)
     return out, _screen(out, screen, roman)
 
 
@@ -760,7 +761,7 @@ def _draw_captions(mid: str) -> None:
         raise ReelProblem(str(e))
     finally:
         shutil.rmtree(d, ignore_errors=True)
-    _update(mid, status="ready", message="", cut={**m["cut"], "drawn": True})
+    _update(mid, status="ready", message="", cut={**m["cut"], "drawn": True, "v": uuid.uuid4().hex[:6]})      # a new address, so a browser never shows the copy from before
 
 
 def _place(s: dict, m: dict) -> Path:

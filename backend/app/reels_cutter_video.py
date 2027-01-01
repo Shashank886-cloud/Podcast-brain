@@ -22,6 +22,10 @@ LEAD = 0.1                               # s before the first word of the reel
 REST = 1.1                               # s the picture stays after its last word, when nobody speaks there
 STAY = 0.8                               # s every picture stays at least
 SHIFT = 0.9                              # s the picture may change apart from the sound for that
+START = 3.0                              # s: the reel's first seconds,
+DEAD = 0.8                               # in which no silence this long stays
+HOLD = 0.5                               # s the last picture may stand still when the camera changes that shortly before the end
+AWAY = 0.07                              # share of the picture's width a face may move to each side before the window follows it
 CLOSER = 1.2                             # how much closer the picture gets to hide a join
 FADE = 0.03                              # s: no click where two pieces meet
 
@@ -77,6 +81,24 @@ def snapped(video: Path, parts: list[dict], length: float) -> list[tuple[float, 
     return out
 
 
+def silences(video: Path, start: float, length: float, least: float) -> list[tuple[float, float]]:
+    """Where nothing is heard for at least this many seconds."""
+    p = stopping.run(["ffmpeg", "-nostdin", "-hide_banner", "-ss", f"{start:.3f}", "-t", f"{length:.3f}", "-i", str(video), "-vn", "-af", f"silencedetect=-32dB:d={least}", "-f", "null", "-"],
+                     capture_output=True, text=True, errors="replace")
+    a, b = ([start + float(x) for x in re.findall(rf"silence_{w}:\s*(-?[\d.]+)", p.stderr)] for w in ("start", "end"))
+    return list(zip(a, b))
+
+
+def no_dead_start(video: Path, spans: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """The reel's first seconds without a long silence: a viewer is gone by then. It is measured in the sound, because Whisper stretches a word over the pause before it.
+    (Sharry Mann's church reel stood still for 1.2 s after "जब हम", and the next word was said to last 1.6 s.)"""
+    a, b = spans[0]
+    for x, y in silences(video, a, min(START + 2, b - a), DEAD):
+        if a + 0.3 < x < a + START and b - y > 1:
+            return [(a, round(x + 0.15, 3)), (round(y - 0.1, 3), b), *spans[1:]]
+    return spans
+
+
 def _ffmpeg(args: list, cwd: Path, what: str) -> None:
     p = stopping.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *map(str, args)], capture_output=True, cwd=cwd)
     if p.returncode:
@@ -114,14 +136,27 @@ def smooth(video: Path, spans: list[tuple[float, float]]) -> list[float]:
     return out
 
 
-def join(video: Path, spans: list[tuple[float, float]], info: dict, dest: Path, shifts: list[float] | None = None) -> None:
-    """The pieces one after the other, in the picture's own shape. shifts: see smooth."""
+def ending(video: Path, span: tuple[float, float], said: float) -> tuple[tuple[float, float], float]:
+    """The last piece without a picture that flashes up at its very end, and for how long its last picture stands still. said: where its last word ends."""
+    a, b = span
+    new = [c for c in changes(video, b - STAY, STAY) if c > a + STAY]
+    late = next((c for c in new if c > said), None)
+    if late:                                             # nobody speaks any more: the reel is over when the camera changes
+        b = late - 0.02
+    early = next((c for c in new if c < b), None)        # in the middle of the last word
+    return (a, b), round(b - early + 0.02, 3) if early and b - early <= HOLD else 0.0
+
+
+def join(video: Path, spans: list[tuple[float, float]], info: dict, dest: Path, shifts: list[float] | None = None, hold: float = 0.0) -> None:
+    """The pieces one after the other, in the picture's own shape. shifts: see smooth. hold: for how many seconds the last picture stands still, instead of what the recording shows there."""
     args, fl, move = [], [], [0.0, *(shifts or [0.0] * (len(spans) - 1)), 0.0]
     for i, (a, b) in enumerate(spans):
         va, vb = a + move[i], b + move[i + 1]
         at, n = max(0.0, min(a, va) - 0.2), b - a
         args += ["-ss", f"{at:.3f}", "-t", f"{max(b, vb) - at + 0.5:.3f}", "-i", video]
-        fl.append(f"[{i}:v:0]fps={info['rate']},trim=start={va - at:.3f}:duration={vb - va:.3f},setpts=PTS-STARTPTS,setsar=1,format=yuv420p[v{i}]")
+        still = hold if i == len(spans) - 1 else 0.0
+        stays = f",tpad=stop_mode=clone:stop_duration={still:.3f}" if still else ""
+        fl.append(f"[{i}:v:0]fps={info['rate']},trim=start={va - at:.3f}:duration={vb - va - still:.3f},setpts=PTS-STARTPTS{stays},setsar=1,format=yuv420p[v{i}]")
         fl.append(f"[{i}:a:0]aresample=48000,aformat=channel_layouts=stereo,atrim=start={a - at:.3f}:duration={n:.3f},asetpts=PTS-STARTPTS,afade=t=in:d={FADE},afade=t=out:st={max(0, n - FADE):.3f}:d={FADE}[a{i}]")
     fl += ["".join(f"[{k}{i}]" for i in range(len(spans))) + f"concat=n={len(spans)}:v={int(k == 'v')}:a={int(k == 'a')}[{k}]" for k in ("v", "a")]
     _ffmpeg([*args, "-filter_complex", ";".join(fl), "-map", "[v]", "-map", "[a]", *gpu.h264("veryfast", 12), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", dest], dest.parent, "The pieces couldn't be cut out.")
@@ -165,7 +200,38 @@ def shots(video: Path, joins: list[float], length: float, work: Path) -> list[rs
         out.append(rs.read_shot(video, a, b, work) if seen is None else read(a, b, some))
         if seen is None:
             out[-1].who = ""
+        elif out[-1].kind == "single":
+            out[-1].path = follow([(t, f) for t, f in seen if a + 0.03 <= t < b - 0.03], out[-1].who, a, b)
     return steady(out)
+
+
+def follow(seen: list[tuple[float, list[dict]]], who: str, a: float, b: float) -> list[tuple[float, float]]:
+    """Where the window goes when somebody moves about within one shot: [(second, middle of the picture)], empty when it can stay. It stands still, goes over to the new place at once and stands still
+    again, as a camera operator does. (Sharry Mann, 2027-01-01: he leaned aside, and half his face was outside.)"""
+    at = [(t, max(some, key=lambda f: f["s"])["cx"]) for t, fs in seen if (some := [f for f in fs if f["who"] in (who, "")] or ([] if who else fs))]
+    stays: list[list[tuple[float, float]]] = []
+    for t, x in at:
+        xs = [y for _, y in stays[-1]] + [x] if stays else [x]
+        if stays and max(xs) - min(xs) <= 2 * AWAY:
+            stays[-1].append((t, x))
+        else:
+            stays.append([(t, x)])
+    middle = lambda s: (min(x for _, x in s) + max(x for _, x in s)) / 2  # noqa: E731
+    kept: list[list[tuple[float, float]]] = []
+    for s in stays:
+        if kept and abs(middle(s) - middle(kept[-1])) <= AWAY:       # nearly the same place
+            kept[-1] = kept[-1] + s
+        else:
+            kept.append(s)
+    if len(kept) < 2:
+        return []
+    out = [(a, middle(kept[0]))]
+    for was, s in zip(kept, kept[1:]):
+        gone, there = was[-1][0], s[0][0]
+        if there - gone < MOVE:
+            gone, there = max(out[-1][0], there - MOVE), there
+        out += [(gone, middle(was)), (there, middle(s))]
+    return [*out, (b, middle(kept[-1]))]
 
 
 def read(a: float, b: float, seen: list[list[dict]]) -> rs.Shot:
@@ -220,6 +286,7 @@ def hide_joins(found: list[rs.Shot], joins: list[float], covered: list[float]) -
 # ------------------------------------------------------------------ the host listening
 
 REACT = 2.0              # s: how long he is seen
+MOVE = 0.45              # s the window takes to go over to somebody who moved
 APART = 7.0              # s between two
 MOST = 3
 
@@ -247,25 +314,30 @@ def spots(parts: list[dict], spans: list[tuple[float, float]], react: list[float
 
 
 def listening(video: Path, stretches: list[tuple[float, float]], near: float, n: int, work: Path) -> list[dict]:
-    """Shots of the host alone in the picture while only the guest speaks, the nearest in time first: [{at, cx, cy}]. His real pictures from this talk, silent."""
+    """Shots of the host alone in the picture while only the guest speaks, the nearest in time first: [{at, cx, cy}]. His real pictures from this talk, silent.
+    Where he is never alone, a shot of both is taken, with the window on him only."""
     out: list[dict] = []
+    both: list[dict] = []
     todo, looked = sorted(stretches, key=lambda x: abs((x[0] + x[1]) / 2 - near)), 0.0
     for a, b in todo:
         if len(out) >= n or looked > 240:                # not through the whole podcast for two seconds
             break
         b = min(b, a + 90)
         looked += b - a
-        run: list = []
-        for t, fs in [*(_faces(video, work / "listening", 0.4, a, b - a) or []), (1e9, [])]:
-            ok = len(fs) == 1 and fs[0]["who"] == "host"
-            if ok and (not run or (t - run[-1][0] < 0.7 and abs(fs[0]["cx"] - run[-1][1]["cx"]) < 0.08)):
-                run.append((t, fs[0]))
-                continue
-            if run and run[-1][0] - run[0][0] >= REACT + 0.4:
-                mid = sorted(f["cx"] for _, f in run)[len(run) // 2], sorted(f["cy"] for _, f in run)[len(run) // 2]
-                out.append({"at": round((run[0][0] + run[-1][0] - REACT) / 2, 3), "cx": mid[0], "cy": mid[1]})
-            run = [(t, fs[0])] if ok else []
-    return out[:n]
+        seen = [*(_faces(video, work / "listening", 0.4, a, b - a) or []), (1e9, [])]
+        for alone, to in ((True, out), (False, both)):
+            run: list = []
+            for t, fs in seen:
+                him = next((f for f in fs if f["who"] == "host"), None)
+                ok = him and (len(fs) == 1 if alone else len(fs) > 1 and all(f is him or abs(f["cx"] - him["cx"]) > 0.25 for f in fs))
+                if ok and (not run or (t - run[-1][0] < 0.7 and abs(him["cx"] - run[-1][1]["cx"]) < 0.08)):
+                    run.append((t, him))
+                    continue
+                if run and run[-1][0] - run[0][0] >= REACT + 0.4:
+                    mid = sorted(f["cx"] for _, f in run)[len(run) // 2], sorted(f["cy"] for _, f in run)[len(run) // 2]
+                    to.append({"at": round((run[0][0] + run[-1][0] - REACT) / 2, 3), "cx": mid[0], "cy": mid[1]})
+                run = [(t, him)] if ok else []
+    return (out + both)[:n]
 
 
 def _over_time(values: list[tuple[float, int]], half: float) -> str:
@@ -286,8 +358,19 @@ def framing(found: list[rs.Shot], sw: int, sh: int, rate: str, heard: list[dict]
     a, _, b = rate.partition("/")
     half = 0.5 * int(b) / int(a)                         # s: half a frame, so rounding never moves a change to the next frame
     one = [(s.end, _box(rs._crop_single(sw, sh, s.cx, s.cy, 1.0, 9 / 16))) for s in found]
+
+    def moves(zoom: float) -> str:
+        """What is added to the window's left edge while it follows somebody."""
+        out = ""
+        for s in found:
+            path, to = getattr(s, "path", None) or [], lambda x: _box(rs._crop_single(sw, sh, x, s.cy, zoom, 9 / 16))[2]  # noqa: B023
+            for (t, x), (u, y) in zip(path, path[1:]):
+                d, e = to(x) - to(s.cx), to(y) - to(s.cx)
+                if u - t > 0.001 and (d or e):
+                    out += f"+gte(t,{t - half:.4f})*lt(t,{u - half:.4f})*({d}+{e - d}*(t-{t - half:.4f})/{u - t:.4f})"
+        return out
     w, h = one[0][1][:2]
-    crop = lambda boxes, n: f"crop={boxes[0][1][0]}:{boxes[0][1][1]}:'{_over_time([(t, x[2]) for t, x in boxes], half)}':'{_over_time([(t, x[3]) for t, x in boxes], half)}',scale={W}:{n}:flags=lanczos,setsar=1"  # noqa: E731
+    crop = lambda boxes, n, add="": f"crop={boxes[0][1][0]}:{boxes[0][1][1]}:'{_over_time([(t, x[2]) for t, x in boxes], half)}{add}':'{_over_time([(t, x[3]) for t, x in boxes], half)}',scale={W}:{n}:flags=lanczos,setsar=1"  # noqa: E731
     pairs = [s for s in found if s.kind == "pair"]
     over, last = "", "main" if heard else "v"
     for k, x in enumerate(heard or []):
@@ -302,13 +385,13 @@ def framing(found: list[rs.Shot], sw: int, sh: int, rate: str, heard: list[dict]
         box = [(s.end, _box(rs._crop_single(sw, sh, s.cx, s.cy, CLOSER, 9 / 16))) for s in found]
         when = "+".join(f"between(t,{s.start - half:.4f},{s.end - half:.4f})" for s in near)
         over = f";[{name}0][near]overlay=0:0:enable='{when}',format=yuv420p[{name}]" + over
-        start = f"[0:v]split[all][in];[in]{crop(box, H)}[near];[all]"
+        start = f"[0:v]split[all][in];[in]{crop(box, H, moves(CLOSER))}[near];[all]"
         name += "0"
     if not pairs:
-        return f"{start}{crop(one, H)},format=yuv420p[{name}]{over}"
+        return f"{start}{crop(one, H, moves(1.0))},format=yuv420p[{name}]{over}"
     halves = [[(s.end, _box(rs._crop_half(sw, sh, (s if s.kind == "pair" else pairs[0]).people[k]))) for s in found] for k in (0, 1)]
     when = "+".join(f"between(t,{s.start - half:.4f},{s.end - half:.4f})" for s in pairs)
-    return (f"{start}split=3[x][y][z];[x]{crop(one, H)}[one];[y]{crop(halves[0], rs.HALF)}[top];[z]{crop(halves[1], rs.HALF)}[low];"
+    return (f"{start}split=3[x][y][z];[x]{crop(one, H, moves(1.0))}[one];[y]{crop(halves[0], rs.HALF)}[top];[z]{crop(halves[1], rs.HALF)}[low];"
             f"[top][low]vstack[two];[one][two]overlay=0:0:enable='{when}',format=yuv420p[{name}]{over}")
 
 
@@ -324,11 +407,10 @@ def cut(video: Path, parts: list[dict], work: Path, dest: Path, say=lambda text:
     spans = snapped(video, parts, info["dur"] or 1e9)
     if not spans:
         raise VideoProblem("This moment isn't in the video: its times are after the end.")
-    last = next((c for c in changes(video, spans[-1][1] - 0.7, 0.7) if c > parts[-1]["end"]), None)
-    if last:                                             # the camera changes after the last word, and too late for that picture to be seen
-        spans[-1] = (spans[-1][0], last - 0.02)
+    spans = no_dead_start(video, spans)
+    spans[-1], hold = ending(video, spans[-1], parts[-1]["end"])
     wide, shifts = work / "wide.mp4", smooth(video, spans)
-    join(video, spans, info, wide, shifts)
+    join(video, spans, info, wide, shifts, hold)
     got = probe(wide)
     clean, first, heard, wanted, edges = wide, "", [], [], []
     if got["w"] > got["h"]:
@@ -363,7 +445,15 @@ def cut(video: Path, parts: list[dict], work: Path, dest: Path, say=lambda text:
     from .clip_covers import _when_free
     _when_free(lambda: tmp.replace(dest))                # the page may be playing the old one
     return {"seconds": round(done["dur"], 1), "shots": len(found), "found": sum(s.kind != "none" for s in found), "upright": info["h"] > info["w"], "small": min(info["w"], info["h"]) < 1000,
-            "spans": spans, "first": found[0].who, "listening": [x["to"] for x in heard], "hidden": hidden, "seen": sum(s.who in ("host", "both") for s in found[1:])}
+            "spans": spans, "first": found[0].who, "listening": [x["to"] for x in heard], "hidden": hidden, "unseen": round(_unseen(found, heard, done["dur"]), 1)}
+
+
+def _unseen(found: list[rs.Shot], heard: list[dict], length: float) -> float:
+    """The longest stretch of the reel, in seconds, in which the host isn't in the picture."""
+    most, was = 0.0, 0.0
+    for a, b in sorted([*((s.start, s.end) for s in found if s.who in ("host", "both")), *((x["to"], x["to"] + REACT) for x in heard), (length, length)]):
+        most, was = max(most, a - was), max(was, b)
+    return most
 
 
 # ------------------------------------------------------------------ its captions

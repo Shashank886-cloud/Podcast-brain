@@ -633,8 +633,8 @@ def _cut(mid: str) -> None:
                      f"The camera is on {cc.host()} when it starts, not on {s['guest'] or 'the guest'}." if got["first"] == "host" and m["opens"] == "guest" else ""]
             if got["small"]:
                 notes.append("The recording is smaller than 1080p, so the picture is soft.")
-            if m["reactions"] and not got["listening"] and not got["seen"] and not got["upright"]:
-                notes.append(f"No shot of {cc.host()} listening was found near this moment.")
+            if m["reactions"] and got["unseen"] > 20 and not got["upright"]:
+                notes.append(f"{cc.host()} isn't seen for {round(got['unseen'])} seconds: no shot of {cc.host()} listening was found near this moment.")
             m = _update(mid, status="ready", message="", trouble=False, cut={"file": str(dest.relative_to(root())).replace("\\", "/"), "at": cc.now(), "seconds": got["seconds"], "listening": got["listening"],
                                                                                  "notes": [n for n in notes if n], "captions": lines, "v": uuid.uuid4().hex[:6]})
             _beside(s, m)

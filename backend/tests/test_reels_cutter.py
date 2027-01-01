@@ -239,3 +239,42 @@ def test_english_stays_english_and_hinglish_is_not_translated():
     hear, heard = piece(-0.3, -0.1)
     assert w.in_its_language(0.2, hear)[0]["text"] == "hi" and heard == ["hi"]
     assert w.in_its_language(1.0, lambda language: []) == []
+
+
+def test_the_window_follows_somebody_who_moves_and_stands_still_otherwise():
+    from app import reels_cutter_video as v
+
+    def face(x):
+        return [{"cx": x, "cy": 0.3, "s": 0.3, "who": "guest"}]
+    sways = [(k * 0.4, face(0.5 + 0.04 * (-1) ** k)) for k in range(20)]
+    assert v.follow(sways, "guest", 0, 8) == []
+    leans = [(k * 0.4, face(0.5 if k < 10 else 0.3)) for k in range(20)]
+    path = v.follow(leans, "guest", 0, 8)
+    assert [x for _, x in path] == [0.5, 0.5, 0.3, 0.3] and path[1][0] >= 3.5 and path[2][0] == 4.0
+    shot = v.rs.Shot(0, 8, "single", cx=0.5, cy=0.3, s=0.3)
+    shot.path = path
+    f = v.framing([shot], 1920, 1080, "25/1")
+    assert "gte(t," in f and f.count("(") == f.count(")")
+
+
+def test_the_last_picture_is_not_another_camera(monkeypatch):
+    """Sharry Mann's church reel, 2027-01-01: the camera changed two frames before the end, in the middle of the last word."""
+    from app import reels_cutter_video as v
+    there = []
+    monkeypatch.setattr(v, "changes", lambda f, a=0, n=None: [x for x in there if a <= x < a + n])
+    assert v.ending(None, (10, 50), 49.9) == ((10, 50), 0.0)
+    there[:] = [49.92]
+    span, still = v.ending(None, (10, 50), 49.98)
+    assert span == (10, 50) and 0.08 <= still <= 0.12
+    there[:] = [49.6]
+    assert v.ending(None, (10, 50), 49.2) == ((10, 49.58), 0.0)
+
+
+def test_a_reel_does_not_begin_with_a_silence(tmp_path):
+    import subprocess
+    from app import reels_cutter_video as v
+    f = tmp_path / "talk.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "aevalsrc='0.3*sin(900*t)*(1-between(t,2,3.2)-between(t,7,9))':d=12", str(f)], check=True)
+    (a, b), (c, d) = v.no_dead_start(f, [(1.0, 11.0)])
+    assert (a, d) == (1.0, 11.0) and 2.1 < b < 2.2 and 3.05 < c < 3.15
+    assert v.no_dead_start(f, [(4.0, 11.0)]) == [(4.0, 11.0)]            # a pause later on is the speaker's own

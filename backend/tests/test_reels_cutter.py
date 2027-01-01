@@ -18,7 +18,7 @@ def said(with_words=True):
 
 
 def moment(**kw):
-    return {"name": "Pay yourself first", "takeaway": "Take ten percent out first.", "why": "Everybody runs out.", "score": 9, "opens": "host", "opens_why": "A plain question.", "ends_on": "The rest is yours.",
+    return {"name": "Pay yourself first", "brief": "He asks for one money rule. The guest pays himself ten percent first and spends what is left.", "takeaway": "Take ten percent out first.", "why": "Everybody runs out.", "score": 9, "opens": "host", "opens_why": "A plain question.", "ends_on": "The rest is yours.",
             "parts": [{"who": "host", "from": "0:00", "to": "0:03", "first": "What is your rule", "last": "for money?"}, {"who": "guest", "from": "0:03", "to": "0:11", "first": "पहले अपने आप", "last": "percent निकाल दो।"},
                       {"who": "guest", "from": "0:13", "to": "0:18", "first": "बचा हुआ पैसा", "last": "पैसा तुम्हारा है।"}],
             "react": [{"at": "0:05", "after": "को पैसे दो।"}], "guest_talks": [{"from": "0:03", "to": "0:18"}],
@@ -103,7 +103,8 @@ def test_cut_gives_a_raw_vertical_video_with_text_and_captions_beside_it(rc):
     got = video.probe(f)
     assert (got["w"], got["h"]) == (1080, 1920) and got["audio"]
     assert 15.5 < got["dur"] < 17.5                      # the three pieces, and a moment after the last word
-    assert "Salary aate hi khatam?" in f.with_suffix(".txt").read_text("utf-8")
+    text = f.with_suffix(".txt").read_text("utf-8")
+    assert "Salary aate hi khatam?" in text and "What it talks about: He asks for one money rule." in text
     assert "line 0" in f.with_suffix(".srt").read_text("utf-8")
     texts = [c["text"] for c in m["cut"]["captions"]]
     rc.type_captions(m["id"], ["Pehle apne aap ko"] + texts[1:])

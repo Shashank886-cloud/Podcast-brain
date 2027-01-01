@@ -136,6 +136,7 @@ function Moment({ m, s, d, picked, onPick }: { m: R; s: R; d: R; picked: boolean
       <div className={m.cut ? 'mt-3 grid gap-5 md:grid-cols-[300px_minmax(0,1fr)]' : 'mt-3'}>
         {m.cut && <Made m={m} act={act} />}
         <div className="grid content-start gap-2.5 text-[14px]">
+          {m.brief && <p data-testid="brief"><span className="font-semibold">What it talks about:</span> {m.brief}</p>}
           <p><span className="font-semibold">Opens with {m.opens === 'host' ? d.host : guest}:</span> {m.opens_why}</p>
           <p><span className="font-semibold">What people take away:</span> {m.takeaway}</p>
           <p><span className="font-semibold">Ends on:</span> {m.ends_on}</p>

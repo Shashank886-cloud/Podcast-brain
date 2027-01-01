@@ -539,7 +539,7 @@ def check_moments(raw, said: list[dict], *, longest: float = LONGEST) -> tuple[l
                 react.append(round(words[w[1]]["end"], 2))
         talks = [(a, b) for g in (x.get("guest_talks") if isinstance(x.get("guest_talks"), list) else []) if isinstance(g, dict)
                  for a, b in [(_seconds(g.get("from")), _seconds(g.get("to")))] if a is not None and b is not None and b - a >= 3]
-        good.append({"id": "m" + uuid.uuid4().hex[:8], "name": name, "shape": _line(x.get("shape"), 20), "ends_on": _line(x.get("ends_on"), 300), "takeaway": _line(x.get("takeaway")), "why": _line(x.get("why")), "score": _score(x.get("score")),
+        good.append({"id": "m" + uuid.uuid4().hex[:8], "name": name, "shape": _line(x.get("shape"), 20), "ends_on": _line(x.get("ends_on"), 300), "brief": _line(x.get("brief"), 600), "takeaway": _line(x.get("takeaway")), "why": _line(x.get("why")), "score": _score(x.get("score")),
                      "opens": parts[0]["who"], "opens_why": _line(x.get("opens_why")), "parts": parts, "seconds": seconds, "react": react, "guest_talks": talks, "reactions": True,
                      "hooks": _hooks(x.get("hooks")), "said": _said(parts, words), "status": "ready", "message": "", "cut": None})
     return good, bad
@@ -709,7 +709,7 @@ def _place(s: dict, m: dict) -> Path:
 def _beside(s: dict, m: dict) -> None:
     """For whoever edits it: the hooks, the learning and the words, in a text file with the same name."""
     host, guest = cc.host(), s["guest"] or "Guest"
-    lines = [m["name"], "", f"Takeaway: {m['takeaway']}", "", "Text for the first seconds, strongest first:"]
+    lines = [m["name"], "", *([f"What it talks about: {m['brief']}", ""] if m.get("brief") else []), f"Takeaway: {m['takeaway']}", "", "Text for the first seconds, strongest first:"]
     lines += [f"{i}. {h['text']}" + (f"\n   English: {h['english']}" if h["english"] else "") for i, h in enumerate(m["hooks"], 1)]
     lines += ["", "What is said (the time is where it is in the full video):"] + [f"[{cc._clock(x['at'])}] {host if x['who'] == 'host' else guest}: {x['text']}" for x in m["said"]]
     f = root() / m["cut"]["file"]
@@ -727,7 +727,7 @@ def _delete(rel: str) -> None:
 
 # ------------------------------------------------------------------ 3. changing a cut
 
-KEPT = ("name", "shape", "ends_on", "takeaway", "why", "opens", "opens_why", "parts", "seconds", "react", "guest_talks", "hooks", "said")
+KEPT = ("name", "shape", "ends_on", "brief", "takeaway", "why", "opens", "opens_why", "parts", "seconds", "react", "guest_talks", "hooks", "said")
 
 
 def change(mid: str, direction: str, *, background: bool = True) -> dict:
@@ -747,7 +747,7 @@ def _change(mid: str, direction: str) -> None:
     said, d = _lines(s["id"]), _folder(f"{s['id']}/change")
     a, b = min(p["start"] for p in m["parts"]), max(p["end"] for p in m["parts"])
     (d / "transcript.txt").write_text(_text(said), encoding="utf-8")
-    (d / "now.json").write_text(json.dumps({**{k: m[k] for k in ("name", "shape", "takeaway", "why", "score", "opens", "opens_why", "hooks")}, "seconds": m["seconds"],
+    (d / "now.json").write_text(json.dumps({**{k: m.get(k, "") for k in ("name", "shape", "brief", "takeaway", "why", "score", "opens", "opens_why", "hooks")}, "seconds": m["seconds"],
                                             "parts": [{"who": p["who"], "from": cc._clock(p["start"]), "to": cc._clock(p["end"]), "first": p["first"], "last": p["last"], "words": x["text"]} for p, x in zip(m["parts"], m["said"])],
                                             "guest_talks": [{"from": cc._clock(x), "to": cc._clock(y)} for x, y in m["guest_talks"]], "around": f"{cc._clock(a)}-{cc._clock(b)}"}, ensure_ascii=False, indent=1), encoding="utf-8")
     text = prompts.CHANGE.format(host=cc.host(), asked=direction, learned=_learned())

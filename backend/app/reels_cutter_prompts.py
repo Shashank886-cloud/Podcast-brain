@@ -44,7 +44,7 @@ guest_talks: every stretch of at least 5 seconds from 2 minutes before the momen
 HOOKS = """hooks: the text for the first seconds of the reel, 3 or 4, each from a really different angle (a question to the viewer, a belief turned around, a fear, a mistake, money, family, a number, the guest's bold claim), the strongest first.
   text: in Hinglish, in Roman letters, at most 9 words. english: the same hook in simple English, just as strong, not word for word. why: a few words on why it works. Follow text_rules.md."""
 
-SHAPE = """{{"moments": [{{"name": "3 to 6 plain words", "shape": "question, story, list or reframe", "takeaway": "the one learning a viewer could repeat to a friend, in one plain English sentence", "why": "why people would stop, save or send it, in one short sentence", "score": 8,
+SHAPE = """{{"moments": [{{"name": "3 to 6 plain words", "shape": "question, story, list or reframe", "brief": "what this reel talks about, in 2 or 3 short plain English sentences: who says what, and where it goes. Only what is said in its parts, so the team knows the reel without watching it", "takeaway": "the one learning a viewer could repeat to a friend, in one plain English sentence", "why": "why people would stop, save or send it, in one short sentence", "score": 8,
   "opens": "host or guest", "opens_why": "a few words",
   "ends_on": "the last sentence, and in a few words why the thought is complete there",
   "parts": [{{"who": "host or guest", "from": "m:ss", "to": "m:ss", "first": "copied words", "last": "copied words"}}],

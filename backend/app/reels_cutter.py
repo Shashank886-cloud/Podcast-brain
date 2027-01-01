@@ -552,11 +552,19 @@ def _said(parts: list[dict], words: list[dict]) -> list[dict]:
 
 # ------------------------------------------------------------------ 2. cutting
 
-def cut(mids: list[str], *, background: bool = True) -> dict:
+def cut(mids: list[str], captions: bool | None = None, *, background: bool = True) -> dict:
+    """captions: whether these reels also get a copy with captions. Shashank, 2027-01-01: "captions should be an option that can be turned on, as the person's will". The choice is kept for the next time."""
     st = load()
     ms = [_find(st, m) for m in dict.fromkeys(mids)]
     if not ms:
         raise ReelProblem("Pick at least one moment.")
+    if captions is not None:
+        with _lock:
+            st = load()
+            st["captions"] = captions
+            for m in ms:
+                _find(st, m["id"])["captioned"] = captions
+            save(st)
     for m in ms:
         if m["status"] in ("working", "waiting"):
             continue
@@ -646,6 +654,9 @@ def _cut(mid: str) -> None:
             _beside(s, m)
     finally:
         shutil.rmtree(d, ignore_errors=True)
+    if m.get("captioned") and lines:                     # the raw reel is there already, whatever happens to this copy
+        _say(mid, "Putting the captions on…")
+        _draw_captions(mid)
 
 
 def _roman(mid: str, lines: list[dict], guest: str = "") -> tuple[list[dict], list[dict]]:
@@ -691,7 +702,7 @@ def _with_captions(f: Path) -> Path:
     return f.with_name(f"{f.stem} (captions).mp4")
 
 
-def type_captions(mid: str, texts: list, screen: list | None = None) -> dict:
+def type_captions(mid: str, texts: list, screen: list | None = None, *, background: bool = True) -> dict:
     """The team puts a caption right."""
     with _lock:
         m = get(mid)
@@ -705,7 +716,7 @@ def type_captions(mid: str, texts: list, screen: list | None = None) -> dict:
         m = _update(mid, cut={**m["cut"], "captions": new, "screen": over, "drawn": False})
         _beside(_source_of(load(), mid), m)
         _with_captions(root() / m["cut"]["file"]).unlink(missing_ok=True)
-    return status()
+    return draw_captions(mid, background=background) if m.get("captioned") else status()
 
 
 def draw_captions(mid: str, *, background: bool = True) -> dict:
@@ -714,6 +725,27 @@ def draw_captions(mid: str, *, background: bool = True) -> dict:
         raise ReelProblem("Cut the reel first.")
     _enter(CUT, mid, "Putting the captions on…", _draw_captions, background=background)
     return status()
+
+
+def switch_captions(mid: str, on: bool, *, background: bool = True) -> dict:
+    """Captions on or off for one reel. Off only hides the copy with captions: switched on again, it is there at once."""
+    m = get(mid)
+    if not m.get("cut"):
+        raise ReelProblem("Cut the reel first.")
+    if m["status"] in ("working", "waiting"):
+        raise ReelProblem("It is still busy with this one. Wait for it to finish, or press Stop.")
+    _update(mid, captioned=on)
+    there = m["cut"].get("drawn") and _with_captions(root() / m["cut"]["file"]).is_file()
+    return draw_captions(mid, background=background) if on and not there else status()
+
+
+def caption_file(mid: str, screen: bool = False) -> tuple[str, str]:
+    """The captions, or the short Hinglish texts, as a subtitle file any editing program opens: (text, name)."""
+    m = get(mid)
+    lines = [c for c in (m.get("cut") or {}).get("screen" if screen else "captions") or [] if c["text"]]
+    if not lines:
+        raise ReelProblem("This reel has no texts like that.")
+    return video.srt(lines), f"{Path(m['cut']['file']).stem} ({'on-screen text' if screen else 'captions'}).srt"
 
 
 def _draw_captions(mid: str) -> None:
@@ -942,7 +974,7 @@ def status() -> dict:
                 m["cut"] = None
     busy = {k: bool(_lanes[v]["at"] or _lanes[v]["queue"]) for k, v in (("read", READ), ("cut", CUT))}
     return {"host": cc.host(), "sources": st["sources"], "busy": any(busy.values()), "stopping": {"read": busy["read"] and stopping.asked(READ), "cut": busy["cut"] and stopping.asked(CUT)},
-            "unnamed": UNNAMED, "saved": str(saved_dir()), "knows_host": _knows(cc.host(), stills)}
+            "unnamed": UNNAMED, "saved": str(saved_dir()), "captions": st.get("captions") is True, "knows_host": _knows(cc.host(), stills)}
 
 
 def _knows(host: str, stills) -> bool:

@@ -76,6 +76,15 @@ function Add() {
   )
 }
 
+function CaptionSwitch({ label, on, disabled, onChange }: { label: string; on: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} disabled={disabled} onClick={() => onChange(!on)} className="flex items-center gap-2 text-[13.5px] font-semibold disabled:opacity-60">
+      <span aria-hidden className={`relative h-5 w-9 shrink-0 rounded-full border transition-colors ${on ? 'border-accent bg-accent' : 'border-line bg-muted/40'}`}><span className={`absolute left-0.5 top-0.5 h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-4' : ''}`} /></span>
+      <Captions size={14} aria-hidden />{label}
+    </button>
+  )
+}
+
 function CaptionLines({ m, act, onClose }: { m: R; act: ReturnType<typeof useAct>; onClose: () => void }) {
   const [lines, setLines] = useState<string[]>((m.cut.captions as R[]).map((c) => c.text))
   const over = (m.cut.screen || []) as R[]
@@ -97,10 +106,10 @@ function CaptionLines({ m, act, onClose }: { m: R; act: ReturnType<typeof useAct
 }
 
 function Made({ m, act }: { m: R; act: ReturnType<typeof useAct> }) {
-  const [drawn, setDrawn] = useState(false)
   const [edit, setEdit] = useState(false)
   const c = m.cut as R
-  const shown = drawn && c.drawn
+  const shown = !!m.captioned && c.drawn
+  const busy = act.busy || atWork(m)
   const url = `${API}/moments/${m.id}/video`
   const q = shown ? '&captions=true' : ''
   return (
@@ -108,11 +117,12 @@ function Made({ m, act }: { m: R; act: ReturnType<typeof useAct> }) {
       <video key={`${c.v}${shown}`} src={`${url}?v=${c.v}${q}`} controls muted playsInline preload="metadata" className="aspect-[9/16] w-full max-w-[300px] rounded-2xl bg-black" />
       <p className="mt-1.5 text-[12.5px] text-muted">{Math.round(c.seconds)} seconds. It starts without sound.</p>
       {(c.notes as string[]).map((n) => <p key={n} className="mt-1.5 rounded-xl bg-warn-bg px-3 py-2 text-[13px] text-warn-fg">{n}</p>)}
+      {c.captions?.length > 0 && <div className="mt-2"><CaptionSwitch label="Captions on the video" on={!!m.captioned} disabled={busy} onChange={(on) => act.run(`/moments/${m.id}/captions`, { on })} /></div>}
       <div className="mt-2 flex flex-wrap gap-1.5">
         <a href={`${url}?download=true${q}`} className={primary}><Download size={15} aria-hidden />Download{shown ? ' with captions' : ' raw'}</a>
-        {c.captions?.length > 0 && (c.drawn ? <button type="button" onClick={() => setDrawn(!shown)} aria-pressed={shown} className={btn}><Captions size={13} aria-hidden />{shown ? 'Show the raw one' : 'Show with captions'}</button>
-          : <button type="button" disabled={act.busy || atWork(m)} onClick={async () => { if (await act.run(`/moments/${m.id}/captions`, {})) setDrawn(true) }} className={btn}><Captions size={13} aria-hidden />Make one with captions</button>)}
         {c.captions?.length > 0 && !edit && !atWork(m) && <button type="button" onClick={() => setEdit(true)} className={btn}><Pencil size={13} aria-hidden />Edit captions</button>}
+        {c.captions?.length > 0 && <a href={`${API}/moments/${m.id}/captions`} className={btn} title="A subtitle file for your editing program"><Download size={13} aria-hidden />Captions file (.srt)</a>}
+        {c.screen?.length > 0 && <a href={`${API}/moments/${m.id}/captions?screen=true`} className={btn} title="The short Hinglish texts, as a subtitle file"><Download size={13} aria-hidden />Hinglish texts (.srt)</a>}
       </div>
       {edit && <CaptionLines key={c.v} m={m} act={act} onClose={() => setEdit(false)} />}
     </div>
@@ -174,6 +184,7 @@ function Moment({ m, s, d, picked, onPick }: { m: R; s: R; d: R; picked: boolean
 
 function Video({ s, d }: { s: R; d: R }) {
   const act = useAct()
+  const [captions, setCaptions] = useState(!!d.captions)
   const [picked, setPicked] = useState<string[]>([])
   const [more, setMore] = useState('')
   const [name, setName] = useState<string | null>(null)
@@ -208,7 +219,7 @@ function Video({ s, d }: { s: R; d: R }) {
           <p className="mb-2 mt-4 text-[14px] font-bold">Moments, strongest first</p>
           <ul className="grid gap-3">{shown.map(card)}</ul>
           {open.length > 6 && <button type="button" onClick={() => setAll(!all)} className={`${btn} mt-3`}>{all ? 'Show fewer' : `Show all ${open.length} moments`}</button>}
-          {chosen.length > 0 && <div className="sticky bottom-3 mt-3 flex"><button type="button" disabled={act.busy} onClick={async () => { if (await act.run('/cut', { moments: chosen })) setPicked([]) }} className={`${primary} shadow-lg`}><Scissors size={15} aria-hidden />Cut {many(chosen.length, 'reel')}</button></div>}
+          {chosen.length > 0 && <div className="sticky bottom-3 mt-3 flex w-fit flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface p-3 shadow-lg"><CaptionSwitch label="Also make a copy with captions" on={captions} disabled={act.busy} onChange={setCaptions} /><button type="button" disabled={act.busy} onClick={async () => { if (await act.run('/cut', { moments: chosen, captions })) setPicked([]) }} className={`${primary} shadow-lg`}><Scissors size={15} aria-hidden />Cut {many(chosen.length, 'reel')}</button></div>}
         </>}
         {ms.length > 0 && !atWork(s) && <form className="mt-3 flex gap-1.5" onSubmit={async (e) => { e.preventDefault(); if (await act.run(`${url}/more`, { direction: more })) setMore('') }}>
           <input aria-label="A direction for more moments" value={more} maxLength={400} onChange={(e) => setMore(e.target.value)} placeholder="More moments, for example: about his father" className={`${field} min-w-0 flex-1 py-1.5`} />

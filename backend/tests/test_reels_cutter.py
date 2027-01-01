@@ -117,6 +117,25 @@ def test_cut_gives_a_raw_vertical_video_with_text_and_captions_beside_it(rc):
     assert not f.parent.exists()
 
 
+def test_captions_are_a_choice_and_their_files_can_be_downloaded(rc, client):
+    m = added(rc)["moments"][0]
+    first = lambda d: d["sources"][0]["moments"][0]  # noqa: E731
+    d = rc.cut([m["id"]], False, background=False)
+    assert not first(d)["cut"].get("drawn")
+    assert d["captions"] is False and not first(d).get("captioned")
+    got = client.get(f"/api/reels-cutter/moments/{m['id']}/captions")
+    assert got.status_code == 200 and "line 0" in got.text and "Pay%20yourself%20first%20%28captions%29.srt" in got.headers["content-disposition"]
+    assert client.get(f"/api/reels-cutter/moments/{m['id']}/captions?screen=true").status_code == 404      # nobody spoke another language
+    on = first(rc.switch_captions(m["id"], True, background=False))
+    assert on["captioned"] and on["cut"]["drawn"]
+    off = first(rc.switch_captions(m["id"], False, background=False))
+    assert not off["captioned"] and off["cut"]["drawn"]                     # only hidden
+    d = rc.cut([m["id"]], True, background=False)                           # chosen before the cut: the copy is made with it, and the choice is kept
+    assert d["captions"] is True and first(d)["cut"]["drawn"] and first(d)["status"] == "ready"
+    d = rc.type_captions(m["id"], ["New"] + [c["text"] for c in first(d)["cut"]["captions"]][1:], background=False)
+    assert first(d)["cut"]["drawn"]                                         # put right, the copy is made again
+
+
 def test_change_undo_and_nudge(rc, monkeypatch):
     m = added(rc)["moments"][0]
     cuts = []

@@ -2,7 +2,7 @@ import { clsx } from 'clsx'
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, Navigate, Outlet, Route, Routes, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  BookOpenText, CheckCheck, CloudDownload, ClipboardList, GalleryHorizontal, FileSearch, Home as HomeIcon, Inbox, Layers, Moon, ScrollText, Search, Play,
+  BookOpenText, CheckCheck, CloudDownload, ClipboardList, GalleryHorizontal, Scissors, FileSearch, Home as HomeIcon, Inbox, Layers, Moon, ScrollText, Search, Play,
   ShieldCheck, Sparkles, Sun, Workflow, Clapperboard, Settings as SettingsIcon, ListChecks, Film, Image as ImageIcon,
 } from 'lucide-react'
 import { useEpisodes, useInbox, useTodo } from './api'
@@ -29,6 +29,7 @@ import Review from './pages/Review'
 import CarouselCompilations from './pages/CarouselCompilations'
 import ClipCovers from './pages/ClipCovers'
 import Carousels from './pages/Carousels'
+import ReelsCutter from './pages/ReelsCutter'
 import Compilations from './pages/Compilations'
 import ClipCoversLearned from './pages/ClipCoversLearned'
 import { episodeName } from './pages/Home'
@@ -149,6 +150,7 @@ function Shell() {
           <NavItem to="/compilations" icon={Film}>Compilations</NavItem>
           <NavItem to="/clip-covers" icon={ImageIcon}>Clip covers</NavItem>
           <NavItem to="/carousels" icon={GalleryHorizontal}>Carousel Engine</NavItem>
+          <NavItem to="/reels-cutter" icon={Scissors}>Reels Cutter</NavItem>
           <div className="px-2.5 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-muted">Episodes</div>
           {episodes.data?.map((e) => (
             <div key={e.episode_id}>
@@ -194,7 +196,9 @@ export default function App() {
         <Route path="clip-covers/learned" element={<ClipCoversLearned />} />
         <Route path="carousels" element={<Carousels />} />
         <Route path="carousels/compilations" element={<CarouselCompilations />} />
-        <Route path="carousels/learned" element={<ClipCoversLearned carousels />} />
+        <Route path="carousels/learned" element={<ClipCoversLearned of="carousels" />} />
+        <Route path="reels-cutter" element={<ReelsCutter />} />
+        <Route path="reels-cutter/learned" element={<ClipCoversLearned of="reels" />} />
         <Route path="ep/:ep" element={<Shell2 />}>
           <Route index element={<EpisodeStart />} />
           <Route path="pipeline" element={<Overview />} />

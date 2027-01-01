@@ -56,8 +56,11 @@ const COVERS = { api: '/api/clip-covers', home: '/clip-covers', name: 'Clip cove
 const CAROUSELS: typeof COVERS = { api: '/api/carousels', home: '/carousels', name: 'Carousel Engine', key: 'carousels', hint: 'Prefer topics about daily habits',
   sub: 'It watches which topics and directions you pick, what you change and what you download, and uses what it learns for the next carousels.', none: 'Keep picking topics and changing carousels. After a few choices the first ones show up here.' }
 
-export default function ClipCoversLearned({ carousels = false }: { carousels?: boolean }) {
-  const at = carousels ? CAROUSELS : COVERS
+const REELS: typeof COVERS = { api: '/api/reels-cutter', home: '/reels-cutter', name: 'Reels Cutter', key: 'reels-cutter', hint: 'Prefer moments with a number in them',
+  sub: 'It watches which moments you pick, how you change a cut and what you download, and uses what it learns for the next podcast.', none: 'Keep picking moments and changing cuts. After a few choices the first ones show up here.' }
+
+export default function ClipCoversLearned({ of = 'covers' }: { of?: 'covers' | 'carousels' | 'reels' }) {
+  const at = { covers: COVERS, carousels: CAROUSELS, reels: REELS }[of]
   const qc = useQueryClient()
   const q = useQuery({ queryKey: [at.key, 'learned'], queryFn: () => get<R>(`${at.api}/learned`), refetchInterval: (x) => (x.state.data?.working ? 2500 : false) })
   const [busy, setBusy] = useState(false)

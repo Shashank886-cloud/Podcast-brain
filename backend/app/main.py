@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from . import actions, change_request, derive, drive, search, store
 from . import episodes as new_episode
 from . import shared, updates
-from . import activity, carousel_images, carousels, carousels_compile, clip_covers, clip_covers_earlier, clip_covers_texts, crossep, episode_delete, guest_words, media, production_replace, quote_pick, review, task_detail, timing, transcribe, todo, transcript_accept
+from . import activity, carousel_images, carousels, carousels_compile, clip_covers, clip_covers_earlier, clip_covers_texts, crossep, episode_delete, guest_words, media, production_replace, quote_pick, reels_cutter, review, task_detail, timing, transcribe, todo, transcript_accept
 from .engine import auto as engine_auto, orchestration as engine_orch, production as engine_prod, settings as engine_settings
 from .engine import dryrun as engine_dryrun, merge as engine_merge, plan as engine_plan, runner as engine_runner
 
@@ -24,6 +24,7 @@ engine_auto.resume_after_restart()
 crossep.recover()
 clip_covers.recover()
 carousels.recover()
+reels_cutter.recover()
 updates.start()
 shared.start()
 from .config import ROOT, workspace_root
@@ -913,6 +914,90 @@ def carousels_learned_edit(pid: str, body: dict = Body(...)):
     from . import clip_covers_learning
     return _covers(clip_covers_learning.edit, pid, text=None if body.get("text") is None else str(body["text"]), on=body.get("on") if isinstance(body.get("on"), bool) else None,
                    remove=body.get("remove") is True, b=carousels.book())
+
+
+# ---- The Reels Cutter (app/reels_cutter.py)
+@app.get("/api/reels-cutter")
+def reels_status():
+    return reels_cutter.status()
+
+
+@app.get("/api/reels-cutter/episodes")
+def reels_episodes():
+    return reels_cutter.episodes()
+
+
+@app.post("/api/reels-cutter/videos")
+def reels_add(body: dict = Body(...)):
+    return _covers(reels_cutter.add, str(body.get("link") or ""), episode=str(body.get("episode") or ""), size=str(body.get("size") or "clip"), guest=str(body.get("guest") or ""),
+                   direction=str(body.get("direction") or ""))
+
+
+@app.post("/api/reels-cutter/stop/{lane}")
+def reels_stop(lane: str):
+    return _covers(reels_cutter.stop, lane)
+
+
+@app.post("/api/reels-cutter/cut")
+def reels_cut(body: dict = Body(...)):
+    ids = body.get("moments")
+    return _covers(reels_cutter.cut, [str(x) for x in ids] if isinstance(ids, list) else [])
+
+
+@app.post("/api/reels-cutter/videos/{sid}/{what}")
+def reels_video(sid: str, what: str, body: dict = Body({})):
+    do = {"again": lambda: reels_cutter.again(sid), "more": lambda: reels_cutter.more(sid, str(body.get("direction") or "")), "guest": lambda: reels_cutter.set_guest(sid, str(body.get("name") or "")),
+          "free": lambda: reels_cutter.free_space(sid), "remove": lambda: reels_cutter.remove(sid)}.get(what)
+    if not do:
+        raise HTTPException(404, "There is no such button.")
+    return _covers(do)
+
+
+@app.post("/api/reels-cutter/moments/{mid}/{what}")
+def reels_moment(mid: str, what: str, body: dict = Body({})):
+    by = body.get("by")
+    do = {"change": lambda: reels_cutter.change(mid, str(body.get("direction") or "")), "undo": lambda: reels_cutter.undo(mid), "drop": lambda: reels_cutter.drop(mid, body.get("back") is True),
+          "nudge": lambda: reels_cutter.nudge(mid, str(body.get("edge") or ""), float(by) if isinstance(by, (int, float)) else 0), "reactions": lambda: reels_cutter.reactions(mid, body.get("on") is True),
+          "captions": lambda: reels_cutter.type_captions(mid, body["lines"]) if isinstance(body.get("lines"), list) else reels_cutter.draw_captions(mid)}.get(what)
+    if not do:
+        raise HTTPException(404, "There is no such button.")
+    return _covers(do)
+
+
+@app.get("/api/reels-cutter/moments/{mid}/video")
+def reels_file(mid: str, download: bool = False, captions: bool = False):
+    try:
+        if download:
+            f, name = reels_cutter.downloaded(mid, captions)
+            return FileResponse(f, filename=name)
+        return FileResponse(reels_cutter.watch(mid, captions))
+    except clip_covers.CoverProblem as e:
+        raise HTTPException(404, str(e))
+
+
+@app.get("/api/reels-cutter/learned")
+def reels_learned():
+    from . import clip_covers_learning
+    return clip_covers_learning.page(reels_cutter.book())
+
+
+@app.post("/api/reels-cutter/learned")
+def reels_learned_add(body: dict = Body(...)):
+    from . import clip_covers_learning
+    return _covers(clip_covers_learning.add, str(body.get("text") or ""), str(body.get("about") or "texts"), reels_cutter.book())
+
+
+@app.post("/api/reels-cutter/learned/now")
+def reels_learned_now():
+    from . import clip_covers_learning
+    return _covers(clip_covers_learning.learn_now, reels_cutter.book())
+
+
+@app.post("/api/reels-cutter/learned/{pid}")
+def reels_learned_edit(pid: str, body: dict = Body(...)):
+    from . import clip_covers_learning
+    return _covers(clip_covers_learning.edit, pid, text=str(body["text"]) if "text" in body else None, on=body["on"] if isinstance(body.get("on"), bool) else None,
+                   remove=body.get("remove") is True, b=reels_cutter.book())
 
 
 # ---- one carousel from several podcasts (app/carousels_compile.py)

@@ -9,7 +9,7 @@ import os
 import sys
 from pathlib import Path
 
-OWN = ("Clip Covers", "Carousel Engine")                 # directly in the library; the same names elsewhere are still checked
+OWN = ("Clip Covers", "Carousel Engine", "Reels Cutter")                 # directly in the library; the same names elsewhere are still checked
 
 
 def main(ws: str) -> int:

@@ -142,7 +142,7 @@ def _names(src: dict) -> dict:
 
 
 def book() -> learning.Book:
-    return learning.Book(root, busy, prompts.LEARN, {"topics": "Topics", "texts": "Texts", "pictures": "Pictures", "design": "Design"}, _learning)
+    return learning.Book(root, busy, prompts.LEARN, {"topics": "Topics", "texts": "Texts", "pictures": "Pictures", "design": "Design"}, _learning, "carousels")
 
 
 _learning: dict = {"working": False, "failed_at": 0.0, "error": ""}
@@ -436,37 +436,8 @@ def _read_drive(sid: str, d: Path) -> None:
 
 
 def _download(sid: str, fid: str, d: Path) -> Path:
-    from . import drive
-    job = f"carousel-{sid}"
-    with drive._jobs_lock:
-        drive._jobs[job] = {"job_id": job, "episode_id": "carousels", "kind": "VIDEO", "link": "", "file_id": fid, "status": "downloading", "bytes": 0, "total": None, "message": "",
-                            "started_at": drive._now(), "result": None, "retries": 0}
-    done = threading.Event()
-
-    def watch():
-        while not done.wait(1):
-            j = drive.job(job) or {}
-            if stopping.asked(KIND):
-                drive.cancel(job)
-            if j.get("total"):
-                _update(sid, message=f"Downloading from Google Drive ({round(100 * (j.get('bytes') or 0) / j['total'])}%)…")
-    _say(sid, "Downloading from Google Drive…")
-    threading.Thread(target=watch, daemon=True).start()
-    try:
-        part, name = drive._download(job, fid)
-    except drive.ImportCancelled:
-        raise stopping.Stopped
-    except drive.ImportProblem as e:
-        raise CarouselProblem(str(e).replace("press Import again later", "press Try again later"))
-    finally:
-        done.set()
-        with drive._jobs_lock:
-            drive._jobs.pop(job, None)
-    if not drive.ffprobe(part):
-        part.unlink(missing_ok=True)
-        raise CarouselProblem(f"{name} isn't a video this computer can read.")
-    dest = d / f"video{Path(name).suffix.lower() or '.mp4'}"
-    shutil.move(str(part), dest)
+    from . import clip_drive
+    dest, name = clip_drive.one_video(f"carousel-{sid}", fid, d, KIND, lambda text: _say(sid, text))
     if not get(sid).get("title"):
         _update(sid, title=Path(name).stem)
     return dest

@@ -84,21 +84,45 @@ def by_piece(audio, a, total, hear) -> list[dict]:
     return out
 
 
+def fits(segments: list[dict]) -> float:
+    """How well the words fit the sound (0 is best). The same few letters over and over fit nothing."""
+    long = sum(s["end"] - s["start"] for s in segments)
+    if long <= 0 or any((s.get("compression_ratio") or 0) > 2.4 for s in segments):
+        return -9.0
+    return sum((s.get("avg_logprob") or 0) * (s["end"] - s["start"]) for s in segments) / long
+
+
+def in_its_language(english: float, hear) -> list[dict]:
+    """One piece, heard in Hindi or in English. english: how sure Whisper is that it's English; hear(language) -> segments. An English guest heard as Hindi comes out as nonsense
+    (Dean Graziosi, 2027-01-01), and Hinglish heard as English comes out TRANSLATED. Whisper calls Hinglish English too (93 to 100% sure, Ritu), so a piece that may be English is
+    heard both ways, and the words that fit the sound better are kept."""
+    hindi = hear("hi")
+    if english < 0.6:
+        return hindi
+    other = hear("en")
+    return other if fits(other) > fits(hindi) else hindi
+
+
 def listen(model, audio, a, total):
     if a.pieces:
         whole = argparse.Namespace(**{**vars(a), "pieces": 0, "quiet": True})
         return by_piece(audio, a, total, lambda part: listen(model, part, whole, total))
     say = (lambda *_, **__: None) if getattr(a, "quiet", False) else globals()["say"]
     say("listen", done=0, total=total)
-    segs, info = model.transcribe(audio, language=a.language, initial_prompt=a.prompt or None, beam_size=5,
-                                  condition_on_previous_text=False, vad_filter=True, word_timestamps=a.words)
-    out = []
-    for s in segs:
-        out.append({"start": s.start, "end": s.end, "text": s.text, "avg_logprob": s.avg_logprob,
-                    "no_speech_prob": s.no_speech_prob, "compression_ratio": s.compression_ratio,
-                    **({"words": [{"start": w.start, "end": w.end, "word": w.word} for w in s.words or []]} if a.words else {})})
-        say("listen", done=round(s.end, 1), total=total)
-    return out
+
+    def hear(language, **more) -> list[dict]:
+        segs, _ = model.transcribe(audio, language=language, initial_prompt=a.prompt or None, beam_size=5,
+                                   condition_on_previous_text=False, vad_filter=True, word_timestamps=a.words, **more)
+        out = []
+        for s in segs:
+            out.append({"start": s.start, "end": s.end, "text": s.text, "avg_logprob": s.avg_logprob,
+                        "no_speech_prob": s.no_speech_prob, "compression_ratio": s.compression_ratio,
+                        **({"words": [{"start": w.start, "end": w.end, "word": w.word} for w in s.words or []]} if a.words else {})})
+            say("listen", done=round(s.end, 1), total=total)
+        return out
+    if a.language != "auto":
+        return hear(a.language)
+    return in_its_language(dict(model.detect_language(audio)[2] or []).get("en", 0), hear)
 
 
 def run_mlx(audio, a, total):
@@ -133,8 +157,10 @@ def run_mlx(audio, a, total):
 
     mt.tqdm = Shim
 
-    def hear(part) -> list[dict]:
-        r = mlx_whisper.transcribe(part, path_or_hf_repo=a.model, language=a.language, initial_prompt=a.prompt or None,
+    def hear(part, language=a.language) -> list[dict]:
+        if language == "auto":                   # mlx doesn't say how sure it is
+            return in_its_language(1.0, lambda one: hear(part, one))
+        r = mlx_whisper.transcribe(part, path_or_hf_repo=a.model, language=language, initial_prompt=a.prompt or None,
                                    condition_on_previous_text=False, verbose=False, word_timestamps=a.words)
         return [{k: s.get(k) for k in ("start", "end", "text", "avg_logprob", "no_speech_prob", "compression_ratio")
                  + (("words",) if a.words else ())} for s in r.get("segments") or []]

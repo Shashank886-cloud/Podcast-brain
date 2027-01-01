@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 import requests
 
 from . import clip_covers as cc
-from . import drive
+from . import drive, stopping
 
 VIDEO_NAME = re.compile(r"\.(mp4|mov|m4v|mkv|webm|avi)$", re.I)
 _state: dict = {"status": "idle", "message": "", "done": 0, "total": 0, "current": "", "bytes": 0, "size": None}
@@ -207,3 +207,37 @@ def _run(kind: str, fid: str):
         _set(status="failed", job=None, message=str(e))
     except Exception as e:  # noqa: BLE001 - say what stopped it
         _set(status="failed", job=None, message=f"Bringing in the clips stopped unexpectedly: {e}")
+
+
+def one_video(job: str, fid: str, d: Path, kind: str, say) -> tuple[Path, str]:
+    """One video for the Carousel Engine or the Reels Cutter: (d/video.<ending>, its name on Drive). kind: whose Stop ends it (stopping.py)."""
+    with drive._jobs_lock:
+        drive._jobs[job] = {"job_id": job, "episode_id": kind, "kind": "VIDEO", "link": "", "file_id": fid, "status": "downloading", "bytes": 0, "total": None, "message": "",
+                            "started_at": drive._now(), "result": None, "retries": 0}
+    done = threading.Event()
+
+    def watch():
+        while not done.wait(1):
+            j = drive.job(job) or {}
+            if stopping.asked(kind):
+                drive.cancel(job)
+            elif j.get("total"):
+                say(f"Downloading from Google Drive ({round(100 * (j.get('bytes') or 0) / j['total'])}%)…")
+    say("Downloading from Google Drive…")
+    threading.Thread(target=watch, daemon=True).start()
+    try:
+        part, name = drive._download(job, fid)
+    except drive.ImportCancelled:
+        raise stopping.Stopped
+    except drive.ImportProblem as e:
+        raise cc.CoverProblem(str(e).replace("press Import again later", "press Try again later"))
+    finally:
+        done.set()
+        with drive._jobs_lock:
+            drive._jobs.pop(job, None)
+    if not drive.ffprobe(part):
+        part.unlink(missing_ok=True)
+        raise cc.CoverProblem(f"{name} isn't a video this computer can read.")
+    dest = d / f"video{Path(name).suffix.lower() or '.mp4'}"
+    shutil.move(str(part), dest)
+    return dest, name

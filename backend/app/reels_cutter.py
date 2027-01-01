@@ -688,7 +688,8 @@ def _draw_captions(mid: str) -> None:
     m = get(mid)
     f, d = watch(mid), _work(f"captions/{mid}")
     try:
-        captions.burn(f, video.srt([c for c in m["cut"]["captions"] if c["text"]]), _with_captions(f), d, "reel")
+        lines = [c for c in m["cut"]["captions"] if c["text"]]
+        captions.burn(f, video.srt(lines), _with_captions(f), d, "reel", at=[video.when(c) for c in lines])
     except captions.CaptionProblem as e:
         raise ReelProblem(str(e))
     finally:

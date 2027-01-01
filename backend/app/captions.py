@@ -203,6 +203,9 @@ def timed_words(cue: dict, heard: list[dict] | None = None) -> list[dict]:
     """Each word of a cue with its own start and end. Uses the words Whisper heard when they line up one for one;
     otherwise shares the cue's time out by word length."""
     ws = cue["words"]
+    if len(cue.get("at") or []) == len(ws):
+        starts = [max(cue["start"], min(x, cue["end"])) for x in cue["at"]]
+        return [{"word": w, "start": a, "end": max(a, b)} for w, a, b in zip(ws, starts, [*starts[1:], cue["end"]])]
     if heard:
         mine = [h for h in heard if cue["start"] - 0.25 <= (h["start"] + h["end"]) / 2 <= cue["end"] + 0.25]
         if len(mine) == len(ws):
@@ -364,7 +367,7 @@ def _shade(w: int, h: int, end: float) -> list[str]:
         return []
     steps, top, full = 36, 0.56 * h, 0.70 * h
     rows = [round(top + (full - top) * i / steps) for i in range(steps)] + [h]
-    return [f"Dialogue: 0,{_ass_time(0)},{_ass_time(end)},White,,0,0,0,,{{\\pos(0,{a})\\bord0\\shad0\\1c&H000000&\\1a&H{round(255 * (1 - 0.5 * (i + 1) / steps)):02X}&\\p1}}m 0 0 l {w} 0 {w} {b - a} 0 {b - a}"
+    return [f"Dialogue: 0,{_ass_time(0)},{_ass_time(end)},White,,0,0,0,,{{\\pos(0,{a})\\bord0\\shad0\\1c&H000000&\\1a&H{round(255 * (1 - 0.58 * (i + 1) / steps)):02X}&\\p1}}m 0 0 l {w} 0 {w} {b - a} 0 {b - a}"
             for i, (a, b) in enumerate(zip(rows, rows[1:]))]
 
 
@@ -407,8 +410,8 @@ def _size(video: Path) -> tuple[int, int]:
 
 
 def burn(clean: Path, srt_text: str, dest: Path, work: Path, key: str | None = None, heard: list[dict] | None = None,
-         log: Path | None = None) -> dict:
-    """Draws the captions from srt_text onto clean and writes dest. Returns what it did."""
+         log: Path | None = None, at: list[list[float]] | None = None) -> dict:
+    """Draws the captions from srt_text onto clean and writes dest. Returns what it did. at: when each word of each caption is said, where that is known."""
     key = key if key in LOOKS else chosen()
     from . import romanize   # Roman-script Hinglish, never Devanagari, whatever the subtitle file was written in
     work.mkdir(parents=True, exist_ok=True)
@@ -416,6 +419,8 @@ def burn(clean: Path, srt_text: str, dest: Path, work: Path, key: str | None = N
     cues = realign(read_srt(srt_text), heard)
     if not cues:
         raise CaptionProblem("The subtitle file has no captions in it.")
+    if at and len(at) == len(cues):
+        cues = [{**c, "at": x} for c, x in zip(cues, at)]
     w, h = _size(clean)
     if not w or not h:
         raise CaptionProblem(f"{clean.name} has no picture to put captions on.")

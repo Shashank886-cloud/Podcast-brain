@@ -220,6 +220,36 @@ def test_a_shot_of_both_shows_the_one_who_speaks_in_the_band():
     assert v.one_each([both], [])[0].kind == "pair"                # nobody knows who is who: they stand above each other
 
 
+def test_a_low_face_is_raised_above_the_captions_or_goes_into_the_band():
+    from app import reel_style as rs
+    from app import reels_cutter_video as v
+
+    def shot(cy, size):
+        s = rs.Shot(0, 4, "single")
+        s.cx, s.cy, s.s, s.who = 0.5, cy, size, "guest"
+        return s
+    assert v.raised(shot(0.4, 0.3)) == 1 and not v.frames([shot(0.4, 0.3)], [], [], [])[0][0].band
+    low = shot(0.56, 0.3)
+    chin = low.cy + 0.55 * low.s
+    assert 1 < v.raised(low) <= 1.3 and 1 - v.raised(low) * (1 - chin) <= v.LOW + 0.001
+    assert v.raised(shot(0.5, 0.6)) == 0 and v.frames([shot(0.5, 0.6)], [], [], [])[0][0].band
+
+
+def test_a_face_that_leaves_the_window_is_followed_even_just_before_a_change():
+    from app import reels_cutter_video as v
+    seen = [(t / 5, [{"cx": (0.5, 0.62)[t % 2] if t < 15 else 0.47, "cy": 0.4, "s": 0.4, "who": "guest"}]) for t in range(20)]
+    assert v.follow(seen, "guest", 0, 4)[-1] == (4, 0.47)
+
+
+def test_words_come_in_when_they_are_said():
+    from app import reels_cutter_video as v
+    line = {"start": 1.0, "end": 3.0, "text": "a b c", "at": [1.0, 1.2, 2.5]}
+    assert v.when(line) == [1.0, 1.2, 2.5]
+    typed = v.when({**line, "text": "a b c d e f"})
+    assert len(typed) == 6 and typed[0] == 1.0 and typed == sorted(typed) and typed[-1] < 3 and typed[2] == 1.2
+    assert v.when({"start": 1, "end": 2, "text": "old one"}) == []       # cut before this was kept
+
+
 def test_captions_come_in_word_by_word_in_the_space_left_for_them():
     from app import captions
     cue = captions.read_srt("1\n00:00:01,000 --> 00:00:03,000\nToh 2010 aa gaya 6 saal kuch bhi nahi\n")
@@ -279,7 +309,7 @@ def test_the_window_follows_somebody_who_moves_and_stands_still_otherwise():
     near = lambda where: [(t, [{**fs[0], "s": 0.45, "cx": where(t)}]) for t, fs in sways]      # noqa: E731  Sharry Mann in a close-up: half his face was outside, though he moved only a little
     assert [round(x, 3) for _, x in v.follow(near(lambda t: 0.435 if t > 4 else 0.57), "guest", 0, 8)] == [0.57, 0.57, 0.435, 0.435]
     assert {round(x, 3) for _, x in v.follow(near(lambda t: 0.44 if int(t) % 2 else 0.56), "guest", 0, 8)} <= {0.5}        # he sways: one place that holds his face, and no sliding to and fro
-    assert {round(x, 3) for _, x in v.follow(near(lambda t: 0.45 if t > 7 else 0.52 if int(t) % 2 else 0.58), "guest", 0, 8)} <= {0.55}             # just before the camera changes
+    assert {round(x, 3) for _, x in v.follow(near(lambda t: 0.45 if t > 7.5 else 0.52 if int(t) % 2 else 0.58), "guest", 0, 8)} <= {0.55}             # just before the camera changes
     shot = v.rs.Shot(0, 8, "single", cx=0.5, cy=0.3, s=0.3)
     shot.path = path
     f = v.framing([shot], 1920, 1080, "25/1")

@@ -30,7 +30,7 @@ DEAD = 0.8                               # in which no silence this long stays
 HOLD = 0.5                               # s the last picture may stand still when the camera changes that shortly before the end
 AWAY = (0.03, 0.07)                      # share of the picture's width a face may be off the middle before the window follows it: a close-up, a small face
 BAND = (368, 908)                        # the picture band of the show's reels: where it begins from above, and its height; black above and below, where captions stand
-LOW = 0.66                               # a chin below this share of the height would be under the captions: that shot is shown in the band
+LOW = 0.69                               # a chin below this share of the height would be under the captions: that shot is framed a little closer and lower, or shown in the band
 CLOSER = 1.2                             # how much closer the picture gets to hide a join between two bands
 FADE = 0.03                              # s: no click where two pieces meet
 
@@ -210,10 +210,10 @@ def shots(video: Path, joins: list[float], length: float, work: Path) -> list[rs
     return steady(out)
 
 
-def follow(seen: list[tuple[float, list[dict]]], who: str, a: float, b: float) -> list[tuple[float, float]]:
+def follow(seen: list[tuple[float, list[dict]]], who: str, a: float, b: float, close: float = 1.0) -> list[tuple[float, float]]:
     """Where the window goes when somebody moves about within one shot: [(second, middle of the picture)], empty when it can stay. It stands still, goes over to the new place at once and stands still
     again, as a camera operator does. (Sharry Mann, 2027-01-01: he leaned aside, and half his face was outside.)"""
-    half = 9 / 16 * 9 / 16 / 2                           # of the window, as a share of a 16:9 picture's width
+    half = 9 / 16 * 9 / 16 / 2 / close                           # of the window, as a share of a 16:9 picture's width
     big = sorted(max(f["s"] for f in fs) for _, fs in seen if fs)
     big = big[len(big) // 2] if big else 0.0
     off = min(AWAY[1], max(AWAY[0], half - 0.21 * big))       # as long as the whole face (0.21: half its width, from its height) is inside, the window stands still: each move slides the background
@@ -230,8 +230,8 @@ def follow(seen: list[tuple[float, list[dict]]], who: str, a: float, b: float) -
     for k, s in enumerate(stays):
         if kept and k < len(stays) - 1 and s[-1][0] - s[0][0] < 0.7 and abs(middle(s) - middle(kept[-1])) < half - 0.21 * big and abs(middle(stays[k + 1]) - middle(kept[-1])) <= 2 * off:
             continue                                     # there and back at once, and the face stays in the picture
-        if kept and k == len(stays) - 1 and b - s[0][0] < 1.2 and abs(middle(s) - middle(kept[-1])) < half - 0.12 * big:
-            continue                                     # the camera changes in a moment anyway
+        if kept and k == len(stays) - 1 and b - s[0][0] < 1.2 and abs(middle(s) - middle(kept[-1])) < half - (0.12 if b - s[0][0] < 0.6 else 0.21) * big:
+            continue                                     # the picture changes in a moment anyway; for longer than half a second the whole face has to stay in it
         if kept and abs(middle(s) - middle(kept[-1])) <= off:        # nearly the same place
             kept[-1] = kept[-1] + s
         else:
@@ -309,6 +309,15 @@ def one_each(found: list[rs.Shot], speaks: list[tuple[float, float, str]]) -> li
     return out
 
 
+def raised(s: rs.Shot) -> float:
+    """How much closer a shot fills the screen so that the chin is above the captions: 1 when it is anyway, 0 when that would cut the hair or the face."""
+    chin, top = s.cy + 0.55 * s.s, s.cy - 0.75 * s.s
+    if chin <= LOW:
+        return 1.0
+    close = round((1 - LOW) / max(0.01, 1 - chin) + 0.005, 2)
+    return close if close <= 1.3 and top >= 1 - 1 / close - 0.01 and 9 / 16 * 9 / 16 / 2 / close > 0.23 * s.s else 0.0
+
+
 SPLIT = (2.5, 4.0, 5.5)  # s one framing stays in a long shot: at least, best, at most
 
 
@@ -328,7 +337,7 @@ def frames(found: list[rs.Shot], joins: list[float], breaks: list[float], covere
         return not any(c - 1 < x < c + 0.1 or d - 0.1 < x < d + 1 for c, d in covered)
 
     for i, s in enumerate(found):
-        only = s.kind != "pair" and (s.kind == "none" or getattr(s, "wide", False) or s.cy + 0.55 * s.s > LOW)
+        only = s.kind != "pair" and (s.kind == "none" or getattr(s, "wide", False) or not raised(s))
         before, was = band, found[i - 1] if i else None
         jump = bool(was) and was.kind == s.kind == "single" and (was.who == s.who or not was.who or not s.who) and abs(was.cx - s.cx) < 0.12 and abs(was.s - s.s) < 0.12 \
             and any(abs(s.start - j) < 0.05 for j in joins) and not any(c - 0.05 <= s.start <= d for c, d in covered)
@@ -365,7 +374,7 @@ def frames(found: list[rs.Shot], joins: list[float], breaks: list[float], covere
         add(s, t, s.end)
     for s in out:                                        # the middle of where somebody is in just this stretch
         seen = [(t, f) for t, f in getattr(s, "seen", []) if s.start <= t < s.end]
-        path = follow(seen, s.who, s.start, s.end)
+        path = follow(seen, s.who, s.start, s.end, 1.0 if s.band or s.kind != "single" else raised(s) or 1.0)
         if path and s.band:
             s.cx, path = sum(x for _, x in path) / len(path), []
         elif not path and s.kind == "single" and not getattr(s, "wide", False):
@@ -456,12 +465,19 @@ def _window(s: rs.Shot, sw: int, sh: int) -> tuple[str, float]:
     if s.kind == "pair":
         return "pair", 1.0
     if not getattr(s, "band", False):
-        return "full", 1.0
+        return "full", (raised(s) or 1.0) if s.kind == "single" else 1.0
     wide = min(sh, sw * BAND[1] / W) * W / BAND[1] / 2 / sw          # half the band's width, as a share of the picture's
     close = max(1.0, wide / max(0.05, min(s.cx, 1 - s.cx)))          # closer, so that somebody at the side still stands in the middle
     if getattr(s, "wide", False):
         close = max(close, 0.22 / max(0.05, s.s))                    # somebody far away
     return "band", round(min(close * (CLOSER if getattr(s, "near", False) else 1.0), 1.7), 1)
+
+
+def _full(s: rs.Shot, sw: int, sh: int, x: float, close: float) -> str:
+    """The crop that fills the screen; a closer one is the lower part of the picture, which brings the chin up."""
+    if close <= 1:
+        return rs._crop_single(sw, sh, x, s.cy, 1.0, 9 / 16)
+    return rs._crop_single(sw, sh, x, 2.0, close, 9 / 16)
 
 
 def framing(found: list[rs.Shot], sw: int, sh: int, rate: str, heard: list[dict] | None = None, first: str = "") -> str:
@@ -495,7 +511,7 @@ def framing(found: list[rs.Shot], sw: int, sh: int, rate: str, heard: list[dict]
         elif kind == "band":
             steps.append(f"[i{k}]{chain(mine, lambda s, x: rs._crop_single(sw, sh, x, s.cy, close, W / BAND[1]), BAND[1], False)},pad={W}:{H}:0:{BAND[0]}:black,format=yuv420p[v{k}]")  # noqa: B023
         else:
-            steps.append(f"[i{k}]{chain(mine, lambda s, x: rs._crop_single(sw, sh, x, s.cy, 1.0, 9 / 16), H, True)},format=yuv420p[v{k}]")
+            steps.append(f"[i{k}]{chain(mine, lambda s, x: _full(s, sw, sh, x, close), H, True)},format=yuv420p[v{k}]")  # noqa: B023
     last = "v0"
     for k, key in enumerate(keys[1:], 1):
         when = "+".join(f"between(t,{s.start - half:.4f},{s.end - half:.4f})" for s in views[key])
@@ -606,7 +622,22 @@ def cues(words: list[dict], most: int = 7) -> list[dict]:
     for k in range(len(out) - 1, 0, -1):                 # no single word left over from the sentence before it
         if len(out[k]) == 1 and len(out[k - 1]) <= most and out[k - 1][-1]["word"][-1:] not in ".?!।" and out[k][0]["start"] - out[k - 1][-1]["end"] < 0.45:
             out[k - 1] += out.pop(k)
-    return [{"start": c[0]["start"], "end": c[-1]["end"], "text": " ".join(w["word"] for w in c)} for c in out]
+    return [{"start": c[0]["start"], "end": c[-1]["end"], "text": " ".join(w["word"] for w in c), "at": [w["start"] for w in c]} for c in out]
+
+
+def when(line: dict) -> list[float]:
+    """When each word of a caption line is said. A line that was typed anew may have more or fewer words than were heard: then they are spread over the same moments."""
+    at, n = line.get("at") or [], len(line["text"].split())
+    if len(at) < 2 or n < 2:
+        return at[:1] if n == 1 else []
+    if n == len(at):
+        return at
+    marks = [*at, line["end"]]
+    out = []
+    for i in range(n):
+        x = i * len(at) / n
+        out.append(round(marks[int(x)] + (x - int(x)) * (marks[int(x) + 1] - marks[int(x)]), 3))
+    return out
 
 
 def srt(lines: list[dict]) -> str:

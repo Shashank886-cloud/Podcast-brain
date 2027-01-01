@@ -618,7 +618,7 @@ def _cut(mid: str) -> None:
     parts[-1]["room"] = max(0.0, after - parts[-1]["end"] - 0.08) if parts[-1]["sure"] else 0.3
     d = _work(f"{s['id']}/cut-{mid}")
     try:
-        got = video.cut(f, parts, d, d / "done.mp4", lambda text: _say(mid, text), react=m["react"] if m["reactions"] else None, stretches=[tuple(x) for x in m["guest_talks"]])
+        got = video.cut(f, parts, d, d / "done.mp4", lambda text: _say(mid, text), react=m["react"] if m["reactions"] else None, stretches=[tuple(x) for x in m["guest_talks"]], words=words)
         said = video.in_reel(words, got["spans"])
         lines = _roman(mid, video.cues(said))
         with _lock:
@@ -688,7 +688,7 @@ def _draw_captions(mid: str) -> None:
     m = get(mid)
     f, d = watch(mid), _work(f"captions/{mid}")
     try:
-        captions.burn(f, video.srt([c for c in m["cut"]["captions"] if c["text"]]), _with_captions(f), d, "show")
+        captions.burn(f, video.srt([c for c in m["cut"]["captions"] if c["text"]]), _with_captions(f), d, "reel")
     except captions.CaptionProblem as e:
         raise ReelProblem(str(e))
     finally:

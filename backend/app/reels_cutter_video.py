@@ -2,11 +2,14 @@
 
 Raw means: the speaker is kept in the picture and nothing else is done. No captions, titles, music or end card, the sound as it was recorded, the recording's own frame rate. An editor takes it from there.
 Shashank, 2027-01-01, on the first test: "the frames cut abruptly, and it is pretty obvious that there was a cut made. And the reel ended on a rather blank note". So where two pieces of the same camera meet,
-the next one is framed closer (hide_joins), as if a second camera had taken over, unless a reaction covers the spot; and the last piece stays a moment after its last word.
+the framing changes (frames), as if a second camera had taken over, unless a reaction covers the spot; and the last piece stays a moment after its last word.
 Shashank, 2027-01-01: "a few shots of Himeesh's reaction to what he has said": where the recording doesn't show him listening, a silent shot of him listening from the same talk is laid over the guest's words.
-The framing is that of the show's reels (reel_style.py): every camera shot is cropped around the face in it, and two people side by side stand above each other."""
+Shashank, 2027-01-01, with a finished reel of theirs (reel4_v17): "take a look at how the frames of this reel work, along with the spacing that is left out for captions in certain frames, we need to make sure it is
+incorporated in the raw data ... the guest and himeesh always in the center". Measured there: the picture goes back and forth between the whole screen with a close-up, and a band (BAND) with a wider picture and black above and
+below it, where the captions stand. It begins with the whole screen and ends with the band, and changes at cuts, or between two phrases when a shot is long."""
 from __future__ import annotations
 
+import copy
 import json
 import re
 import subprocess
@@ -26,7 +29,9 @@ START = 3.0                              # s: the reel's first seconds,
 DEAD = 0.8                               # in which no silence this long stays
 HOLD = 0.5                               # s the last picture may stand still when the camera changes that shortly before the end
 AWAY = (0.03, 0.07)                      # share of the picture's width a face may be off the middle before the window follows it: a close-up, a small face
-CLOSER = 1.2                             # how much closer the picture gets to hide a join
+BAND = (368, 908)                        # the picture band of the show's reels: where it begins from above, and its height; black above and below, where captions stand
+LOW = 0.66                               # a chin below this share of the height would be under the captions: that shot is shown in the band
+CLOSER = 1.2                             # how much closer the picture gets to hide a join between two bands
 FADE = 0.03                              # s: no click where two pieces meet
 
 
@@ -201,7 +206,7 @@ def shots(video: Path, joins: list[float], length: float, work: Path) -> list[rs
         if seen is None:
             out[-1].who = ""
         elif out[-1].kind == "single":
-            out[-1].path = follow([(t, f) for t, f in seen if a + 0.03 <= t < b - 0.03], out[-1].who, a, b)
+            out[-1].seen = [(t, f) for t, f in seen if a + 0.03 <= t < b - 0.03]
     return steady(out)
 
 
@@ -256,6 +261,11 @@ def read(a: float, b: float, seen: list[list[dict]]) -> rs.Shot:
     if len(two) * 2 > len(some):
         sh.kind, sh.who = "pair", "both"
         sh.people = [{k: middle([fs[i][k] for fs in two]) for k in ("cx", "cy", "s")} for i in (0, 1)]
+        for i, x in enumerate(sh.people):
+            names = [fs[i].get("who", "") for fs in two]
+            x["who"] = max(("host", "guest"), key=names.count) if any(names) else ""
+        if sh.people[0]["who"] == sh.people[1]["who"]:   # both can't be him
+            sh.people[0]["who"] = sh.people[1]["who"] = ""
         return sh
     best = [max(fs, key=lambda f: f["s"]) for fs in some]
     sh.kind = "single"
@@ -277,19 +287,92 @@ def steady(found: list[rs.Shot]) -> list[rs.Shot]:
     return found
 
 
-def hide_joins(found: list[rs.Shot], joins: list[float], covered: list[float]) -> list[float]:
-    """Where two pieces meet and the camera didn't change, the same person jumps. From there the picture is closer, until the next real change of camera or the next such place.
-    covered: where a reaction begins. Returns the places that were hidden this way."""
-    done, closer = [], False
-    for was, s in zip(found, found[1:]):
-        same = was.kind == s.kind == "single" and (was.who == s.who or not was.who or not s.who) and abs(was.cx - s.cx) < 0.12 and abs(was.s - s.s) < 0.12
-        if not same:
-            closer = False
-        elif any(abs(s.start - j) < 0.05 for j in joins) and not any(c - 0.05 <= s.start <= c + REACT for c in covered):
-            closer = not closer
-            done.append(s.start)
-        s.closer = closer
-    return done
+def one_each(found: list[rs.Shot], speaks: list[tuple[float, float, str]]) -> list[rs.Shot]:
+    """A shot of both shows the one who speaks, in the middle, and goes over to the other when they take over. Only where nobody knows who is who, they stand above each other.
+    speaks: [(from, to, host or guest)], in the reel."""
+    out: list[rs.Shot] = []
+    for s in found:
+        if s.kind != "pair" or not all(x.get("who") for x in s.people):
+            out.append(s)
+            continue
+        turns: list[list] = []
+        for a, b, who in speaks:
+            a, b = max(a, s.start), min(b, s.end)
+            if b - a > STAY and not (turns and turns[-1][1] == who):
+                turns.append([a, who])
+        turns = turns or [[s.start, "guest"]]
+        for k, (a, who) in enumerate(turns):
+            him = next(x for x in s.people if x["who"] == who)
+            x = rs.Shot(s.start if k == 0 else a, turns[k + 1][0] if k + 1 < len(turns) else s.end, "single", him["cx"], him["cy"], him["s"])
+            x.who, x.wide = who, True
+            out.append(x)
+    return out
+
+
+SPLIT = (2.5, 4.0, 5.5)  # s one framing stays in a long shot: at least, best, at most
+
+
+def frames(found: list[rs.Shot], joins: list[float], breaks: list[float], covered: list[tuple[float, float]]) -> tuple[list[rs.Shot], list[float]]:
+    """Which shots fill the screen and which are in the band (s.band), with long shots divided at breaks (where a phrase begins). Where two pieces of the same camera meet, the framing always
+    changes, or the person would jump; covered: where the host is seen listening, which hides that too. Returns the shots and the joins hidden this way."""
+    out: list[rs.Shot] = []
+    hidden: list[float] = []
+    band, since, forced = False, 0.0, False
+
+    def add(s: rs.Shot, a: float, b: float) -> None:
+        x = copy.copy(s)
+        x.start, x.end, x.band = a, b, band
+        out.append(x)
+
+    def free(x: float) -> bool:                          # not right beside a listening shot, but behind it is fine
+        return not any(c - 1 < x < c + 0.1 or d - 0.1 < x < d + 1 for c, d in covered)
+
+    for i, s in enumerate(found):
+        only = s.kind != "pair" and (s.kind == "none" or getattr(s, "wide", False) or s.cy + 0.55 * s.s > LOW)
+        before, was = band, found[i - 1] if i else None
+        jump = bool(was) and was.kind == s.kind == "single" and (was.who == s.who or not was.who or not s.who) and abs(was.cx - s.cx) < 0.12 and abs(was.s - s.s) < 0.12 \
+            and any(abs(s.start - j) < 0.05 for j in joins) and not any(c - 0.05 <= s.start <= d for c, d in covered)
+        if jump or (was and s.start - since >= (1.2 if forced else SPLIT[0])):
+            band = not band
+        if s.who == "host" and s.end - s.start < 3 and not jump:
+            band = False                                 # a short look at him fills the screen
+        if s.kind == "pair":
+            band = False                                 # they stand above each other and fill the screen
+        if only:
+            band = True
+        if jump:
+            hidden.append(s.start)
+            if band == before:                           # the band both times: then the second one is closer
+                s.near = not getattr(was, "near", False)
+        if band != before:
+            since = s.start
+        forced = only                                    # it had to be the band: the next camera may fill the screen sooner
+        t = s.start
+        while s.kind == "single" and not only:
+            lo, hi = max(since + SPLIT[0], t + 1.2), min(since + SPLIT[2], s.end - 1.5)
+            if s.end - since <= SPLIT[2] or hi <= lo:
+                break
+            x = min((x for x in breaks if lo <= x <= hi and free(x)), key=lambda x: abs(x - since - SPLIT[1]), default=None)
+            if x is None:
+                x = min(max(since + SPLIT[1], lo), hi)
+            add(s, t, x)
+            band, since, t = not band, x, x
+        if i == len(found) - 1 and s.kind == "single" and not band and s.end - t >= 3.5:       # the last words stand in the band
+            x = min((x for x in breaks if max(t + 1.5, s.end - 5) <= x <= s.end - 1.8 and free(x)), key=lambda x: abs(x - s.end + 3), default=None)
+            if x:
+                add(s, t, x)
+                band, t = True, x
+        add(s, t, s.end)
+    for s in out:                                        # the middle of where somebody is in just this stretch
+        seen = [(t, f) for t, f in getattr(s, "seen", []) if s.start <= t < s.end]
+        path = follow(seen, s.who, s.start, s.end)
+        if path and s.band:
+            s.cx, path = sum(x for _, x in path) / len(path), []
+        elif not path and s.kind == "single" and not getattr(s, "wide", False):
+            xs = [f[0]["cx"] for _, f in seen if len(f) == 1]
+            s.cx = sum(xs) / len(xs) if xs else s.cx
+        s.path = path
+    return out, hidden
 
 
 # ------------------------------------------------------------------ the host listening
@@ -368,51 +451,69 @@ def _box(crop: str) -> tuple[int, int, int, int]:
     return tuple(int(x) for x in crop.removeprefix("crop=").split(":"))
 
 
+def _window(s: rs.Shot, sw: int, sh: int) -> tuple[str, float]:
+    """Which view a shot has: (full, pair or band, how close)."""
+    if s.kind == "pair":
+        return "pair", 1.0
+    if not getattr(s, "band", False):
+        return "full", 1.0
+    wide = min(sh, sw * BAND[1] / W) * W / BAND[1] / 2 / sw          # half the band's width, as a share of the picture's
+    close = max(1.0, wide / max(0.05, min(s.cx, 1 - s.cx)))          # closer, so that somebody at the side still stands in the middle
+    if getattr(s, "wide", False):
+        close = max(close, 0.22 / max(0.05, s.s))                    # somebody far away
+    return "band", round(min(close * (CLOSER if getattr(s, "near", False) else 1.0), 1.7), 1)
+
+
 def framing(found: list[rs.Shot], sw: int, sh: int, rate: str, heard: list[dict] | None = None, first: str = "") -> str:
     """One filter for the whole reel: the window moves to the next face exactly on the frame where the picture changes, so sound and picture can't drift apart.
     heard: the host listening, [{to: second in the reel, cx, cy}], each its own input. first: what cleans those, as the rest was cleaned already."""
     a, _, b = rate.partition("/")
     half = 0.5 * int(b) / int(a)                         # s: half a frame, so rounding never moves a change to the next frame
-    one = [(s.end, _box(rs._crop_single(sw, sh, s.cx, s.cy, 1.0, 9 / 16))) for s in found]
+    views: dict[tuple[str, float], list[rs.Shot]] = {}
+    for s in found:
+        views.setdefault(_window(s, sw, sh), []).append(s)
 
-    def moves(zoom: float) -> str:
-        """What is added to the window's left edge while it follows somebody."""
-        out = ""
-        for s in found:
-            path, to = getattr(s, "path", None) or [], lambda x: _box(rs._crop_single(sw, sh, x, s.cy, zoom, 9 / 16))[2]  # noqa: B023
+    def chain(mine: list[rs.Shot], box, n: int, follows: bool) -> str:
+        """The window over the whole reel: each shot's own place, and what lies between them doesn't matter (another view is on top there)."""
+        at = [(s.end, _box(box(s, s.cx))) for s in mine]
+        add = ""
+        for s in mine if follows else []:
+            path, home = getattr(s, "path", None) or [], _box(box(s, s.cx))[2]
             for (t, x), (u, y) in zip(path, path[1:]):
-                d, e = to(x) - to(s.cx), to(y) - to(s.cx)
+                d, e = _box(box(s, x))[2] - home, _box(box(s, y))[2] - home
                 if u - t > 0.001 and (d or e):
-                    out += f"+gte(t,{t - half:.4f})*lt(t,{u - half:.4f})*({d}+{e - d}*(t-{t - half:.4f})/{u - t:.4f})"
-        return out
-    w, h = one[0][1][:2]
-    crop = lambda boxes, n, add="": f"crop={boxes[0][1][0]}:{boxes[0][1][1]}:'{_over_time([(t, x[2]) for t, x in boxes], half)}{add}':'{_over_time([(t, x[3]) for t, x in boxes], half)}',scale={W}:{n}:flags=lanczos,setsar=1"  # noqa: E731
-    pairs = [s for s in found if s.kind == "pair"]
-    over, last = "", "main" if heard else "v"
+                    add += f"+gte(t,{t - half:.4f})*lt(t,{u - half:.4f})*({d}+{e - d}*(t-{t - half:.4f})/{u - t:.4f})"
+        return (f"crop={at[0][1][0]}:{at[0][1][1]}:'{_over_time([(t, x[2]) for t, x in at], half)}{add}':'{_over_time([(t, x[3]) for t, x in at], half)}',scale={W}:{n}:flags=lanczos,setsar=1")
+
+    keys, steps = list(views), []
+    for k, key in enumerate(keys):
+        kind, close = key
+        mine = views[key]
+        if kind == "pair":
+            steps.append(f"[i{k}]split[u{k}][l{k}];[u{k}]{chain(mine, lambda s, _: rs._crop_half(sw, sh, s.people[0]), rs.HALF, False)}[t{k}];"
+                         f"[l{k}]{chain(mine, lambda s, _: rs._crop_half(sw, sh, s.people[1]), rs.HALF, False)}[b{k}];[t{k}][b{k}]vstack,format=yuv420p[v{k}]")
+        elif kind == "band":
+            steps.append(f"[i{k}]{chain(mine, lambda s, x: rs._crop_single(sw, sh, x, s.cy, close, W / BAND[1]), BAND[1], False)},pad={W}:{H}:0:{BAND[0]}:black,format=yuv420p[v{k}]")  # noqa: B023
+        else:
+            steps.append(f"[i{k}]{chain(mine, lambda s, x: rs._crop_single(sw, sh, x, s.cy, 1.0, 9 / 16), H, True)},format=yuv420p[v{k}]")
+    last = "v0"
+    for k, key in enumerate(keys[1:], 1):
+        when = "+".join(f"between(t,{s.start - half:.4f},{s.end - half:.4f})" for s in views[key])
+        steps.append(f"[{last}][v{k}]overlay=0:0:enable='{when}',format=yuv420p[o{k}]")
+        last = f"o{k}"
     for k, x in enumerate(heard or []):
-        out = "v" if k == len(heard) - 1 else f"m{k}"
-        over += (f";[{k + 1}:v]{first}fps={rate},{rs._crop_single(sw, sh, x['cx'], x['cy'], 1.0, 9 / 16)},scale={W}:{H}:flags=lanczos,setsar=1,format=yuv420p,trim=duration={x.get('len', REACT):.3f},setpts=PTS-STARTPTS+{x['to']:.4f}/TB[h{k}]"
-                 f";[{last if k else 'main'}][h{k}]overlay=0:0:eof_action=pass:enable='between(t,{x['to'] - half:.4f},{x['to'] + x.get('len', REACT) - half:.4f})',format=yuv420p[{out}]")
-        last = out
-    name = "main" if heard else "v"
-    near = [s for s in found if getattr(s, "closer", False)]
-    start = "[0:v]"
-    if near:                                             # a crop can't change its size on the way, so the closer picture is a second one on top
-        box = [(s.end, _box(rs._crop_single(sw, sh, s.cx, s.cy, CLOSER, 9 / 16))) for s in found]
-        when = "+".join(f"between(t,{s.start - half:.4f},{s.end - half:.4f})" for s in near)
-        over = f";[{name}0][near]overlay=0:0:enable='{when}',format=yuv420p[{name}]" + over
-        start = f"[0:v]split[all][in];[in]{crop(box, H, moves(CLOSER))}[near];[all]"
-        name += "0"
-    if not pairs:
-        return f"{start}{crop(one, H, moves(1.0))},format=yuv420p[{name}]{over}"
-    halves = [[(s.end, _box(rs._crop_half(sw, sh, (s if s.kind == "pair" else pairs[0]).people[k]))) for s in found] for k in (0, 1)]
-    when = "+".join(f"between(t,{s.start - half:.4f},{s.end - half:.4f})" for s in pairs)
-    return (f"{start}split=3[x][y][z];[x]{crop(one, H, moves(1.0))}[one];[y]{crop(halves[0], rs.HALF)}[top];[z]{crop(halves[1], rs.HALF)}[low];"
-            f"[top][low]vstack[two];[one][two]overlay=0:0:enable='{when}',format=yuv420p[{name}]{over}")
+        long = x.get("len", REACT)
+        steps.append(f"[{k + 1}:v]{first}fps={rate},{rs._crop_single(sw, sh, x['cx'], x['cy'], 1.0, 9 / 16)},scale={W}:{H}:flags=lanczos,setsar=1,format=yuv420p,trim=duration={long:.3f},setpts=PTS-STARTPTS+{x['to']:.4f}/TB[h{k}]")
+        steps.append(f"[{last}][h{k}]overlay=0:0:eof_action=pass:enable='between(t,{x['to'] - half:.4f},{x['to'] + long - half:.4f})',format=yuv420p[w{k}]")
+        last = f"w{k}"
+    split = f"split={len(keys)}" + "".join(f"[i{k}]" for k in range(len(keys))) if len(keys) > 1 else "null[i0]"
+    return ";".join([f"[0:v]{split}", *steps, f"[{last}]null[v]"])
 
 
-def cut(video: Path, parts: list[dict], work: Path, dest: Path, say=lambda text: None, *, react: list[float] | None = None, stretches: list[tuple[float, float]] | None = None) -> dict:
-    """The pieces of this recording as one raw vertical video at dest. react: seconds of the recording after which the host may be seen listening; None: no such shots. stretches: where only the guest speaks."""
+def cut(video: Path, parts: list[dict], work: Path, dest: Path, say=lambda text: None, *, react: list[float] | None = None, stretches: list[tuple[float, float]] | None = None,
+        words: list[dict] | None = None) -> dict:
+    """The pieces of this recording as one raw vertical video at dest. react: seconds of the recording after which the host may be seen listening; None: no such shots. stretches: where only the guest speaks.
+    words: what is said in the recording, [{start, end, text}]: the framing changes between two phrases."""
     work.mkdir(parents=True, exist_ok=True)
     info = probe(video)
     if not info["w"] or not info["h"]:
@@ -438,7 +539,7 @@ def cut(video: Path, parts: list[dict], work: Path, dest: Path, say=lambda text:
         for (a, b), d in zip(spans, shifts):
             t += b - a
             edges.append(t + d)
-        found = shots(clean, edges, got["dur"], work)
+        found = one_each(shots(clean, edges, got["dur"], work), _speaks(parts, spans))
         wanted = spots(parts, spans, react, found) if react is not None else []
         if wanted and stretches:
             say("Looking for shots of the host listening…")
@@ -448,7 +549,9 @@ def cut(video: Path, parts: list[dict], work: Path, dest: Path, say=lambda text:
         found[0].who = ""
     stopping.check()
     say("Making it vertical…")
-    hidden = hide_joins(found, edges, [x["to"] for x in heard])
+    hidden = []
+    if got["w"] > got["h"]:
+        found, hidden = frames(found, edges, [c["start"] for c in cues(in_reel(words or [], spans))], [(x["to"], x["to"] + x.get("len", REACT)) for x in heard])
     (work / "framing.txt").write_text(framing(found, got["w"], got["h"], info["rate"], heard, first), encoding="utf-8")
     a, _, b = info["rate"].partition("/")
     tmp, more = work / "raw.mp4", []
@@ -462,6 +565,15 @@ def cut(video: Path, parts: list[dict], work: Path, dest: Path, say=lambda text:
     _when_free(lambda: tmp.replace(dest))                # the page may be playing the old one
     return {"seconds": round(done["dur"], 1), "shots": len(found), "found": sum(s.kind != "none" for s in found), "upright": info["h"] > info["w"], "small": min(info["w"], info["h"]) < 1000,
             "spans": spans, "first": found[0].who, "listening": [x["to"] for x in heard], "hidden": hidden, "unseen": round(_unseen(found, heard, done["dur"]), 1)}
+
+
+def _speaks(parts: list[dict], spans: list[tuple[float, float]]) -> list[tuple[float, float, str]]:
+    """Who speaks when, in the reel."""
+    out, t = [], 0.0
+    for a, b in spans:
+        out += [(max(p["start"], a) - a + t, min(p["end"], b) - a + t, p["who"]) for p in parts if min(p["end"], b) - max(p["start"], a) > 0.1]
+        t += b - a
+    return out
 
 
 def _unseen(found: list[rs.Shot], heard: list[dict], length: float) -> float:

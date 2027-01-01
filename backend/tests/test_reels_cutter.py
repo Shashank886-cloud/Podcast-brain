@@ -196,11 +196,36 @@ def test_a_join_is_hidden_and_reactions_go_where_the_guest_speaks():
         s.cx, s.cy, s.s, s.who = cx, 0.4, 0.3, who
         return s
     found = [shot(0, 4, "host", 0.3), shot(4, 20, "guest"), shot(20, 30, "guest"), shot(30, 33, "host", 0.3)]
-    assert v.hide_joins(found, [20], []) == [20] and [s.closer for s in found[1:]] == [False, True, False]
-    assert "overlay" in v.framing(found, 1920, 1080, "25/1")
-    assert v.hide_joins(found, [20], [19.3]) == []       # a reaction covers it
+    out, hidden = v.frames(found, [20], [7.9, 12.1, 16, 24.2, 28], [])
+    at = {round(s.start, 1): s.band for s in out}
+    assert hidden == [20] and at[20] != next(s.band for s in out if s.end == 20)      # where two pieces meet, the framing changes
+    assert not out[0].band and {s.band for s in out} == {True, False}
+    assert all(s.end - s.start <= 7 for s in out if s.who == "guest") and 7.9 in at    # it changes where a phrase begins
+    drawn = v.framing(out, 1920, 1080, "25/1")
+    assert "overlay" in drawn and "pad=1080:1920:0:368:black" in drawn and "scale=1080:908" in drawn
+    assert v.frames(found, [20], [], [(19.3, 21)])[1] == []       # a reaction covers it
     parts = [{"who": "host", "start": 0, "end": 4}, {"who": "guest", "start": 4, "end": 20}, {"who": "guest", "start": 50, "end": 63}]
     assert v.spots(parts, [(0, 4), (4, 20), (50, 63)], [], found) == [19.3]
+
+
+def test_a_shot_of_both_shows_the_one_who_speaks_in_the_band():
+    from app import reel_style as rs
+    from app import reels_cutter_video as v
+    both = rs.Shot(0, 9, "pair")
+    both.people = [{"cx": 0.3, "cy": 0.4, "s": 0.15, "who": "host"}, {"cx": 0.7, "cy": 0.4, "s": 0.15, "who": "guest"}]
+    one = v.one_each([both], [(0, 4, "host"), (4, 9, "guest")])
+    assert [(s.start, s.end, s.who, s.cx) for s in one] == [(0, 4, "host", 0.3), (4, 9, "guest", 0.7)]
+    assert all(s.band for s in v.frames(one, [], [], [])[0])
+    both.people[0]["who"] = both.people[1]["who"] = ""
+    assert v.one_each([both], [])[0].kind == "pair"                # nobody knows who is who: they stand above each other
+
+
+def test_captions_come_in_word_by_word_in_the_space_left_for_them():
+    from app import captions
+    cue = captions.read_srt("1\n00:00:01,000 --> 00:00:03,000\nToh 2010 aa gaya 6 saal kuch bhi nahi\n")
+    ass = captions.build_ass(cue, 1080, 1920, "reel")
+    assert ass.count("Dialogue: 1,") == 2 and "pos(94,1293)" in ass and "pos(94,1377)" in ass
+    assert all(len(" ".join(w["word"] for w in captions._reel_lines([{"word": "zimmedaariyaan"}] * n)[0])) <= 29 for n in (2, 4, 9))
 
 
 def test_the_page_over_http(client):

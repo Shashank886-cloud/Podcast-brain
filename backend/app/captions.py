@@ -56,6 +56,10 @@ LOOKS = {
 LOOKS["show"] = Look("Our reels (two lines)", "Small clean words on the left: a white line that fills in word by word, "
                      "and a smaller gold line under it. The look of the show's own reels.", 7, "#F2C14E", False, False, 0.034,
                      "Inter Medium")
+# the same two lines as they are in the show's newest reels (reel4_v17, Shashank, 2027-01-01: "take a look at how the captions are and how they are sized"), measured there: bigger, tighter, a deeper gold,
+# each word comes in as it is said, and both lines always stand at the same height, in the space the Reels Cutter leaves for them
+LOOKS["reel"] = Look("Our reels (word by word)", "A white line and a smaller gold line under it, always at the same height; each word comes in as it is said. "
+                     "The look of the show's newest reels.", 9, "#FFB020", False, False, 0.0474, "Inter Medium")
 SHOW_FONT_FILE = "Inter-Medium.ttf"
 DEFAULT = "pop"  # Shashank, 2026-12-11: "I like the pop style"
 
@@ -247,6 +251,8 @@ def _pages(words: list[dict], n: int) -> list[list[dict]]:
 def build_ass(cues: list[dict], width: int, height: int, key: str, heard: list[dict] | None = None) -> str:
     if key == "show":
         return _build_show(cues, width, height, heard)
+    if key == "reel":
+        return _build_reel(cues, width, height, heard)
     look = LOOKS[key]
     vertical = height > width
     size = round(height * look.size) if vertical else round(height * look.size * 1.2)
@@ -335,6 +341,59 @@ def _build_show(cues: list[dict], width: int, height: int, heard: list[dict] | N
                     text += f"\\N{{\\fs{small}}}" + said(bottom, len(top), gold)
                 intro = "{\\fad(80,0)}" if i == 0 else ""
                 lines.append(f"Dialogue: 0,{_ass_time(s)},{_ass_time(e)},Cap,,0,0,0,,{intro}{text}")
+    return head + "\n".join(lines) + "\n"
+
+
+LINES = (1293, 1377)     # where the white and the gold line begin, of 1920
+ROOM = (24, 36)          # most letters in each, so they fit beside the left edge
+
+
+def _reel_lines(page: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Up to four words in white, the rest in gold."""
+    if len(page) <= 3 and len(" ".join(w["word"] for w in page)) <= ROOM[0]:
+        return page, []
+    n = min(4, max(1, len(page) // 2))
+    while n > 1 and len(" ".join(w["word"] for w in page[:n])) > ROOM[0]:
+        n -= 1
+    return page[:n], page[n:]
+
+
+def _shade(w: int, h: int, end: float) -> list[str]:
+    """The lower part gets softly darker, as in the show's reels, so white words can be read on a white shirt too."""
+    if w >= h:
+        return []
+    steps, top, full = 36, 0.56 * h, 0.70 * h
+    rows = [round(top + (full - top) * i / steps) for i in range(steps)] + [h]
+    return [f"Dialogue: 0,{_ass_time(0)},{_ass_time(end)},White,,0,0,0,,{{\\pos(0,{a})\\bord0\\shad0\\1c&H000000&\\1a&H{round(255 * (1 - 0.5 * (i + 1) / steps)):02X}&\\p1}}m 0 0 l {w} 0 {w} {b - a} 0 {b - a}"
+            for i, (a, b) in enumerate(zip(rows, rows[1:]))]
+
+
+def _build_reel(cues: list[dict], width: int, height: int, heard: list[dict] | None) -> str:
+    look = LOOKS["reel"]
+    k = height / 1920 if height > width else height / 1080 * 0.62
+    sizes = round(height * look.size) if height > width else round(91 * k), round(62 * k)
+    tops = [round(y * k) for y in LINES] if height > width else [round(height * 0.80), round(height * 0.80 + 79 * k)]
+    left = round(width * 0.0875)
+    head = ("[Script Info]\nScriptType: v4.00+\nWrapStyle: 2\nScaledBorderAndShadow: yes\n"
+            f"PlayResX: {width}\nPlayResY: {height}\n\n[V4+ Styles]\n"
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
+            "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, "
+            "MarginR, MarginV, Encoding\n"
+            + "".join(f"Style: {name},{look.font},{size},{colour},{colour},{_colour('#000000', 0xB0)},{_colour('#000000', 0x90)},0,0,0,0,"
+                      f"100,100,0,0,1,{1.5 * k:.1f},{2 * k:.1f},7,0,0,0,1\n" for name, size, colour in (("White", sizes[0], "&H00FFFFFF"), ("Gold", sizes[1], _colour(look.highlight))))
+            + "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+    lines = _shade(width, height, max((c["end"] for c in cues), default=0) + 60)
+    for cue in cues:
+        for page in _pages(timed_words(cue, heard), look.words_per_page):
+            end = page[-1]["end"]
+            for words, style, top, tight in zip(_reel_lines(page), ("White", "Gold"), tops, (-sizes[0] * 0.036, -sizes[1] * 0.013)):
+                if not words:
+                    continue
+                begin, text = words[0]["start"], []
+                for w in words:
+                    at = max(0, round((w["start"] - begin) * 1000))
+                    text.append(f"{{\\alpha&HFF&\\t({at},{at + 130},\\1a&H00&\\3a&HB0&\\4a&H90&)}}{_esc(w['word'])}")
+                lines.append(f"Dialogue: 1,{_ass_time(begin)},{_ass_time(end)},{style},,0,0,0,,{{\\pos({left},{top})\\fsp{tight:.2f}}}{' '.join(text)}")
     return head + "\n".join(lines) + "\n"
 
 

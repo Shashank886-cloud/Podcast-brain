@@ -105,7 +105,7 @@ Answer with one JSON block and nothing after it: the one moment, whole, with you
 ```"""
 
 CAPTIONS = """These are the captions of one reel, in order, as a machine heard them. Two people speak: {names}. Spell their names exactly so. Write the lines the way Indian Instagram captions are written, in Roman letters:
-- Hindi words in everyday Roman spelling (aur, nahi, kyunki, hain), English words in normal English spelling, also where they stand in Devanagari.
+- Hindi words in everyday Roman spelling (aur, nahi, kyunki, hain, toh, woh), English words in normal English spelling, also where they stand in Devanagari.
 - Every word of Hindi, Hinglish and English stays, in its order. Never translate, shorten or improve it.
 - Any OTHER language, like Punjabi, is translated into simple, natural English instead, because a machine hears it badly and many viewers don't speak it. It was heard as if it were Hindi, so look at the words themselves:
   kehnda, kende, kiha, dasya, nu, te, da/di/de, kithe, si, menu, tenu, hunda, paaji are Punjabi, whatever letters they stand in. Decide for a whole answer or thought, never line by line: where somebody speaks Punjabi, every line of it is translated, also one that could pass for Hindi, so the captions don't jump between languages.
@@ -114,6 +114,7 @@ CAPTIONS = """These are the captions of one reel, in order, as a machine heard t
   Where the machine's words make no sense, never make up a meaning, and never say the line before once more: write only the part that is certain, as short as it is, and give the line "unsure": true.
 - Put right only what the machine clearly misheard, when the lines around it leave no doubt ("the first stop" where "the first step" was said), and capitals and punctuation. In doubt, leave it.
 - One line stays one line: give exactly {n} lines back, in the same order.
+- The machine often breaks lines in the middle of a phrase. Where a line BEGINS with one to three words that finish the phrase of the line before ("... importance pata chalti" / "hai. Definitely mera ..."), leave the words where they are and say how many with "back": 1. It is 0 everywhere else.
 
 {lines}
 
@@ -123,7 +124,7 @@ It sums up, it doesn't repeat the English: at most 6 words and 36 letters, in ev
 
 Answer with one JSON block and nothing after it:
 ```json
-{{"lines": [{{"text": "...", "other": false, "unsure": false}}], "screen": [{{"from": 1, "to": 3, "text": "..."}}]}}
+{{"lines": [{{"text": "...", "back": 0, "other": false, "unsure": false}}], "screen": [{{"from": 1, "to": 3, "text": "..."}}]}}
 ```"""
 
 LEARN = """You keep the short list of what a podcast team likes in its reels, so that the next ones need fewer changes.

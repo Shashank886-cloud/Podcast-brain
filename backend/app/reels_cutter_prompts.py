@@ -105,7 +105,7 @@ Answer with one JSON block and nothing after it: the one moment, whole, with you
 ```"""
 
 CAPTIONS = """These are the captions of one reel, in order, as a machine heard them. Two people speak: {names}. Spell their names exactly so. Write the lines the way Indian Instagram captions are written, in Roman letters:
-- Hindi words in everyday Roman spelling (aur, nahi, kyunki, hain), English words in normal English spelling, also where they stand in Devanagari.
+- Hindi words in everyday Roman spelling (aur, nahi, kyunki, hain, toh, woh), English words in normal English spelling, also where they stand in Devanagari.
 - Every word of Hindi, Hinglish and English stays, in its order. Never translate, shorten or improve it.
 - Any OTHER language, like Punjabi, is translated into simple, natural English instead, because a machine hears it badly and many viewers don't speak it. It was heard as if it were Hindi, so look at the words themselves:
   kehnda, kende, kiha, dasya, nu, te, da/di/de, kithe, si, menu, tenu, hunda, paaji are Punjabi, whatever letters they stand in. Decide for a whole answer or thought, never line by line: where somebody speaks Punjabi, every line of it is translated, also one that could pass for Hindi, so the captions don't jump between languages.

@@ -659,16 +659,18 @@ def cues(words: list[dict], most: int = 7) -> list[dict]:
 def tidy(lines: list[dict]) -> list[dict]:
     """A caption that begins with the last word or two of the sentence before gives them back: "... pata chalti / hai. Definitely ...".
     back: how many words that are, where Claude said so; else the full stop tells."""
-    out = [dict(c) for c in lines]
-    for c in out[:1]:
-        c.pop("back", None)
-    for was, c in zip(out, out[1:]):
-        ws, at = c["text"].split(), c.get("at") or []
-        n = c.pop("back", 0) or next((i for i, w in enumerate(ws[:2], 1) if w[-1] in ".?!"), 0)
-        if n and len(ws) == len(at) and n < len(ws) and was.get("at") and was["text"][-1:] not in ".?!" and bool(was.get("other")) == bool(c.get("other")) and at[0] - was["end"] < 0.45 and len(was["text"].split()) + n <= 10:
-            full = when(was) or was["at"]
-            was.update(text=" ".join([was["text"], *ws[:n]]), at=[*full, *at[:n]], end=at[n])
-            c.update(text=" ".join(ws[n:]), at=at[n:], start=at[n])
+    out: list[dict] = []
+    for c in (dict(c) for c in lines):
+        ws, at, n = c["text"].split(), when(c), c.pop("back", 0)
+        was = out[-1] if out else None
+        n = min(len(ws), n or next((i for i, w in enumerate(ws[:2], 1) if w[-1] in ".?!"), 0))
+        if was and n and len(at) == len(ws) and was.get("at") and was["text"][-1:] not in ".?!" and bool(was.get("other")) == bool(c.get("other")) and at[0] - was["end"] < 0.45 and len(was["text"].split()) + n <= 10:
+            was.update(at=[*(when(was) or was["at"]), *at[:n]], text=" ".join([was["text"], *ws[:n]]), end=at[n] if n < len(ws) else c["end"])
+            if c.get("unsure") and n == len(ws):
+                was["unsure"] = True
+            c.update(text=" ".join(ws[n:]), at=at[n:], start=at[n] if n < len(ws) else c["end"])
+        if c["text"]:
+            out.append(c)
     return out
 
 

@@ -56,6 +56,10 @@ LOOKS = {
 LOOKS["show"] = Look("Our reels (two lines)", "Small clean words on the left: a white line that fills in word by word, "
                      "and a smaller gold line under it. The look of the show's own reels.", 7, "#F2C14E", False, False, 0.034,
                      "Inter Medium")
+# the same two lines as they are in the show's newest reels (reel4_v17, Shashank, 2027-01-01: "take a look at how the captions are and how they are sized"), measured there: bigger, tighter, a deeper gold,
+# each word comes in as it is said, and both lines always stand at the same height, in the space the Reels Cutter leaves for them
+LOOKS["reel"] = Look("Our reels (word by word)", "A white line and a smaller gold line under it, always at the same height; each word comes in as it is said. "
+                     "The look of the show's newest reels.", 9, "#FFB020", False, False, 0.0474, "Inter Medium")
 SHOW_FONT_FILE = "Inter-Medium.ttf"
 DEFAULT = "pop"  # Shashank, 2026-12-11: "I like the pop style"
 
@@ -199,6 +203,9 @@ def timed_words(cue: dict, heard: list[dict] | None = None) -> list[dict]:
     """Each word of a cue with its own start and end. Uses the words Whisper heard when they line up one for one;
     otherwise shares the cue's time out by word length."""
     ws = cue["words"]
+    if len(cue.get("at") or []) == len(ws):
+        starts = [max(cue["start"], min(x, cue["end"])) for x in cue["at"]]
+        return [{"word": w, "start": a, "end": max(a, b)} for w, a, b in zip(ws, starts, [*starts[1:], cue["end"]])]
     if heard:
         mine = [h for h in heard if cue["start"] - 0.25 <= (h["start"] + h["end"]) / 2 <= cue["end"] + 0.25]
         if len(mine) == len(ws):
@@ -247,6 +254,8 @@ def _pages(words: list[dict], n: int) -> list[list[dict]]:
 def build_ass(cues: list[dict], width: int, height: int, key: str, heard: list[dict] | None = None) -> str:
     if key == "show":
         return _build_show(cues, width, height, heard)
+    if key == "reel":
+        return _build_reel(cues, width, height, heard)
     look = LOOKS[key]
     vertical = height > width
     size = round(height * look.size) if vertical else round(height * look.size * 1.2)
@@ -338,6 +347,79 @@ def _build_show(cues: list[dict], width: int, height: int, heard: list[dict] | N
     return head + "\n".join(lines) + "\n"
 
 
+LINES = (1293, 1377)     # where the white and the gold line begin, of 1920
+ROOM = (24, 36)          # most letters in each, so they fit beside the left edge
+
+
+def _reel_lines(page: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Up to four words in white, the rest in gold."""
+    if len(page) <= 3 and len(" ".join(w["word"] for w in page)) <= ROOM[0]:
+        return page, []
+    n = min(4, max(1, len(page) // 2))
+    while n > 1 and len(" ".join(w["word"] for w in page[:n])) > ROOM[0]:
+        n -= 1
+    return page[:n], page[n:]
+
+
+def _shade(w: int, h: int, end: float) -> list[str]:
+    """The lower part gets softly darker, as in the show's reels, so white words can be read on a white shirt too."""
+    if w >= h:
+        return []
+    steps, top, full = 36, 0.56 * h, 0.70 * h
+    rows = [round(top + (full - top) * i / steps) for i in range(steps)] + [h]
+    return [f"Dialogue: 0,{_ass_time(0)},{_ass_time(end)},White,,0,0,0,,{{\\pos(0,{a})\\bord0\\shad0\\1c&H000000&\\1a&H{round(255 * (1 - 0.58 * (i + 1) / steps)):02X}&\\p1}}m 0 0 l {w} 0 {w} {b - a} 0 {b - a}"
+            for i, (a, b) in enumerate(zip(rows, rows[1:]))]
+
+
+SCREEN_FONT_FILE = "Inter-ExtraBold.ttf"
+
+
+def _screen_lines(screen: list[dict], w: int, h: int) -> str:
+    """What is important in speech most viewers don't understand, bold in capitals under the captions, where no face ever is. A gold bar stands beside it."""
+    import textwrap
+    k = h / 1920 if h > w else h / 1080 * 0.62
+    left, top = round(w * 0.0875), round(1490 * k) if h > w else round(h * 0.06)
+    out = []
+    for c in screen:
+        text = c["text"].upper()
+        rows = [text] if len(text) <= 20 else next((r for n in range(len(text) // 2, 99) if len(r := textwrap.wrap(text, n)) <= 2), [text])      # two rows of about the same length
+        size = round(56 * min(1.0, 24 / max(map(len, rows))))
+        tall, when = round(len(rows) * size * 1.12 * k), f"{_ass_time(c['start'])},{_ass_time(c['end'])}"
+        out.append(f"Dialogue: 2,{when},Gold,,0,0,0,,{{\\pos({left},{top})\\bord0\\shad0\\fad(160,120)\\p1}}m 0 0 l {round(8 * k)} 0 {round(8 * k)} {tall} 0 {tall}")
+        for i, row in enumerate(rows):
+            out.append(f"Dialogue: 2,{when},White,,0,0,0,,{{\\pos({left + round(28 * k)},{top + round((i * size * 1.12 - 6) * k)})\\fnInter ExtraBold\\fs{round(size * 1.21 * k)}\\fad(160,120)}}{_esc(row)}")
+    return "\n".join(out) + "\n"
+
+
+def _build_reel(cues: list[dict], width: int, height: int, heard: list[dict] | None) -> str:
+    look = LOOKS["reel"]
+    k = height / 1920 if height > width else height / 1080 * 0.62
+    sizes = round(height * look.size) if height > width else round(91 * k), round(62 * k)
+    tops = [round(y * k) for y in LINES] if height > width else [round(height * 0.80), round(height * 0.80 + 79 * k)]
+    left = round(width * 0.0875)
+    head = ("[Script Info]\nScriptType: v4.00+\nWrapStyle: 2\nScaledBorderAndShadow: yes\n"
+            f"PlayResX: {width}\nPlayResY: {height}\n\n[V4+ Styles]\n"
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
+            "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, "
+            "MarginR, MarginV, Encoding\n"
+            + "".join(f"Style: {name},{look.font},{size},{colour},{colour},{_colour('#000000', 0xB0)},{_colour('#000000', 0x90)},0,0,0,0,"
+                      f"100,100,0,0,1,{1.5 * k:.1f},{2 * k:.1f},7,0,0,0,1\n" for name, size, colour in (("White", sizes[0], "&H00FFFFFF"), ("Gold", sizes[1], _colour(look.highlight))))
+            + "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+    lines = _shade(width, height, max((c["end"] for c in cues), default=0) + 60)
+    for cue in cues:
+        for page in _pages(timed_words(cue, heard), look.words_per_page):
+            end = page[-1]["end"]
+            for words, style, top, tight in zip(_reel_lines(page), ("White", "Gold"), tops, (-sizes[0] * 0.036, -sizes[1] * 0.013)):
+                if not words:
+                    continue
+                begin, text = words[0]["start"], []
+                for w in words:
+                    at = max(0, round((w["start"] - begin) * 1000))
+                    text.append(f"{{\\alpha&HFF&\\t({at},{at + 130},\\1a&H00&\\3a&HB0&\\4a&H90&)}}{_esc(w['word'])}")
+                lines.append(f"Dialogue: 1,{_ass_time(begin)},{_ass_time(end)},{style},,0,0,0,,{{\\pos({left},{top})\\fsp{tight:.2f}}}{' '.join(text)}")
+    return head + "\n".join(lines) + "\n"
+
+
 # ------------------------------------------------------------------ burning it in
 
 def _size(video: Path) -> tuple[int, int]:
@@ -348,8 +430,9 @@ def _size(video: Path) -> tuple[int, int]:
 
 
 def burn(clean: Path, srt_text: str, dest: Path, work: Path, key: str | None = None, heard: list[dict] | None = None,
-         log: Path | None = None) -> dict:
-    """Draws the captions from srt_text onto clean and writes dest. Returns what it did."""
+         log: Path | None = None, at: list[list[float]] | None = None, screen: list[dict] | None = None) -> dict:
+    """Draws the captions from srt_text onto clean and writes dest. Returns what it did. at: when each word of each caption is said, where that is known.
+    screen: short texts under the captions [{start, end, text}] (the "reel" look only)."""
     key = key if key in LOOKS else chosen()
     from . import romanize   # Roman-script Hinglish, never Devanagari, whatever the subtitle file was written in
     work.mkdir(parents=True, exist_ok=True)
@@ -357,6 +440,8 @@ def burn(clean: Path, srt_text: str, dest: Path, work: Path, key: str | None = N
     cues = realign(read_srt(srt_text), heard)
     if not cues:
         raise CaptionProblem("The subtitle file has no captions in it.")
+    if at and len(at) == len(cues):
+        cues = [{**c, "at": x} for c, x in zip(cues, at)]
     w, h = _size(clean)
     if not w or not h:
         raise CaptionProblem(f"{clean.name} has no picture to put captions on.")
@@ -366,7 +451,11 @@ def burn(clean: Path, srt_text: str, dest: Path, work: Path, key: str | None = N
     shutil.copy2(FONTS / FONT_FILE, fonts / FONT_FILE)
     if LOOKS[key].font:
         shutil.copy2(FONTS / SHOW_FONT_FILE, fonts / SHOW_FONT_FILE)
-    (work / "captions.ass").write_text(build_ass(cues, w, h, key, heard), encoding="utf-8")
+    ass = build_ass(cues, w, h, key, heard)
+    if screen and key == "reel":
+        shutil.copy2(FONTS / SCREEN_FONT_FILE, fonts / SCREEN_FONT_FILE)
+        ass += _screen_lines(screen, w, h)
+    (work / "captions.ass").write_text(ass, encoding="utf-8")
     tmp = dest.with_name(dest.stem + ".captioning" + dest.suffix)
     # relative names, run from the work folder: no quoting trouble with spaces in the episode's path
     cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(clean), "-vf", "ass=captions.ass:fontsdir=caption_fonts",

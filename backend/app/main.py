@@ -408,7 +408,7 @@ def settings_get():
     from . import captions, reel_style
     return {"settings": engine_settings.load(), "kinds": engine_settings.AUTO_KINDS, "components": engine_settings.COMPONENTS,
             "models": engine_settings.MODELS,
-            "caption_looks": [{"key": k, "name": v.name, "says": v.says} for k, v in captions.LOOKS.items()],
+            "caption_looks": [{"key": k, "name": v.name, "says": v.says} for k, v in captions.LOOKS.items() if k != "reel"],     # that one is the Reels Cutter's own
             "captions_available": captions.available(), "reel_style_assets": reel_style.assets()}
 
 
@@ -941,7 +941,7 @@ def reels_stop(lane: str):
 @app.post("/api/reels-cutter/cut")
 def reels_cut(body: dict = Body(...)):
     ids = body.get("moments")
-    return _covers(reels_cutter.cut, [str(x) for x in ids] if isinstance(ids, list) else [])
+    return _covers(reels_cutter.cut, [str(x) for x in ids] if isinstance(ids, list) else [], body["captions"] if isinstance(body.get("captions"), bool) else None)
 
 
 @app.post("/api/reels-cutter/videos/{sid}/{what}")
@@ -958,7 +958,7 @@ def reels_moment(mid: str, what: str, body: dict = Body({})):
     by = body.get("by")
     do = {"change": lambda: reels_cutter.change(mid, str(body.get("direction") or "")), "undo": lambda: reels_cutter.undo(mid), "drop": lambda: reels_cutter.drop(mid, body.get("back") is True),
           "nudge": lambda: reels_cutter.nudge(mid, str(body.get("edge") or ""), float(by) if isinstance(by, (int, float)) else 0), "reactions": lambda: reels_cutter.reactions(mid, body.get("on") is True),
-          "captions": lambda: reels_cutter.type_captions(mid, body["lines"]) if isinstance(body.get("lines"), list) else reels_cutter.draw_captions(mid)}.get(what)
+          "captions": lambda: reels_cutter.type_captions(mid, body["lines"], body["screen"] if isinstance(body.get("screen"), list) else None) if isinstance(body.get("lines"), list) else reels_cutter.switch_captions(mid, body.get("on") is not False)}.get(what)
     if not do:
         raise HTTPException(404, "There is no such button.")
     return _covers(do)
@@ -973,6 +973,16 @@ def reels_file(mid: str, download: bool = False, captions: bool = False):
         return FileResponse(reels_cutter.watch(mid, captions))
     except clip_covers.CoverProblem as e:
         raise HTTPException(404, str(e))
+
+
+@app.get("/api/reels-cutter/moments/{mid}/captions")
+def reels_caption_file(mid: str, screen: bool = False):
+    from urllib.parse import quote
+    try:
+        text, name = reels_cutter.caption_file(mid, screen)
+    except clip_covers.CoverProblem as e:
+        raise HTTPException(404, str(e))
+    return Response(text.encode("utf-8"), media_type="application/x-subrip", headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
 
 
 @app.get("/api/reels-cutter/learned")

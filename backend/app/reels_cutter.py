@@ -552,11 +552,19 @@ def _said(parts: list[dict], words: list[dict]) -> list[dict]:
 
 # ------------------------------------------------------------------ 2. cutting
 
-def cut(mids: list[str], *, background: bool = True) -> dict:
+def cut(mids: list[str], captions: bool | None = None, *, background: bool = True) -> dict:
+    """captions: whether these reels also get a copy with captions. Shashank, 2027-01-01: "captions should be an option that can be turned on, as the person's will". The choice is kept for the next time."""
     st = load()
     ms = [_find(st, m) for m in dict.fromkeys(mids)]
     if not ms:
         raise ReelProblem("Pick at least one moment.")
+    if captions is not None:
+        with _lock:
+            st = load()
+            st["captions"] = captions
+            for m in ms:
+                _find(st, m["id"])["captioned"] = captions
+            save(st)
     for m in ms:
         if m["status"] in ("working", "waiting"):
             continue
@@ -618,9 +626,12 @@ def _cut(mid: str) -> None:
     parts[-1]["room"] = max(0.0, after - parts[-1]["end"] - 0.08) if parts[-1]["sure"] else 0.3
     d = _work(f"{s['id']}/cut-{mid}")
     try:
-        got = video.cut(f, parts, d, d / "done.mp4", lambda text: _say(mid, text), react=m["react"] if m["reactions"] else None, stretches=[tuple(x) for x in m["guest_talks"]])
+        got = video.cut(f, parts, d, d / "done.mp4", lambda text: _say(mid, text), react=m["react"] if m["reactions"] else None, stretches=[tuple(x) for x in m["guest_talks"]], words=words)
         said = video.in_reel(words, got["spans"])
-        lines = _roman(mid, video.cues(said))
+        cues = video.cues(said)
+        if cues:
+            cues[-1]["end"] = round(max(cues[-1]["end"], min(got["seconds"], cues[-1]["end"] + 1)), 3)      # the last words stay until the picture ends
+        lines, screen = _roman(mid, cues, s["guest"])
         with _lock:
             s, old = _source_of(load(), mid), get(mid).get("cut") or {}
             dest = _place(s, m)
@@ -633,35 +644,65 @@ def _cut(mid: str) -> None:
                      f"The camera is on {cc.host()} when it starts, not on {s['guest'] or 'the guest'}." if got["first"] == "host" and m["opens"] == "guest" else ""]
             if got["small"]:
                 notes.append("The recording is smaller than 1080p, so the picture is soft.")
-            if m["reactions"] and not got["listening"] and not got["seen"] and not got["upright"]:
-                notes.append(f"No shot of {cc.host()} listening was found near this moment.")
+            if m["reactions"] and got["unseen"] > 20 and not got["upright"]:
+                notes.append(f"{cc.host()} isn't seen for {round(got['unseen'])} seconds: no shot of {cc.host()} listening was found near this moment.")
+            unsure = [c for c in lines if c.get("unsure")]
+            if unsure:
+                notes.append(f"{'One caption' if len(unsure) == 1 else f'{len(unsure)} captions'} could not be heard clearly, at {', '.join(cc._clock(c['start']) for c in unsure[:6])}. Please check {'it' if len(unsure) == 1 else 'them'}.")
             m = _update(mid, status="ready", message="", trouble=False, cut={"file": str(dest.relative_to(root())).replace("\\", "/"), "at": cc.now(), "seconds": got["seconds"], "listening": got["listening"],
-                                                                                 "notes": [n for n in notes if n], "captions": lines, "v": uuid.uuid4().hex[:6]})
+                                                                                 "notes": [n for n in notes if n], "captions": lines, "screen": screen, "v": uuid.uuid4().hex[:6]})
             _beside(s, m)
     finally:
         shutil.rmtree(d, ignore_errors=True)
+    if m.get("captioned") and lines:                     # the raw reel is there already, whatever happens to this copy
+        _say(mid, "Putting the captions on…")
+        _draw_captions(mid)
 
 
-def _roman(mid: str, lines: list[dict]) -> list[dict]:
-    """The caption lines as people write Hinglish, with words the machine clearly misheard put right. Without Claude: letter by letter."""
+def _roman(mid: str, lines: list[dict], guest: str = "") -> tuple[list[dict], list[dict]]:
+    """The caption lines as people write Hinglish, with words the machine clearly misheard put right, and what stands on the screen besides them. Without Claude: letter by letter.
+    Shashank, 2027-01-01: "where the language is not in hindi or english ... make the captions with an english translation", and "the punjabi lines [get] short hinglish summaries"."""
     from . import romanize
     _say(mid, "Writing the captions…")
     d, n = _work("captions"), len(lines)
     try:
-        got = cc._json(cc._ask(d, prompts.CAPTIONS.format(n=n, lines=json.dumps([c["text"] for c in lines], ensure_ascii=False, indent=0))))
+        got = cc._json(cc._ask(d, prompts.CAPTIONS.format(n=n, names=f"{cc.host()} (the host) and {guest or 'a guest'}", lines=json.dumps([c["text"] for c in lines], ensure_ascii=False, indent=0))))
     except cc.CoverProblem:
         got = None
-    got = got.get("lines") if isinstance(got, dict) else got
-    if not isinstance(got, list) or len(got) != n or any(not _line(x) for x in got):
-        got = [c["text"] for c in lines]
-    return [{**c, "text": romanize.transliterate(_line(x)) if romanize.has_devanagari(x) else _line(x)} for c, x in zip(lines, got)]
+    new, screen = (got.get("lines"), got.get("screen")) if isinstance(got, dict) else (got, None)
+    new = [x if isinstance(x, dict) else {"text": x} for x in new] if isinstance(new, list) else []
+    if len(new) != n or any(not _line(x.get("text")) for x in new):
+        new, screen = [{"text": c["text"]} for c in lines], None
+    roman = lambda x: romanize.transliterate(_line(x)) if romanize.has_devanagari(x) else _line(x)  # noqa: E731
+    out = [{**c, "text": roman(x["text"]), **({"other": True, "heard": c["text"]} if x.get("other") is True else {}), **({"unsure": True} if x.get("unsure") is True else {})} for c, x in zip(lines, new)]
+    return out, _screen(out, screen, roman)
+
+
+def _screen(lines: list[dict], got, roman) -> list[dict]:
+    """The short Hinglish texts over translated speech: [{start, end, text}], one after the other, each long enough to read."""
+    out: list[dict] = []
+    for x in got if isinstance(got, list) else []:
+        try:
+            a, b, text = int(x["from"]) - 1, int(x["to"]) - 1, roman(x["text"]).rstrip(".")
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not text or not 0 <= a <= b < len(lines) or not any(c.get("other") for c in lines[a:b + 1]):
+            continue
+        start, end = lines[a]["start"], lines[b]["end"]
+        if out and start < out[-1]["end"]:
+            start = out[-1]["end"]
+        after = lines[b + 1]["start"] if b + 1 < len(lines) else end + 1
+        end = max(end, min(after, start + 1.5))
+        if end - start > 0.7:
+            out.append({"start": round(start, 2), "end": round(end, 2), "text": " ".join(text.split()[:8])})
+    return out
 
 
 def _with_captions(f: Path) -> Path:
     return f.with_name(f"{f.stem} (captions).mp4")
 
 
-def type_captions(mid: str, texts: list) -> dict:
+def type_captions(mid: str, texts: list, screen: list | None = None, *, background: bool = True) -> dict:
     """The team puts a caption right."""
     with _lock:
         m = get(mid)
@@ -669,10 +710,13 @@ def type_captions(mid: str, texts: list) -> dict:
         if len(texts) != len(lines):
             raise ReelProblem("The reel was cut again meanwhile. Look at its captions once more.")
         new = [{**c, "text": _line(x)} for c, x in zip(lines, texts)]
-        m = _update(mid, cut={**m["cut"], "captions": new, "drawn": False})
+        over = m["cut"].get("screen") or []
+        if screen is not None and len(screen) == len(over):
+            over = [{**c, "text": _line(x)} for c, x in zip(over, screen)]
+        m = _update(mid, cut={**m["cut"], "captions": new, "screen": over, "drawn": False})
         _beside(_source_of(load(), mid), m)
         _with_captions(root() / m["cut"]["file"]).unlink(missing_ok=True)
-    return status()
+    return draw_captions(mid, background=background) if m.get("captioned") else status()
 
 
 def draw_captions(mid: str, *, background: bool = True) -> dict:
@@ -683,12 +727,35 @@ def draw_captions(mid: str, *, background: bool = True) -> dict:
     return status()
 
 
+def switch_captions(mid: str, on: bool, *, background: bool = True) -> dict:
+    """Captions on or off for one reel. Off only hides the copy with captions: switched on again, it is there at once."""
+    m = get(mid)
+    if not m.get("cut"):
+        raise ReelProblem("Cut the reel first.")
+    if m["status"] in ("working", "waiting"):
+        raise ReelProblem("It is still busy with this one. Wait for it to finish, or press Stop.")
+    _update(mid, captioned=on)
+    there = m["cut"].get("drawn") and _with_captions(root() / m["cut"]["file"]).is_file()
+    return draw_captions(mid, background=background) if on and not there else status()
+
+
+def caption_file(mid: str, screen: bool = False) -> tuple[str, str]:
+    """The captions, or the short Hinglish texts, as a subtitle file any editing program opens: (text, name)."""
+    m = get(mid)
+    lines = [c for c in (m.get("cut") or {}).get("screen" if screen else "captions") or [] if c["text"]]
+    if not lines:
+        raise ReelProblem("This reel has no texts like that.")
+    return video.srt(lines), f"{Path(m['cut']['file']).stem} ({'on-screen text' if screen else 'captions'}).srt"
+
+
 def _draw_captions(mid: str) -> None:
     from . import captions
     m = get(mid)
     f, d = watch(mid), _work(f"captions/{mid}")
     try:
-        captions.burn(f, video.srt([c for c in m["cut"]["captions"] if c["text"]]), _with_captions(f), d, "show")
+        lines = [c for c in m["cut"]["captions"] if c["text"]]
+        captions.burn(f, video.srt(lines), _with_captions(f), d, "reel", at=[video.when(c) for c in lines],
+                      screen=[c for c in m["cut"].get("screen") or [] if c["text"]])
     except captions.CaptionProblem as e:
         raise ReelProblem(str(e))
     finally:
@@ -712,6 +779,9 @@ def _beside(s: dict, m: dict) -> None:
     lines = [m["name"], "", *([f"What it talks about: {m['brief']}", ""] if m.get("brief") else []), f"Takeaway: {m['takeaway']}", "", "Text for the first seconds, strongest first:"]
     lines += [f"{i}. {h['text']}" + (f"\n   English: {h['english']}" if h["english"] else "") for i, h in enumerate(m["hooks"], 1)]
     lines += ["", "What is said (the time is where it is in the full video):"] + [f"[{cc._clock(x['at'])}] {host if x['who'] == 'host' else guest}: {x['text']}" for x in m["said"]]
+    over = [c for c in m["cut"].get("screen") or [] if c["text"]]
+    if over:
+        lines += ["", "Text for the screen, where another language is spoken (the time is where it is in the reel):"] + [f"[{cc._clock(c['start'])} to {cc._clock(c['end'])}] {c['text']}" for c in over]
     f = root() / m["cut"]["file"]
     f.with_suffix(".txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     f.with_suffix(".srt").write_text(video.srt([c for c in m["cut"].get("captions") or [] if c["text"]]), encoding="utf-8")
@@ -904,7 +974,7 @@ def status() -> dict:
                 m["cut"] = None
     busy = {k: bool(_lanes[v]["at"] or _lanes[v]["queue"]) for k, v in (("read", READ), ("cut", CUT))}
     return {"host": cc.host(), "sources": st["sources"], "busy": any(busy.values()), "stopping": {"read": busy["read"] and stopping.asked(READ), "cut": busy["cut"] and stopping.asked(CUT)},
-            "unnamed": UNNAMED, "saved": str(saved_dir()), "knows_host": _knows(cc.host(), stills)}
+            "unnamed": UNNAMED, "saved": str(saved_dir()), "captions": st.get("captions") is True, "knows_host": _knows(cc.host(), stills)}
 
 
 def _knows(host: str, stills) -> bool:

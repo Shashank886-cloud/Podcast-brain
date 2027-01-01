@@ -117,6 +117,25 @@ def test_cut_gives_a_raw_vertical_video_with_text_and_captions_beside_it(rc):
     assert not f.parent.exists()
 
 
+def test_captions_are_a_choice_and_their_files_can_be_downloaded(rc, client):
+    m = added(rc)["moments"][0]
+    first = lambda d: d["sources"][0]["moments"][0]  # noqa: E731
+    d = rc.cut([m["id"]], False, background=False)
+    assert not first(d)["cut"].get("drawn")
+    assert d["captions"] is False and not first(d).get("captioned")
+    got = client.get(f"/api/reels-cutter/moments/{m['id']}/captions")
+    assert got.status_code == 200 and "line 0" in got.text and "Pay%20yourself%20first%20%28captions%29.srt" in got.headers["content-disposition"]
+    assert client.get(f"/api/reels-cutter/moments/{m['id']}/captions?screen=true").status_code == 404      # nobody spoke another language
+    on = first(rc.switch_captions(m["id"], True, background=False))
+    assert on["captioned"] and on["cut"]["drawn"]
+    off = first(rc.switch_captions(m["id"], False, background=False))
+    assert not off["captioned"] and off["cut"]["drawn"]                     # only hidden
+    d = rc.cut([m["id"]], True, background=False)                           # chosen before the cut: the copy is made with it, and the choice is kept
+    assert d["captions"] is True and first(d)["cut"]["drawn"] and first(d)["status"] == "ready"
+    d = rc.type_captions(m["id"], ["New"] + [c["text"] for c in first(d)["cut"]["captions"]][1:], background=False)
+    assert first(d)["cut"]["drawn"]                                         # put right, the copy is made again
+
+
 def test_change_undo_and_nudge(rc, monkeypatch):
     m = added(rc)["moments"][0]
     cuts = []
@@ -196,11 +215,87 @@ def test_a_join_is_hidden_and_reactions_go_where_the_guest_speaks():
         s.cx, s.cy, s.s, s.who = cx, 0.4, 0.3, who
         return s
     found = [shot(0, 4, "host", 0.3), shot(4, 20, "guest"), shot(20, 30, "guest"), shot(30, 33, "host", 0.3)]
-    assert v.hide_joins(found, [20], []) == [20] and [s.closer for s in found[1:]] == [False, True, False]
-    assert "overlay" in v.framing(found, 1920, 1080, "25/1")
-    assert v.hide_joins(found, [20], [19.3]) == []       # a reaction covers it
+    out, hidden = v.frames(found, [20], [7.9, 12.1, 16, 24.2, 28], [])
+    at = {round(s.start, 1): s.band for s in out}
+    assert hidden == [20] and at[20] != next(s.band for s in out if s.end == 20)      # where two pieces meet, the framing changes
+    assert not out[0].band and {s.band for s in out} == {True, False}
+    assert all(s.end - s.start <= 7 for s in out if s.who == "guest") and 7.9 in at    # it changes where a phrase begins
+    drawn = v.framing(out, 1920, 1080, "25/1")
+    assert "overlay" in drawn and "pad=1080:1920:0:368:black" in drawn and "scale=1080:908" in drawn
+    assert v.frames(found, [20], [], [(19.3, 21)])[1] == []       # a reaction covers it
     parts = [{"who": "host", "start": 0, "end": 4}, {"who": "guest", "start": 4, "end": 20}, {"who": "guest", "start": 50, "end": 63}]
     assert v.spots(parts, [(0, 4), (4, 20), (50, 63)], [], found) == [19.3]
+
+
+def test_a_shot_of_both_shows_the_one_who_speaks_in_the_band():
+    from app import reel_style as rs
+    from app import reels_cutter_video as v
+    both = rs.Shot(0, 9, "pair")
+    both.people = [{"cx": 0.3, "cy": 0.4, "s": 0.15, "who": "host"}, {"cx": 0.7, "cy": 0.4, "s": 0.15, "who": "guest"}]
+    one = v.one_each([both], [(0, 4, "host"), (4, 9, "guest")])
+    assert [(s.start, s.end, s.who, s.cx) for s in one] == [(0, 4, "host", 0.3), (4, 9, "guest", 0.7)]
+    assert all(s.band for s in v.frames(one, [], [], [])[0])
+    both.people[0]["who"] = both.people[1]["who"] = ""
+    assert v.one_each([both], [])[0].kind == "pair"                # nobody knows who is who: they stand above each other
+
+
+def test_a_low_face_is_raised_above_the_captions_or_goes_into_the_band():
+    from app import reel_style as rs
+    from app import reels_cutter_video as v
+
+    def shot(cy, size):
+        s = rs.Shot(0, 4, "single")
+        s.cx, s.cy, s.s, s.who = 0.5, cy, size, "guest"
+        return s
+    assert v.raised(shot(0.4, 0.3)) == 1 and not v.frames([shot(0.4, 0.3)], [], [], [])[0][0].band
+    low = shot(0.53, 0.3)
+    chin = low.cy + 0.55 * low.s
+    assert 1 < v.raised(low) <= 1.12 and 1 - v.raised(low) * (1 - chin) <= v.LOW + 0.001
+    down = shot(0.45, 0.3)
+    down.seen = [(t / 2, [{"cx": 0.5, "cy": 0.45 if t < 4 else 0.62, "s": 0.3, "who": "guest"}]) for t in range(8)]
+    assert v.raised(down) == 0 and v.frames([down], [], [], [])[0][0].band          # he lowers his head
+    assert v.raised(shot(0.5, 0.6)) == 0 and v.frames([shot(0.5, 0.6)], [], [], [])[0][0].band
+
+
+def test_a_face_that_leaves_the_window_is_followed_even_just_before_a_change():
+    from app import reels_cutter_video as v
+    seen = [(t / 5, [{"cx": (0.5, 0.62)[t % 2] if t < 15 else 0.47, "cy": 0.4, "s": 0.4, "who": "guest"}]) for t in range(20)]
+    assert v.follow(seen, "guest", 0, 4)[-1] == (4, 0.47)
+
+
+def test_words_come_in_when_they_are_said():
+    from app import reels_cutter_video as v
+    line = {"start": 1.0, "end": 3.0, "text": "a b c", "at": [1.0, 1.2, 2.5]}
+    assert v.when(line) == [1.0, 1.2, 2.5]
+    typed = v.when({**line, "text": "a b c d e f"})
+    assert len(typed) == 6 and typed[0] == 1.0 and typed == sorted(typed) and typed[-1] < 3 and typed[2] == 1.2
+    assert v.when({"start": 1, "end": 2, "text": "old one"}) == []       # cut before this was kept
+
+
+def test_captions_come_in_word_by_word_in_the_space_left_for_them():
+    from app import captions
+    cue = captions.read_srt("1\n00:00:01,000 --> 00:00:03,000\nToh 2010 aa gaya 6 saal kuch bhi nahi\n")
+    ass = captions.build_ass(cue, 1080, 1920, "reel")
+    assert ass.count("Dialogue: 1,") == 2 and "pos(94,1293)" in ass and "pos(94,1377)" in ass
+    assert all(len(" ".join(w["word"] for w in captions._reel_lines([{"word": "zimmedaariyaan"}] * n)[0])) <= 29 for n in (2, 4, 9))
+
+
+def test_punjabi_is_captioned_in_english_with_a_short_hinglish_text(rc, monkeypatch):
+    from app import captions, clip_covers
+    lines = [{"start": 0.0, "end": 2.0, "text": "toh phir 2010 mein", "at": [0, .5, 1, 1.5]}, {"start": 2.0, "end": 3.5, "text": "main father nu dasya", "at": [2, 2.3, 2.6, 3]},
+             {"start": 3.6, "end": 5.0, "text": "o gaana hit ho gaya", "at": [3.6, 4, 4.2, 4.4, 4.7]}]
+    answer = {"lines": [{"text": "Toh phir 2010 mein"}, {"text": "I told my father", "other": True}, {"text": "that the song is a hit", "other": True, "unsure": True}],
+              "screen": [{"from": 2, "to": 3, "text": "Papa ko bataya, gaana hit hai."}, {"from": 1, "to": 1, "text": "Not translated"}, {"from": 9, "to": 9, "text": "x"}]}
+    monkeypatch.setattr(clip_covers, "_ask", lambda *a, **k: "```json\n" + json.dumps(answer) + "\n```")
+    monkeypatch.setattr(rc, "_say", lambda *a, **k: None)
+    got, screen = rc._roman("m", lines)
+    assert [c["text"] for c in got] == ["Toh phir 2010 mein", "I told my father", "that the song is a hit"] and got[1]["heard"] == "main father nu dasya" and "other" not in got[0]
+    assert screen == [{"start": 2.0, "end": 5.0, "text": "Papa ko bataya, gaana hit hai"}] and got[2]["unsure"]
+    ass = captions._screen_lines(screen, 1080, 1920)
+    assert "PAPA KO BATAYA," in ass and ass.count("Dialogue:") == 3      # two lines and the bar beside them
+    assert captions._screen_lines([{"start": 0, "end": 3, "text": "Har insaan perfect hai, dobara nahi banega"}], 1080, 1920).count("Dialogue:") == 3
+    monkeypatch.setattr(clip_covers, "_ask", lambda *a, **k: "no idea")
+    assert rc._roman("m", lines)[1] == []
 
 
 def test_the_page_over_http(client):
@@ -239,3 +334,59 @@ def test_english_stays_english_and_hinglish_is_not_translated():
     hear, heard = piece(-0.3, -0.1)
     assert w.in_its_language(0.2, hear)[0]["text"] == "hi" and heard == ["hi"]
     assert w.in_its_language(1.0, lambda language: []) == []
+
+
+def test_the_window_follows_somebody_who_moves_and_stands_still_otherwise():
+    from app import reels_cutter_video as v
+
+    def face(x):
+        return [{"cx": x, "cy": 0.3, "s": 0.3, "who": "guest"}]
+    sways = [(k * 0.4, face(0.5 + 0.04 * (-1) ** k)) for k in range(20)]
+    assert {x for _, x in v.follow(sways, "guest", 0, 8)} <= {0.5}        # it stands still, in the middle of where he is
+    leans = [(k * 0.4, face(0.5 if k < 10 else 0.3)) for k in range(20)]
+    path = v.follow(leans, "guest", 0, 8)
+    assert [x for _, x in path] == [0.5, 0.5, 0.3, 0.3] and path[1][0] >= 3.5 and path[2][0] == 4.0
+    near = lambda where: [(t, [{**fs[0], "s": 0.45, "cx": where(t)}]) for t, fs in sways]      # noqa: E731  Sharry Mann in a close-up: half his face was outside, though he moved only a little
+    assert [round(x, 3) for _, x in v.follow(near(lambda t: 0.435 if t > 4 else 0.57), "guest", 0, 8)] == [0.57, 0.57, 0.435, 0.435]
+    assert {round(x, 3) for _, x in v.follow(near(lambda t: 0.44 if int(t) % 2 else 0.56), "guest", 0, 8)} <= {0.5}        # he sways: one place that holds his face, and no sliding to and fro
+    assert v.follow(near(lambda t: 0.45 if t > 7 else 0.52 if int(t) % 2 else 0.58), "guest", 0, 8)[-1][1] == 0.45      # also just before the camera changes: half a face is worse than a move
+    shot = v.rs.Shot(0, 8, "single", cx=0.5, cy=0.3, s=0.3)
+    shot.path = path
+    f = v.framing([shot], 1920, 1080, "25/1")
+    assert "gte(t," in f and f.count("(") == f.count(")")
+
+
+def test_the_last_picture_is_not_another_camera(monkeypatch):
+    """Sharry Mann's church reel, 2027-01-01: the camera changed two frames before the end, in the middle of the last word."""
+    from app import reels_cutter_video as v
+    there = []
+    monkeypatch.setattr(v, "changes", lambda f, a=0, n=None: [x for x in there if a <= x < a + n])
+    assert v.ending(None, (10, 50), 49.9) == ((10, 50), 0.0)
+    there[:] = [49.92]
+    span, still = v.ending(None, (10, 50), 49.98)
+    assert span == (10, 50) and 0.08 <= still <= 0.12
+    there[:] = [49.6]
+    assert v.ending(None, (10, 50), 49.2) == ((10, 49.58), 0.0)
+
+
+def test_a_reel_does_not_begin_with_a_silence(tmp_path):
+    import subprocess
+    from app import reels_cutter_video as v
+    f = tmp_path / "talk.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "aevalsrc='0.3*sin(900*t)*(1-between(t,2,3.2)-between(t,7,9))':d=12", str(f)], check=True)
+    (a, b), (c, d) = v.no_dead_start(f, [(1.0, 11.0)])
+    assert (a, d) == (1.0, 11.0) and 2.1 < b < 2.2 and 3.05 < c < 3.15
+    assert v.no_dead_start(f, [(4.0, 11.0)]) == [(4.0, 11.0)]            # a pause later on is the speaker's own
+
+
+def test_a_short_shot_of_the_host_listening_is_enough(monkeypatch, tmp_path):
+    """Sharry Mann, clip 9: Himeesh is alone in the picture for 1.5 s at a time."""
+    from app import reels_cutter_video as v
+    him, guest = {"cx": 0.4, "cy": 0.3, "s": 0.3, "who": "host"}, {"cx": 0.8, "cy": 0.3, "s": 0.3, "who": "guest"}
+    shown = {(20, 21.5): [him], (30, 31.5): [him], (40, 43): [him, guest]}
+    who = lambda t: next((fs for (a, b), fs in shown.items() if a <= t < b), [guest])  # noqa: E731
+    monkeypatch.setattr(v, "_faces", lambda f, d, gap, a=0, n=None: [(a + k * gap, who(a + k * gap)) for k in range(int(n / gap))])
+    monkeypatch.setattr(v, "changes", lambda f, a=0, n=None: [x for s in shown for x in s if a <= x < a + n])
+    got = v.listening(None, [(10.1, 50)], 30, 3, tmp_path, [(30, 35)])
+    assert [round(x["len"], 1) for x in got] == [1.4, 2.0]
+    assert 20 < got[0]["at"] < 20.2 and 40 < got[1]["at"] < 41 and got[1]["cx"] == 0.4

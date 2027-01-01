@@ -480,7 +480,7 @@ def _window(s: rs.Shot, sw: int, sh: int) -> tuple[str, float]:
     close = max(1.0, wide / max(0.05, min(s.cx, 1 - s.cx)))          # closer, so that somebody at the side still stands in the middle
     if getattr(s, "wide", False):
         close = max(close, 0.22 / max(0.05, s.s))                    # somebody far away
-    return "band", round(min(close * ((CLOSER if s.s < 0.4 else 1.1) if getattr(s, "near", False) else 1.0), 1.7), 1)
+    return "band", round(min(close * ((CLOSER if s.s < 0.4 else 1.05) if getattr(s, "near", False) else 1.0), 1.7), 2)
 
 
 def _full(s: rs.Shot, sw: int, sh: int, x: float, close: float) -> str:

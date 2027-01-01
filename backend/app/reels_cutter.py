@@ -620,7 +620,10 @@ def _cut(mid: str) -> None:
     try:
         got = video.cut(f, parts, d, d / "done.mp4", lambda text: _say(mid, text), react=m["react"] if m["reactions"] else None, stretches=[tuple(x) for x in m["guest_talks"]], words=words)
         said = video.in_reel(words, got["spans"])
-        lines, screen = _roman(mid, video.cues(said), s["guest"])
+        cues = video.cues(said)
+        if cues:
+            cues[-1]["end"] = round(max(cues[-1]["end"], min(got["seconds"], cues[-1]["end"] + 1)), 3)      # the last words stay until the picture ends
+        lines, screen = _roman(mid, cues, s["guest"])
         with _lock:
             s, old = _source_of(load(), mid), get(mid).get("cut") or {}
             dest = _place(s, m)

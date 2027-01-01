@@ -117,7 +117,7 @@ CAPTIONS = """These are the captions of one reel, in order, as a machine heard t
 
 {lines}
 
-Then, only for the lines you translated: the important thing said there, in short Hinglish for the screen, in Roman letters, for somebody who watches without sound. One for each thought, usually over 2 to 5 lines.
+Then, only for the lines you translated: the important thing said there, in short Hinglish for the screen, in Roman letters, for somebody who watches without sound. One for each single thought, usually over 1 to 3 lines: two thoughts are two texts, and the answer to a question has its own, as it is what people wait for.
 It sums up, it doesn't repeat the English: at most 6 words and 36 letters, in everyday Hindi with English words where people use them ("YouTube se gaana hit ho gaya"), only what is really said and about whom it is said ("celebrate Sharry" never becomes "celebrate yourself"), no emojis, no full stop. Where every line of a thought is unsure, leave it out.
 "from" is the line in which that thing is said, not the one before it, and "to" the last line of the thought, both counted from 1. Without translated lines "screen" is empty.
 

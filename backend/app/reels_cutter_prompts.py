@@ -105,16 +105,24 @@ Answer with one JSON block and nothing after it: the one moment, whole, with you
 ```"""
 
 CAPTIONS = """These are the captions of one reel, in order, as a machine heard them. Write them the way Indian Instagram captions are written, in Roman letters:
-- Hindi words in everyday Roman spelling (aur, nahi, kyunki, hain), English words in normal English spelling, also where they stand in Devanagari. Any other language in Roman letters too.
-- Every word stays, in its order. Never translate, shorten or improve what somebody says.
+- Hindi words in everyday Roman spelling (aur, nahi, kyunki, hain), English words in normal English spelling, also where they stand in Devanagari.
+- Every word of Hindi, Hinglish and English stays, in its order. Never translate, shorten or improve it.
+- Any OTHER language, like Punjabi, is translated into simple, natural English instead, because a machine hears it badly and many viewers don't speak it. It was heard as if it were Hindi, so look at the words themselves:
+  kehnda, kende, kiha, dasya, nu, te, da/di/de, kithe, si, menu, tenu, hunda, paaji are Punjabi, whatever letters they stand in. A line that is mostly Hindi or English with one Punjabi word in it is Hinglish, not Punjabi.
+  Translate what the lines say TOGETHER, and share the English out over the same lines, so that each says about what is said at that moment, in at most 8 words. Give such a line "other": true.
+  Where the machine's words make no sense, never make up a meaning: say what is certain from the lines around it, in few words, and give the line "unsure": true.
 - Put right only what the machine clearly misheard, when the lines around it leave no doubt ("the first stop" where "the first step" was said), and capitals and punctuation. In doubt, leave it.
 - One line stays one line: give exactly {n} lines back, in the same order.
 
 {lines}
 
+Then, only for the lines you translated: the important thing said there, in short Hinglish for the screen, in Roman letters, for somebody who watches without sound. One for each thought, usually over 2 to 5 lines.
+It sums up, it doesn't repeat the English: at most 6 words, in everyday Hindi with English words where people use them ("YouTube se gaana hit ho gaya"), only what is really said, no emojis, no full stop. Where every line of a thought is unsure, leave it out.
+"from" and "to" are the numbers of its first and last line, counted from 1. Without translated lines "screen" is empty.
+
 Answer with one JSON block and nothing after it:
 ```json
-{{"lines": ["..."]}}
+{{"lines": [{{"text": "...", "other": false, "unsure": false}}], "screen": [{{"from": 1, "to": 3, "text": "..."}}]}}
 ```"""
 
 LEARN = """You keep the short list of what a podcast team likes in its reels, so that the next ones need fewer changes.

@@ -261,6 +261,23 @@ def test_captions_come_in_word_by_word_in_the_space_left_for_them():
     assert all(len(" ".join(w["word"] for w in captions._reel_lines([{"word": "zimmedaariyaan"}] * n)[0])) <= 29 for n in (2, 4, 9))
 
 
+def test_punjabi_is_captioned_in_english_with_a_short_hinglish_text(rc, monkeypatch):
+    from app import captions, clip_covers
+    lines = [{"start": 0.0, "end": 2.0, "text": "toh phir 2010 mein", "at": [0, .5, 1, 1.5]}, {"start": 2.0, "end": 3.5, "text": "main father nu dasya", "at": [2, 2.3, 2.6, 3]},
+             {"start": 3.6, "end": 5.0, "text": "o gaana hit ho gaya", "at": [3.6, 4, 4.2, 4.4, 4.7]}]
+    answer = {"lines": [{"text": "Toh phir 2010 mein"}, {"text": "I told my father", "other": True}, {"text": "that the song is a hit", "other": True, "unsure": True}],
+              "screen": [{"from": 2, "to": 3, "text": "Papa ko bataya, gaana hit hai."}, {"from": 1, "to": 1, "text": "Not translated"}, {"from": 9, "to": 9, "text": "x"}]}
+    monkeypatch.setattr(clip_covers, "_ask", lambda *a, **k: "```json\n" + json.dumps(answer) + "\n```")
+    monkeypatch.setattr(rc, "_say", lambda *a, **k: None)
+    got, screen = rc._roman("m", lines)
+    assert [c["text"] for c in got] == ["Toh phir 2010 mein", "I told my father", "that the song is a hit"] and got[1]["heard"] == "main father nu dasya" and "other" not in got[0]
+    assert screen == [{"start": 2.0, "end": 5.0, "text": "Papa ko bataya, gaana hit hai"}] and got[2]["unsure"]
+    ass = captions._screen_lines(screen, 1080, 1920)
+    assert "PAPA KO BATAYA, GAANA" in ass and ass.count("Dialogue:") == 3      # two lines and the bar beside them
+    monkeypatch.setattr(clip_covers, "_ask", lambda *a, **k: "no idea")
+    assert rc._roman("m", lines)[1] == []
+
+
 def test_the_page_over_http(client):
     assert client.get("/api/reels-cutter").json()["sources"] == []
     assert client.post("/api/reels-cutter/videos", json={"link": "nonsense"}).status_code == 400

@@ -371,6 +371,24 @@ def _shade(w: int, h: int, end: float) -> list[str]:
             for i, (a, b) in enumerate(zip(rows, rows[1:]))]
 
 
+SCREEN_FONT_FILE = "Inter-ExtraBold.ttf"
+
+
+def _screen_lines(screen: list[dict], w: int, h: int) -> str:
+    """What is important in speech most viewers don't understand, bold in capitals under the captions, where no face ever is. A gold bar stands beside it."""
+    import textwrap
+    k = h / 1920 if h > w else h / 1080 * 0.62
+    left, top, size = round(w * 0.0875), round(1490 * k) if h > w else round(h * 0.06), 56
+    out = []
+    for c in screen:
+        rows = textwrap.wrap(c["text"].upper(), 22)[:3]
+        tall, when = round(len(rows) * size * 1.12 * k), f"{_ass_time(c['start'])},{_ass_time(c['end'])}"
+        out.append(f"Dialogue: 2,{when},Gold,,0,0,0,,{{\\pos({left},{top})\\bord0\\shad0\\fad(160,120)\\p1}}m 0 0 l {round(8 * k)} 0 {round(8 * k)} {tall} 0 {tall}")
+        for i, row in enumerate(rows):
+            out.append(f"Dialogue: 2,{when},White,,0,0,0,,{{\\pos({left + round(28 * k)},{top + round((i * size * 1.12 - 6) * k)})\\fnInter ExtraBold\\fs{round(size * 1.21 * k)}\\fad(160,120)}}{_esc(row)}")
+    return "\n".join(out) + "\n"
+
+
 def _build_reel(cues: list[dict], width: int, height: int, heard: list[dict] | None) -> str:
     look = LOOKS["reel"]
     k = height / 1920 if height > width else height / 1080 * 0.62
@@ -410,8 +428,9 @@ def _size(video: Path) -> tuple[int, int]:
 
 
 def burn(clean: Path, srt_text: str, dest: Path, work: Path, key: str | None = None, heard: list[dict] | None = None,
-         log: Path | None = None, at: list[list[float]] | None = None) -> dict:
-    """Draws the captions from srt_text onto clean and writes dest. Returns what it did. at: when each word of each caption is said, where that is known."""
+         log: Path | None = None, at: list[list[float]] | None = None, screen: list[dict] | None = None) -> dict:
+    """Draws the captions from srt_text onto clean and writes dest. Returns what it did. at: when each word of each caption is said, where that is known.
+    screen: short texts under the captions [{start, end, text}] (the "reel" look only)."""
     key = key if key in LOOKS else chosen()
     from . import romanize   # Roman-script Hinglish, never Devanagari, whatever the subtitle file was written in
     work.mkdir(parents=True, exist_ok=True)
@@ -430,7 +449,11 @@ def burn(clean: Path, srt_text: str, dest: Path, work: Path, key: str | None = N
     shutil.copy2(FONTS / FONT_FILE, fonts / FONT_FILE)
     if LOOKS[key].font:
         shutil.copy2(FONTS / SHOW_FONT_FILE, fonts / SHOW_FONT_FILE)
-    (work / "captions.ass").write_text(build_ass(cues, w, h, key, heard), encoding="utf-8")
+    ass = build_ass(cues, w, h, key, heard)
+    if screen and key == "reel":
+        shutil.copy2(FONTS / SCREEN_FONT_FILE, fonts / SCREEN_FONT_FILE)
+        ass += _screen_lines(screen, w, h)
+    (work / "captions.ass").write_text(ass, encoding="utf-8")
     tmp = dest.with_name(dest.stem + ".captioning" + dest.suffix)
     # relative names, run from the work folder: no quoting trouble with spaces in the episode's path
     cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(clean), "-vf", "ass=captions.ass:fontsdir=caption_fonts",

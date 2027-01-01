@@ -78,12 +78,19 @@ function Add() {
 
 function CaptionLines({ m, act, onClose }: { m: R; act: ReturnType<typeof useAct>; onClose: () => void }) {
   const [lines, setLines] = useState<string[]>((m.cut.captions as R[]).map((c) => c.text))
+  const over = (m.cut.screen || []) as R[]
+  const [screen, setScreen] = useState<string[]>(over.map((c) => c.text))
   return (
-    <form className="mt-2 rounded-xl border border-line p-3" onSubmit={async (e) => { e.preventDefault(); if (await act.run(`/moments/${m.id}/captions`, { lines })) onClose() }}>
+    <form className="mt-2 rounded-xl border border-line p-3" onSubmit={async (e) => { e.preventDefault(); if (await act.run(`/moments/${m.id}/captions`, { lines, screen })) onClose() }}>
       <ol className="grid max-h-80 gap-1 overflow-y-auto pr-1">{lines.map((t, i) => (
-        <li key={i} className="flex items-center gap-2"><span className="w-9 shrink-0 text-right text-[12px] text-muted">{clock(m.cut.captions[i].start)}</span>
+        <li key={i} className="flex items-center gap-2" title={m.cut.captions[i].other ? `Translated. Heard: ${m.cut.captions[i].heard}` : undefined}><span className="w-9 shrink-0 text-right text-[12px] text-muted">{clock(m.cut.captions[i].start)}</span>
           <input aria-label={`Caption ${i + 1}`} value={t} maxLength={200} onChange={(e) => setLines(lines.map((o, k) => (k === i ? e.target.value : o)))} className={`${field} min-w-0 flex-1 py-1`} /></li>
       ))}</ol>
+      {over.length > 0 && <><p className="mt-3 text-[13px] text-muted">Short texts on the screen, where another language is spoken. Empty one to leave it out.</p>
+        <ol className="mt-1 grid gap-1 pr-1">{screen.map((t, i) => (
+          <li key={i} className="flex items-center gap-2"><span className="w-9 shrink-0 text-right text-[12px] text-muted">{clock(over[i].start)}</span>
+            <input aria-label={`Text on the screen ${i + 1}`} value={t} maxLength={80} onChange={(e) => setScreen(screen.map((o, k) => (k === i ? e.target.value : o)))} className={`${field} min-w-0 flex-1 py-1`} /></li>
+        ))}</ol></>}
       <div className="mt-2 flex gap-1.5"><button type="submit" disabled={act.busy} className={btn}><Check size={13} aria-hidden />Save captions</button><button type="button" onClick={onClose} className={btn}>Cancel</button></div>
     </form>
   )

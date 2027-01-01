@@ -958,7 +958,7 @@ def reels_moment(mid: str, what: str, body: dict = Body({})):
     by = body.get("by")
     do = {"change": lambda: reels_cutter.change(mid, str(body.get("direction") or "")), "undo": lambda: reels_cutter.undo(mid), "drop": lambda: reels_cutter.drop(mid, body.get("back") is True),
           "nudge": lambda: reels_cutter.nudge(mid, str(body.get("edge") or ""), float(by) if isinstance(by, (int, float)) else 0), "reactions": lambda: reels_cutter.reactions(mid, body.get("on") is True),
-          "captions": lambda: reels_cutter.type_captions(mid, body["lines"]) if isinstance(body.get("lines"), list) else reels_cutter.draw_captions(mid)}.get(what)
+          "captions": lambda: reels_cutter.type_captions(mid, body["lines"], body["screen"] if isinstance(body.get("screen"), list) else None) if isinstance(body.get("lines"), list) else reels_cutter.draw_captions(mid)}.get(what)
     if not do:
         raise HTTPException(404, "There is no such button.")
     return _covers(do)

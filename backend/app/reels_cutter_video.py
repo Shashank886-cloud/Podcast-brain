@@ -211,7 +211,7 @@ def follow(seen: list[tuple[float, list[dict]]], who: str, a: float, b: float) -
     half = 9 / 16 * 9 / 16 / 2                           # of the window, as a share of a 16:9 picture's width
     big = sorted(max(f["s"] for f in fs) for _, fs in seen if fs)
     big = big[len(big) // 2] if big else 0.0
-    off = min(AWAY[1], max(AWAY[0], half - 0.28 * big - 0.01))       # a close-up fills the window nearly (0.28: half a head's width with its hair, from its height)
+    off = min(AWAY[1], max(AWAY[0], half - 0.21 * big))       # as long as the whole face (0.21: half its width, from its height) is inside, the window stands still: each move slides the background
     at = [(t, max(some, key=lambda f: f["s"])["cx"]) for t, fs in seen if (some := [f for f in fs if f["who"] in (who, "")] or ([] if who else fs))]
     stays: list[list[tuple[float, float]]] = []
     for t, x in at:
@@ -225,6 +225,8 @@ def follow(seen: list[tuple[float, list[dict]]], who: str, a: float, b: float) -
     for k, s in enumerate(stays):
         if kept and k < len(stays) - 1 and s[-1][0] - s[0][0] < 0.7 and abs(middle(s) - middle(kept[-1])) < half - 0.21 * big and abs(middle(stays[k + 1]) - middle(kept[-1])) <= 2 * off:
             continue                                     # there and back at once, and the face stays in the picture
+        if kept and k == len(stays) - 1 and b - s[0][0] < 1.2 and abs(middle(s) - middle(kept[-1])) < half - 0.12 * big:
+            continue                                     # the camera changes in a moment anyway
         if kept and abs(middle(s) - middle(kept[-1])) <= off:        # nearly the same place
             kept[-1] = kept[-1] + s
         else:

@@ -251,8 +251,10 @@ def test_the_window_follows_somebody_who_moves_and_stands_still_otherwise():
     leans = [(k * 0.4, face(0.5 if k < 10 else 0.3)) for k in range(20)]
     path = v.follow(leans, "guest", 0, 8)
     assert [x for _, x in path] == [0.5, 0.5, 0.3, 0.3] and path[1][0] >= 3.5 and path[2][0] == 4.0
-    near = [(t, [{**fs[0], "s": 0.45, "cx": 0.435 if t > 5 else 0.55}]) for t, fs in sways]      # Sharry Mann in a close-up: half his face was outside, though he moved only a little
-    assert [round(x, 3) for _, x in v.follow(near, "guest", 0, 8)] == [0.55, 0.55, 0.435, 0.435]
+    near = lambda where: [(t, [{**fs[0], "s": 0.45, "cx": where(t)}]) for t, fs in sways]      # noqa: E731  Sharry Mann in a close-up: half his face was outside, though he moved only a little
+    assert [round(x, 3) for _, x in v.follow(near(lambda t: 0.435 if t > 4 else 0.57), "guest", 0, 8)] == [0.57, 0.57, 0.435, 0.435]
+    assert {round(x, 3) for _, x in v.follow(near(lambda t: 0.44 if int(t) % 2 else 0.56), "guest", 0, 8)} <= {0.5}        # he sways: one place that holds his face, and no sliding to and fro
+    assert {round(x, 3) for _, x in v.follow(near(lambda t: 0.45 if t > 7 else 0.52 if int(t) % 2 else 0.58), "guest", 0, 8)} <= {0.55}             # just before the camera changes
     shot = v.rs.Shot(0, 8, "single", cx=0.5, cy=0.3, s=0.3)
     shot.path = path
     f = v.framing([shot], 1920, 1080, "25/1")

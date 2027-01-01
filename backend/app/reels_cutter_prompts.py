@@ -114,6 +114,7 @@ CAPTIONS = """These are the captions of one reel, in order, as a machine heard t
   Where the machine's words make no sense, never make up a meaning, and never say the line before once more: write only the part that is certain, as short as it is, and give the line "unsure": true.
 - Put right only what the machine clearly misheard, when the lines around it leave no doubt ("the first stop" where "the first step" was said), and capitals and punctuation. In doubt, leave it.
 - One line stays one line: give exactly {n} lines back, in the same order.
+- The machine often breaks lines in the middle of a phrase. Where a line BEGINS with one to three words that finish the phrase of the line before ("... importance pata chalti" / "hai. Definitely mera ..."), leave the words where they are and say how many with "back": 1. It is 0 everywhere else.
 
 {lines}
 
@@ -123,7 +124,7 @@ It sums up, it doesn't repeat the English: at most 6 words and 36 letters, in ev
 
 Answer with one JSON block and nothing after it:
 ```json
-{{"lines": [{{"text": "...", "other": false, "unsure": false}}], "screen": [{{"from": 1, "to": 3, "text": "..."}}]}}
+{{"lines": [{{"text": "...", "back": 0, "other": false, "unsure": false}}], "screen": [{{"from": 1, "to": 3, "text": "..."}}]}}
 ```"""
 
 LEARN = """You keep the short list of what a podcast team likes in its reels, so that the next ones need fewer changes.

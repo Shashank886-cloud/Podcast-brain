@@ -651,18 +651,21 @@ def cues(words: list[dict], most: int = 7) -> list[dict]:
         if len(out[k]) == 1 and len(out[k - 1]) <= most and out[k - 1][-1]["word"][-1:] not in ".?!।" and out[k][0]["start"] - out[k - 1][-1]["end"] < 0.45:
             out[k - 1] += out.pop(k)
     for k in range(len(out) - 1, 0, -1):                 # a line too short to be read joins the one before it
-        if (out[k + 1][0]["start"] if k + 1 < len(out) else out[k][-1]["end"] + 0.5) - out[k][0]["start"] < 0.7 and len(out[k - 1]) + len(out[k]) <= most + 1 + (k + 1 == len(out)) and out[k][0]["start"] - out[k - 1][-1]["end"] < 0.45:
+        if (out[k + 1][0]["start"] if k + 1 < len(out) else out[k][-1]["end"] + 0.5) - out[k][0]["start"] < (1.1 if k + 1 == len(out) else 0.7) and len(out[k - 1]) + len(out[k]) <= most + 1 + (k + 1 == len(out)) and out[k][0]["start"] - out[k - 1][-1]["end"] < 0.45:
             out[k - 1] += out.pop(k)
     return [{"start": c[0]["start"], "end": c[-1]["end"], "text": " ".join(w["word"] for w in c), "at": [w["start"] for w in c]} for c in out]
 
 
 def tidy(lines: list[dict]) -> list[dict]:
-    """A caption that begins with the last word or two of the sentence before gives them back: "... pata chalti / hai. Definitely ..."."""
+    """A caption that begins with the last word or two of the sentence before gives them back: "... pata chalti / hai. Definitely ...".
+    back: how many words that are, where Claude said so; else the full stop tells."""
     out = [dict(c) for c in lines]
+    for c in out[:1]:
+        c.pop("back", None)
     for was, c in zip(out, out[1:]):
         ws, at = c["text"].split(), c.get("at") or []
-        n = next((i for i, w in enumerate(ws[:2], 1) if w[-1] in ".?!"), 0)
-        if n and len(ws) == len(at) and n < len(ws) and was.get("at") and was["text"][-1:] not in ".?!" and bool(was.get("other")) == bool(c.get("other")) and at[0] - was["end"] < 0.45 and len(was["text"].split()) + n <= 9:
+        n = c.pop("back", 0) or next((i for i, w in enumerate(ws[:2], 1) if w[-1] in ".?!"), 0)
+        if n and len(ws) == len(at) and n < len(ws) and was.get("at") and was["text"][-1:] not in ".?!" and bool(was.get("other")) == bool(c.get("other")) and at[0] - was["end"] < 0.45 and len(was["text"].split()) + n <= 10:
             full = when(was) or was["at"]
             was.update(text=" ".join([was["text"], *ws[:n]]), at=[*full, *at[:n]], end=at[n])
             c.update(text=" ".join(ws[n:]), at=at[n:], start=at[n])

@@ -278,6 +278,8 @@ def test_a_caption_never_begins_with_the_end_of_the_sentence_before():
     from app import reels_cutter_video as v
     got = v.tidy([{"start": 0, "end": 1.9, "text": "importance pata chalti", "at": [0, .5, 1]}, {"start": 1.92, "end": 4, "text": "hai. Definitely mera", "at": [1.92, 2.4, 3]}])
     assert [c["text"] for c in got] == ["importance pata chalti hai.", "Definitely mera"]
+    told = v.tidy([{"start": 0, "end": 1.9, "text": "jab wahan rehte", "at": [0, .5, 1], "back": 1}, {"start": 1.92, "end": 4, "text": "the toh saal", "at": [1.92, 2.4, 3], "back": 1}])
+    assert [c["text"] for c in told] == ["jab wahan rehte the", "toh saal"] and not any("back" in c for c in told)
     assert got[0]["at"] == [0, .5, 1, 1.92] and got[0]["end"] == got[1]["start"] == 2.4
 
 
